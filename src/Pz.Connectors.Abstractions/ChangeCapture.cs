@@ -26,7 +26,9 @@ public interface IDeleteApplyingWriteSession : ISinkWriteSession
 }
 
 /// <summary>Optional source surface backing `pz cdc status` / `pz cdc drop`: report and tear down
-/// server-side change-capture state for one dataset. Never called by the run path.</summary>
+/// server-side change-capture state for one dataset. The run path calls
+/// <see cref="DropChangeCaptureStateAsync"/> only for state its own snapshot created in that run and no stored
+/// token records (a first run whose sink failed), so the next run starts clean instead of finding it.</summary>
 public interface IChangeCaptureAdmin
 {
     ValueTask<ChangeCaptureStatus> GetChangeCaptureStatusAsync(DatasetSpec spec, CancellationToken ct);

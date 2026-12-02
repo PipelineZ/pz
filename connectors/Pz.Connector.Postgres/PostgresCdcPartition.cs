@@ -56,6 +56,10 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
     {
         var (connection, reader) = await PrepareSnapshotAsync(ct).ConfigureAwait(false);
 
+        // The slot exists from here on. A snapshot that does not read to the end (a failure mid-stream, or a
+        // consumer that stops early) drops it again: no token will ever point at it, and the next attempt would
+        // find it and refuse to touch it.
+        var completed = false;
         try
         {
             await foreach (var batch in PgBatchStream.ReadAsync(
@@ -64,10 +68,16 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
             {
                 yield return batch;
             }
+
+            completed = true;
         }
         finally
         {
             await connection.DisposeAsync().ConfigureAwait(false);
+            if (!completed)
+            {
+                await PostgresCdc.DropCreatedSlotAsync(connectionString, PostgresCdc.SlotName(spec)).ConfigureAwait(false);
+            }
         }
     }
 
@@ -99,6 +109,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         //    no RelationMessage -- still reports keys, and it reuses the snapshot path's exact derivation.
         Schema schema;
         NpgsqlLogSequenceNumber target;
+        NpgsqlLogSequenceNumber? confirmedFlush;
         await using (var admin = new NpgsqlConnection(connectionString))
         {
             try
@@ -107,6 +118,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
                 target = await CurrentWalLsnAsync(admin, ct).ConfigureAwait(false);
                 schema = await ProbeChangeSchemaAsync(admin, schemaName, table, ct).ConfigureAwait(false);
                 _keyColumns = await PostgresCdc.DiscoverKeyColumnsAsync(admin, schemaName, table, ct).ConfigureAwait(false);
+                confirmedFlush = await PostgresCdc.ConfirmedFlushAsync(admin, slotName, ct).ConfigureAwait(false);
             }
             catch (NpgsqlException ex)
             {
@@ -114,6 +126,22 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
                     $"postgres cdc: poll setup failed for dataset '{spec.Dataset}': {ex.Message}",
                     ex.IsTransient, innerException: ex);
             }
+        }
+
+        // The slot's sole reader only ever confirms its own previous token (the status updates below never
+        // confirm past the stored position), so a confirmed position PAST the stored token means another reader
+        // consumed changes from this slot that this store never read. They cannot be replayed: refuse, instead of
+        // streaming on from the slot's position and silently skipping them. A missing slot falls through to
+        // StartReplicationFailure's own message.
+        var stored = PostgresCdc.ParseLsn(spec.PriorSyncState!);
+        if (confirmedFlush is { } flushed && flushed > stored)
+        {
+            throw new PzConnectorException(
+                $"postgres cdc: replication slot '{slotName}' was confirmed past this state store's position " +
+                $"({flushed} > {stored}): another reader consumed changes this one has not read, and they cannot " +
+                "be replayed. Run with `--full-refresh` to resync, and give each environment its own slot with " +
+                "`sync.slot`.",
+                isTransient: false);
         }
 
         var builder = new ArrowBatchBuilder(schema, options.TargetBatchBytes);
@@ -165,9 +193,8 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         // confirmed_flush to it (releasing older WAL, even on an empty poll) and guarantees the flush
         // position never moves PAST it mid-window, so a replay reads the same WAL. A sub-second
         // interval makes the confirm land well within the idle window.
-        var confirmed = PostgresCdc.ParseLsn(spec.PriorSyncState!);
-        replication.LastAppliedLsn = confirmed;
-        replication.LastFlushedLsn = confirmed;
+        replication.LastAppliedLsn = stored;
+        replication.LastFlushedLsn = stored;
         replication.WalReceiverStatusInterval = TimeSpan.FromMilliseconds(500);
 
         var slot = new PgOutputReplicationSlot(slotName);
@@ -601,9 +628,12 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
     // repeatable-read transaction on the returned data connection. On return, the data connection holds an
     // open reader over the snapshot; _keyColumns and _syncCandidate are populated.
     // NOTE: the persistent slot is created here BEFORE the sync token is persisted (that happens only after
-    // every downstream sink commits). If the snapshot fails mid-way, the run never persists a token, so the
-    // NEXT run is still a first run -- and ResolveSlotConflictAsync's drop+recreate reclaims this orphaned
-    // slot on that retry. The leak is therefore self-healing across retries, not a permanent orphan.
+    // every downstream sink commits), and a first run never drops a slot it finds (ResolveSlotConflictAsync:
+    // with no token, the slot may be another store's). So nothing may outlive a snapshot that no token will
+    // record: a failure after creation here, or a snapshot read that does not finish (SnapshotReadAsync), drops
+    // the slot again, and a snapshot that read to the end but whose token the run did not persist (a failed
+    // sink) is dropped by the engine after advancement. Only a crash between creation and that cleanup leaves
+    // an orphan, which the next run's refusal names.
     private async Task<(NpgsqlConnection Connection, NpgsqlDataReader Reader)> PrepareSnapshotAsync(CancellationToken ct)
     {
         var (schema, table) = PostgresCdc.SchemaAndTable(spec);
@@ -633,7 +663,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
             }
 
             _keyColumns = await PostgresCdc.DiscoverKeyColumnsAsync(admin, schema, table, ct).ConfigureAwait(false);
-            await PostgresCdc.ResolveSlotConflictAsync(admin, slotName, ct).ConfigureAwait(false);
+            await PostgresCdc.ResolveSlotConflictAsync(admin, spec, slotName, ct).ConfigureAwait(false);
         }
 
         // 2. Create the pgoutput slot with an exported snapshot, then import that snapshot into a
@@ -642,6 +672,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         //    connection lives); after the import it is disposed.
         var replication = new LogicalReplicationConnection(connectionString);
         var connection = new NpgsqlConnection(connectionString);
+        var created = false;
         try
         {
             await replication.Open(ct).ConfigureAwait(false);
@@ -660,6 +691,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
                     ex.IsTransient, innerException: ex);
             }
 
+            created = true;
             _syncCandidate = PostgresCdc.FormatLsn(slot.ConsistentPoint);
             var snapshotName = slot.SnapshotName
                 ?? throw new PzConnectorException(
@@ -677,6 +709,11 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         {
             await connection.DisposeAsync().ConfigureAwait(false);
             await replication.DisposeAsync().ConfigureAwait(false);
+            if (created)
+            {
+                await PostgresCdc.DropCreatedSlotAsync(connectionString, slotName).ConfigureAwait(false);
+            }
+
             throw;
         }
 
@@ -693,6 +730,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         catch (NpgsqlException ex)
         {
             await connection.DisposeAsync().ConfigureAwait(false);
+            await PostgresCdc.DropCreatedSlotAsync(connectionString, slotName).ConfigureAwait(false);
             throw new PzConnectorException(
                 $"postgres cdc snapshot read failed: {ex.Message}", ex.IsTransient, innerException: ex);
         }

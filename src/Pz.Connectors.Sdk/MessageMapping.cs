@@ -20,6 +20,7 @@ internal static class SpecMapping
             WatermarkUpperBound = spec.HasWatermarkUpperBound ? spec.WatermarkUpperBound : null,
             WatermarkLowerInclusive = spec.WatermarkLowerInclusive,
             PriorSyncState = spec.HasPriorSyncState ? spec.PriorSyncState : null,
+            PriorSyncStateDiscarded = spec.PriorSyncStateDiscarded,
             ChangeCapture = spec.ChangeCapture,
             ChangeCaptureSlot = spec.HasChangeCaptureSlot ? spec.ChangeCaptureSlot : null,
             VariantColumns = [.. spec.VariantColumns],

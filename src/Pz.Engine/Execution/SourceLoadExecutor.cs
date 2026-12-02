@@ -105,11 +105,18 @@ public sealed class SourceLoadExecutor : INodeExecutor
         // A Feed-shaped dataset replays its stored opaque token (unless --full-refresh) so the
         // connector can resume the change feed. Mirrors the watermark read: --full-refresh reads it only so
         // its own advancement may replace it, then starts the feed over; capture + advancement still run.
+        // A token that --full-refresh discarded is still news to a cdc source: the slot it finds is this store's
+        // own, and only then may a re-snapshot drop it.
         SyncState? priorSync = null;
+        var priorSyncDiscarded = false;
         if (shape is ResolvedReadShape.Feed or ResolvedReadShape.Cdc)
         {
             priorSync = ctx.SyncState?.Get(SyncStateStore.Key(def.Source.Name, def.Dataset.Name), ctx.Notice);
-            if (ctx.FullRefresh) { priorSync = null; }
+            if (ctx.FullRefresh)
+            {
+                priorSyncDiscarded = priorSync is not null;
+                priorSync = null;
+            }
         }
 
         // A columns: contract types the cursor before anything is read, so a stored watermark of another type is
@@ -248,6 +255,10 @@ public sealed class SourceLoadExecutor : INodeExecutor
         if (priorSync is not null)
         {
             spec = spec with { PriorSyncState = priorSync.Token };
+        }
+        else if (priorSyncDiscarded)
+        {
+            spec = spec with { PriorSyncStateDiscarded = true };
         }
 
         // The plan is only as trustworthy as the build that wrote it, so the executor keys the native
@@ -509,6 +520,13 @@ public sealed class SourceLoadExecutor : INodeExecutor
                 syncPartition.TryGetSyncStateCandidate(out var syncToken) && syncToken is not null)
             {
                 syncCandidate = new SyncState(syncToken, ctx.Paths.RunId);
+                // A cdc read with no prior token took the snapshot path, which created the server-side state this
+                // token starts at. Recorded now, before anything below can still fail the node or clear the
+                // candidate, so the run can drop that state if no store ends up holding the token.
+                if (shape == ResolvedReadShape.Cdc && priorSync is null)
+                {
+                    ctx.CdcSnapshotTokens[node.Id] = syncToken;
+                }
             }
 
             // Cdc collapse: with the raw window landed in <staging>__changes and the candidate

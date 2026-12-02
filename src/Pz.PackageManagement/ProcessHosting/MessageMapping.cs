@@ -67,6 +67,7 @@ public static class MessageMapping
             Options = ToStruct(spec.Options),
             WatermarkLowerInclusive = spec.WatermarkLowerInclusive,
             ChangeCapture = spec.ChangeCapture,
+            PriorSyncStateDiscarded = spec.PriorSyncStateDiscarded,
         };
         if (spec.WatermarkCursor is not null)
         {
@@ -105,6 +106,7 @@ public static class MessageMapping
             WatermarkUpperBound = msg.HasWatermarkUpperBound ? msg.WatermarkUpperBound : null,
             WatermarkLowerInclusive = msg.WatermarkLowerInclusive,
             PriorSyncState = msg.HasPriorSyncState ? msg.PriorSyncState : null,
+            PriorSyncStateDiscarded = msg.PriorSyncStateDiscarded,
             ChangeCapture = msg.ChangeCapture,
             ChangeCaptureSlot = msg.HasChangeCaptureSlot ? msg.ChangeCaptureSlot : null,
             VariantColumns = [.. msg.VariantColumns],

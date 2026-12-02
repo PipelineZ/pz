@@ -792,6 +792,11 @@ public static class PzErrorCode
     /// it never quotes a value.</summary>
     public const string VariantConversionFailed = "PZ0547";
 
+    /// <summary>`pz cdc drop` refused: the state store holds no sync-state token for the dataset, so the
+    /// replication slot it would drop may be another environment's or state store's, and dropping it would lose
+    /// that reader's changes. `--force` drops it anyway.</summary>
+    public const string CdcDropWithoutPosition = "PZ0548";
+
     /// <summary>`pz test` refused a SQL Server state store whose schema is not at the version this pz needs
     /// (older, or not created yet): a test changes nothing outside its own run, so it never migrates or creates
     /// the schema. `pz run` once with this pz does.</summary>

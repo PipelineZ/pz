@@ -217,10 +217,15 @@ internal static class PostgresCdc
         return columns;
     }
 
-    /// <summary>First-run slot-lifecycle policy on a regular connection: no existing slot is a no-op; an
-    /// existing pgoutput slot is dropped so the full-refresh re-snapshot recreates it fresh; an existing
-    /// slot with a DIFFERENT plugin is a conflict that pz refuses to touch.</summary>
-    public static async Task ResolveSlotConflictAsync(NpgsqlConnection conn, string slotName, CancellationToken ct)
+    /// <summary>First-run slot-lifecycle policy on a regular connection. No existing slot is a no-op. An existing
+    /// pgoutput slot is dropped, so the re-snapshot recreates it fresh, only when the state store held a token for
+    /// the dataset that <c>--full-refresh</c> discarded (<see cref="DatasetSpec.PriorSyncStateDiscarded"/>): the
+    /// slot is then this store's own. With no token, the slot may be another environment's or state store's, and
+    /// dropping it would silently lose every change that reader has not read yet, so the run fails, permanent,
+    /// naming the slot and both ways out. A slot with a DIFFERENT plugin is a conflict pz refuses to touch either
+    /// way.</summary>
+    public static async Task ResolveSlotConflictAsync(
+        NpgsqlConnection conn, DatasetSpec spec, string slotName, CancellationToken ct)
     {
         var plugin = (string?)await ScalarAsync(
             conn, "select plugin from pg_replication_slots where slot_name = @name", ct,
@@ -240,9 +245,52 @@ internal static class PostgresCdc
                 isTransient: false);
         }
 
-        // Existing pz pgoutput slot on a first run / --full-refresh: drop it so the snapshot is taken
-        // against a fresh consistent point.
+        if (!spec.PriorSyncStateDiscarded)
+        {
+            var dataset = $"{spec.Source}.{spec.Dataset}";
+            throw new PzConnectorException(
+                $"postgres cdc: replication slot '{slotName}' already exists, and this state store has no position " +
+                $"for '{dataset}'. Another environment or state store is probably reading it, and dropping it would " +
+                "lose its changes. Give this one its own slot with `sync.slot`, or, if " +
+                $"'{slotName}' is an orphan, drop it (`pz cdc drop --force {dataset}`, or " +
+                $"`select pg_drop_replication_slot('{slotName}')`)",
+                isTransient: false);
+        }
+
+        // This store's own slot on a --full-refresh: drop it so the snapshot is taken against a fresh
+        // consistent point.
         await DropSlotAsync(conn, slotName, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The slot's <c>confirmed_flush_lsn</c>: how far its readers have confirmed. Null when the slot does
+    /// not exist (or has never confirmed anything).</summary>
+    public static async Task<NpgsqlLogSequenceNumber?> ConfirmedFlushAsync(
+        NpgsqlConnection conn, string slotName, CancellationToken ct) =>
+        await ScalarAsync(
+            conn, "select confirmed_flush_lsn from pg_replication_slots where slot_name = @name", ct,
+            ("name", slotName)).ConfigureAwait(false) is NpgsqlLogSequenceNumber lsn
+            ? lsn
+            : null;
+
+    /// <summary>Drops a slot this run's own snapshot just created, when that snapshot failed or was abandoned,
+    /// so that neither a retry nor the next run finds it and refuses. Best-effort, on its own short deadline
+    /// (the caller's token may be the one that was cancelled): the read's own failure is the error to report,
+    /// and a slot left behind is named by the next run's refusal. Over the replication protocol with WAIT,
+    /// because the connection that created the slot may still be closing, which keeps the slot active for a
+    /// moment and makes <c>pg_drop_replication_slot</c> fail.</summary>
+    public static async Task DropCreatedSlotAsync(string connectionString, string slotName)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            await using var replication = new Npgsql.Replication.LogicalReplicationConnection(connectionString);
+            await replication.Open(deadline.Token).ConfigureAwait(false);
+            await replication.DropReplicationSlot(slotName, wait: true, deadline.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is NpgsqlException or OperationCanceledException or TimeoutException)
+        {
+            // best-effort: see the summary
+        }
     }
 
     /// <summary>`pz cdc drop`: drops <paramref name="slotName"/> if it exists; a missing slot
