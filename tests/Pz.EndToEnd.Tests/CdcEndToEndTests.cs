@@ -35,6 +35,9 @@ public sealed class CdcEndToEndTests : IClassFixture<CdcEndToEndTests.CdcPostgre
 
     private readonly string _work = Path.Combine(Path.GetTempPath(), "pz-e2e-cdc-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>Second state stores (<see cref="CopyProject"/>), deleted with <see cref="_work"/>.</summary>
+    private readonly List<string> _extraDirs = [];
+
     public CdcEndToEndTests(CdcPostgresFixture fixture)
     {
         DockerFacts.SkipUnlessDocker();
@@ -44,7 +47,10 @@ public sealed class CdcEndToEndTests : IClassFixture<CdcEndToEndTests.CdcPostgre
 
     public void Dispose()
     {
-        try { Directory.Delete(_work, recursive: true); } catch { /* best-effort cleanup */ }
+        foreach (var dir in _extraDirs.Append(_work))
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort cleanup */ }
+        }
     }
 
     [SkippableFact]
@@ -144,11 +150,102 @@ public sealed class CdcEndToEndTests : IClassFixture<CdcEndToEndTests.CdcPostgre
         Assert.Equal(3, await CountAsync(admin, sinkTable)); // 1,3,4 -- 2 deleted
     }
 
+    /// <summary>A second state store (a fresh environment) runs `pz test` against the owner's server: the test
+    /// reads the table as a plain snapshot and touches no replication slot, so the owner's slot, its position and
+    /// the owner's token are exactly as they were, and the owner's next poll gets the change made before the
+    /// test.</summary>
+    [SkippableFact]
+    public async Task Test_from_a_second_state_store_leaves_the_owners_slot_and_position_untouched()
+    {
+        const string sourceTable = "cdc_orders_scn_test";
+        const string sinkTable = "cdc_orders_synced_scn_test";
+        var admin = _fx.ConnectionString;
+
+        await SeedSourceAsync(admin, sourceTable, rows: 3);
+        await CreatePublicationAsync(admin, sourceTable);
+        await DropSlotAsync(admin, sourceTable);
+        WriteProject(sourceTable, sinkTable, _fx.User, _fx.Password, withCheck: true);
+
+        var seen = new HashSet<string>();
+        var (exit1, _) = RunOnce(seen);
+        Assert.Equal(ExitCodes.Ok, exit1);
+
+        var slotBefore = await SlotAsync(admin, sourceTable);
+        Assert.NotNull(slotBefore);
+        var slotCountBefore = await SlotCountAsync(admin);
+        var ownerState = Path.Combine(_work, ".pz", "state", "sync-state.json");
+        var ownerTokenBefore = await File.ReadAllBytesAsync(ownerState);
+
+        await ExecuteAsync(admin, $"insert into public.{sourceTable} (id, name) values (4, 'before-test')");
+
+        var dev = CopyProject("dev");
+        var (testExit, testResults) = RunOnce([], projectDir: dev, verb: "test");
+        Assert.Equal(ExitCodes.Ok, testExit);
+        Assert.Equal("test", testResults.RootElement.GetProperty("command").GetString());
+        var source = ByKind(testResults)["SourceLoad"];
+        Assert.Equal("success", source.GetProperty("status").GetString());
+        Assert.Equal(4, source.GetProperty("rows").GetInt64()); // a full plain snapshot of the table
+
+        Assert.Equal(slotBefore, await SlotAsync(admin, sourceTable));
+        Assert.Equal(slotCountBefore, await SlotCountAsync(admin));
+        Assert.Equal(ownerTokenBefore, await File.ReadAllBytesAsync(ownerState));
+        Assert.False(File.Exists(Path.Combine(dev, ".pz", "state", "sync-state.json")));
+
+        await ExecuteAsync(admin, $"insert into public.{sourceTable} (id, name) values (5, 'after-test')");
+        var (exit2, _) = RunOnce(seen);
+        Assert.Equal(ExitCodes.Ok, exit2);
+        await AssertMirrorsAsync(admin, sourceTable, sinkTable);
+        Assert.Equal(5, await CountAsync(admin, sinkTable));
+    }
+
     // ---- project + helpers ----
 
-    private void WriteProject(string sourceTable, string sinkTable, string sinkUser, string sinkPassword)
+    /// <summary>A copy of the project's authored files (no .pz) in a sibling directory: a second state store
+    /// reading the same server, standing in for another environment.</summary>
+    private string CopyProject(string name)
+    {
+        var dir = _work + "-" + name;
+        _extraDirs.Add(dir);
+        foreach (var file in Directory.EnumerateFiles(_work, "*", SearchOption.AllDirectories)
+                     .Where(f => !Path.GetRelativePath(_work, f).StartsWith(".pz", StringComparison.Ordinal)))
+        {
+            var dest = Path.Combine(dir, Path.GetRelativePath(_work, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            File.Copy(file, dest);
+        }
+
+        return dir;
+    }
+
+    private static async Task<string?> SlotAsync(string admin, string dataset)
+    {
+        await using var connection = new NpgsqlConnection(admin);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            "select plugin || ' restart=' || restart_lsn::text || ' flush=' || confirmed_flush_lsn::text " +
+            $"from pg_replication_slots where slot_name = 'pz_{SourceName}_{dataset}'", connection);
+        return (string?)await command.ExecuteScalarAsync().ConfigureAwait(false);
+    }
+
+    private static async Task<long> SlotCountAsync(string admin)
+    {
+        await using var connection = new NpgsqlConnection(admin);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand("select count(*) from pg_replication_slots", connection);
+        return (long)(await command.ExecuteScalarAsync().ConfigureAwait(false))!;
+    }
+
+    private void WriteProject(string sourceTable, string sinkTable, string sinkUser, string sinkPassword,
+        bool withCheck = false)
     {
         Directory.CreateDirectory(Path.Combine(_work, "pipelines"));
+        if (withCheck)
+        {
+            // `pz test` runs only checks and what they need; a check on the sink's pipeline pulls in the cdc read.
+            Directory.CreateDirectory(Path.Combine(_work, "pipelines", "configs"));
+            File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "orders_out.yml"),
+                "pipeline: orders_out\nchecks:\n  - unique: [id]\n");
+        }
 
         File.WriteAllText(Path.Combine(_work, "project.yml"), """
             name: cdc_e2e
@@ -196,14 +293,16 @@ public sealed class CdcEndToEndTests : IClassFixture<CdcEndToEndTests.CdcPostgre
             """);
     }
 
-    private (int Exit, JsonDocument Results) RunOnce(HashSet<string> seenRunDirs, bool fullRefresh = false)
+    private (int Exit, JsonDocument Results) RunOnce(HashSet<string> seenRunDirs, bool fullRefresh = false,
+        string? projectDir = null, string verb = "run")
     {
+        projectDir ??= _work;
         var args = fullRefresh
-            ? new[] { "run", "--project", _work, "--full-refresh" }
-            : new[] { "run", "--project", _work };
+            ? new[] { verb, "--project", projectDir, "--full-refresh" }
+            : new[] { verb, "--project", projectDir };
         var exit = CliApp.Build().Parse(args).Invoke();
 
-        var runsDir = Path.Combine(_work, ".pz", "runs");
+        var runsDir = Path.Combine(projectDir, ".pz", "runs");
         var newDir = Directory.EnumerateDirectories(runsDir).Single(d => seenRunDirs.Add(d));
         var resultsPath = Path.Combine(newDir, "run_results.json");
         Assert.True(File.Exists(resultsPath));

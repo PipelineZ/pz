@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 using Pz.Cli;
@@ -112,6 +113,108 @@ public sealed class EndToEndRunTests(SqlServerFixture fixture) : IDisposable
             Environment.SetEnvironmentVariable("PZ_STATE_BACKEND", null);
             Environment.SetEnvironmentVariable("PZ_STATE_CONNECTION_STRING", null);
         }
+    }
+
+    /// <summary>On the SQL Server store, too, a `pz test` is recorded as one (`runs.command`) and `pz retry` looks
+    /// past it; `pz runs` labels each run. A test refuses a store whose schema it would have to create, and a run
+    /// recorded before the store kept the command reads as `?` and is retried with a note.</summary>
+    [SkippableFact]
+    public void Retry_on_the_sql_store_looks_past_a_test_and_runs_labels_each_command()
+    {
+        DockerFacts.SkipUnlessDocker();
+
+        WriteCheckedProject();
+        WriteCheckedOrders("id,customer,amount\n1,alice,10\n1,bob,20\n"); // duplicate id: the unique check fails
+
+        var connectionString = fixture.NewRawConnectionString();
+        Environment.SetEnvironmentVariable("PZ_STATE_BACKEND", "sqlserver");
+        Environment.SetEnvironmentVariable("PZ_STATE_CONNECTION_STRING", connectionString);
+        try
+        {
+            // An empty store: a test does not create the schema.
+            var refusedErr = CaptureErr(() => CliApp.Build().Parse(["test", "--project", _work]).Invoke(), out var refusedExit);
+            Assert.Equal(ExitCodes.ConfigError, refusedExit);
+            Assert.Contains("PZ0549", refusedErr);
+
+            CaptureOut(() => CliApp.Build().Parse(["run", "--project", _work]).Invoke(), out var runExit);
+            Assert.Equal(ExitCodes.NodeFailures, runExit);
+
+            WriteCheckedOrders("id,customer,amount\n1,alice,10\n2,bob,20\n");
+            CaptureOut(() => CliApp.Build().Parse(["test", "--project", _work]).Invoke(), out var testExit);
+            Assert.Equal(ExitCodes.Ok, testExit);
+
+            // The newest run is the passing test: a retry that read it would answer "nothing to retry".
+            var retryOut = CaptureOut(() => CliApp.Build().Parse(["retry", "--project", _work]).Invoke(), out var retryExit);
+            Assert.DoesNotContain("nothing to retry", retryOut);
+            Assert.Equal(ExitCodes.NodeFailures, retryExit);
+
+            Assert.Equal(["run", "test", "run"], RunsJsonCommands());
+
+            // A row from before the store kept the command.
+            using (var sqlConnection = new SqlConnection(connectionString))
+            {
+                sqlConnection.Open();
+                using var forget = new SqlCommand(
+                    "UPDATE pz.runs SET command = NULL WHERE run_id = (SELECT MAX(run_id) FROM pz.runs)", sqlConnection);
+                Assert.Equal(1, forget.ExecuteNonQuery());
+            }
+
+            Assert.Equal([null, "test", "run"], RunsJsonCommands());
+            var table = CaptureOut(() => CliApp.Build().Parse(["runs", "--project", _work]).Invoke(), out _);
+            Assert.Matches(@"(?m)^\S+\s+\?\s+completed_with_failures", table);
+
+            var unknownErr = CaptureErr(() => CliApp.Build().Parse(["retry", "--project", _work]).Invoke(), out var unknownExit);
+            Assert.Equal(ExitCodes.NodeFailures, unknownExit);
+            Assert.Contains("cannot tell whether run", unknownErr);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PZ_STATE_BACKEND", null);
+            Environment.SetEnvironmentVariable("PZ_STATE_CONNECTION_STRING", null);
+        }
+    }
+
+    private List<string?> RunsJsonCommands()
+    {
+        var stdout = CaptureOut(() => CliApp.Build().Parse(["runs", "--json", "--project", _work]).Invoke(), out var exit);
+        Assert.Equal(ExitCodes.Ok, exit);
+        return stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonDocument.Parse(line).RootElement.GetProperty("command").GetString())
+            .ToList();
+    }
+
+    /// <summary>A csv source read by one pipeline with a unique check and no sink, so `pz test` has a check to
+    /// run and `pz run` writes nothing outside pz's own state.</summary>
+    private void WriteCheckedProject()
+    {
+        Directory.CreateDirectory(Path.Combine(_work, "pipelines", "configs"));
+        File.WriteAllText(Path.Combine(_work, "project.yml"), """
+            name: sqlstate_checked
+            version: 0.1.0
+            connectors:
+              - package: Pz.Connector.LocalFiles
+                version: 0.1.0
+            engine:
+              threads: 1
+            """);
+        File.WriteAllText(Path.Combine(_work, "connections.yml"),
+            "files:\n  connector: localfiles\n  root: data\n  entities:\n    orders:\n      read:\n" +
+            "        path: orders.csv\n        format: csv\n");
+        File.WriteAllText(Path.Combine(_work, "pipelines", "stg_orders.sql"),
+            "select id, customer, amount from {{ source('files', 'orders') }}\n");
+        File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "stg_orders.yml"), """
+            pipeline: stg_orders
+            materialization: table
+            checks:
+              - unique: [id]
+
+            """);
+    }
+
+    private void WriteCheckedOrders(string csv)
+    {
+        Directory.CreateDirectory(Path.Combine(_work, "data"));
+        File.WriteAllText(Path.Combine(_work, "data", "orders.csv"), csv);
     }
 
     private void WriteProject()

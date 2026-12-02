@@ -32,7 +32,8 @@ internal static class RunsCommand
             Description = "Show only the N most recent runs (default: all)",
         };
 
-        var command = new Command("runs", "List prior runs, newest first, with their status, timing, and provenance");
+        var command = new Command("runs",
+            "List prior runs, newest first, with their command (run or test), status, timing, and provenance");
         command.Options.Add(projectOption);
         command.Options.Add(jsonOption);
         command.Options.Add(limitOption);
@@ -101,18 +102,21 @@ internal static class RunsCommand
         }
 
         Console.WriteLine(
-            $"{"RUN ID",-30} {"STATUS",-25} {"STARTED AT",-25} {"DURATION",-9} {"OK",4} {"FAILED",7} {"SKIPPED",8}  PROVENANCE");
+            $"{"RUN ID",-30} {"COMMAND",-7} {"STATUS",-25} {"STARTED AT",-25} {"DURATION",-9} {"OK",4} {"FAILED",7} {"SKIPPED",8}  PROVENANCE");
         foreach (var row in rows)
         {
             Console.WriteLine(
-                $"{row.RunId,-30} {row.Status,-25} {row.StartedAtIso ?? "-",-25} {FormatDuration(row.DurationMs),-9} " +
+                $"{row.RunId,-30} {row.Command ?? "?",-7} {row.Status,-25} {row.StartedAtIso ?? "-",-25} {FormatDuration(row.DurationMs),-9} " +
                 $"{row.Succeeded,4} {row.Failed,7} {row.Skipped,8}  {FormatProvenance(row)}");
         }
 
         return ExitCodes.Ok;
     }
 
-    private sealed record RunRow(string RunId, string Status, string? StartedAtIso, string? FinishedAtIso,
+    /// <summary><see cref="Command"/> is "run" when the results carry no command (every run, and every file older
+    /// pz wrote), else the recorded verb ("test"); null when the store cannot tell (a SQL Server row recorded before
+    /// it kept the command), shown as "?" and as JSON null.</summary>
+    private sealed record RunRow(string RunId, string? Command, string Status, string? StartedAtIso, string? FinishedAtIso,
         long? DurationMs, int Succeeded, int Failed, int Skipped, int Reused, int CarriedForward);
 
     private static RunRow Summarize(PriorRun run)
@@ -131,7 +135,7 @@ internal static class RunsCommand
         var reused = run.Nodes.Count(node => node.Provenance == "reused");
         var carriedForward = run.Nodes.Count(node => node.Provenance == "carried_forward");
 
-        return new RunRow(run.RunId, run.Status, run.StartedAtIso, run.FinishedAtIso, durationMs,
+        return new RunRow(run.RunId, run.DisplayCommand, run.Status, run.StartedAtIso, run.FinishedAtIso, durationMs,
             succeeded, failed, skipped, reused, carriedForward);
     }
 
@@ -161,6 +165,7 @@ internal static class RunsCommand
         {
             json.WriteStartObject();
             json.WriteString("runId", row.RunId);
+            if (row.Command is null) json.WriteNull("command"); else json.WriteString("command", row.Command);
             json.WriteString("status", row.Status);
             if (row.StartedAtIso is null) json.WriteNull("startedAt"); else json.WriteString("startedAt", row.StartedAtIso);
             if (row.FinishedAtIso is null) json.WriteNull("finishedAt"); else json.WriteString("finishedAt", row.FinishedAtIso);

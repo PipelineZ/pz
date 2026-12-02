@@ -67,5 +67,9 @@ public sealed class SchemaBaselineStore(IKeyedStateStore<SchemaBaseline> store)
     public IReadOnlyList<KeyValuePair<string, SchemaBaseline>>? ListAll(Action<string>? notice = null) =>
         store.ListAll(notice);
 
+    /// <summary>The same store, with every write dropped: reads still compare against the stored
+    /// baselines.</summary>
+    public SchemaBaselineStore AsReadOnly() => new(new ReadOnlyKeyedStateStore<SchemaBaseline>(store));
+
     public static string Key(string connection, string entity) => $"{connection}.{entity}";
 }

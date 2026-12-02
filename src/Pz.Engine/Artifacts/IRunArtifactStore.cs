@@ -28,9 +28,12 @@ public interface IRunArtifactStore
     /// regardless of how many null-valued calls preceded it. <see cref="LocalRunArtifactStore"/> ignores
     /// the parameter entirely: the local backend has no persisted event stream to count drops for.</summary>
     /// <remarks>Phases and the run's loaded extensions are for the terminal snapshot; implementations
-    /// without a place for them ignore them.</remarks>
+    /// without a place for them ignore them. <paramref name="command"/> names the verb when it is not a plain
+    /// run (<c>"test"</c>, which changes no state and is never the run <c>pz retry</c> picks); null means a run.
+    /// An implementation without a place for it ignores it.</remarks>
     void WriteSnapshot(string runId, string startedAtIso, IReadOnlyList<NodeResult> completed, string status,
-        long? eventsDropped = null, RunPhasesPayload? phases = null, IReadOnlyList<LoadedExtension>? extensions = null);
+        long? eventsDropped = null, RunPhasesPayload? phases = null, IReadOnlyList<LoadedExtension>? extensions = null,
+        string? command = null);
 
     PriorRun? ReadLatest();
 

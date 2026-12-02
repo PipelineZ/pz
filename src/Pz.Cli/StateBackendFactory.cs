@@ -17,7 +17,9 @@ namespace Pz.Cli;
 /// than exposing the underlying <see cref="Pz.State.SqlServer.SqlStateConnection"/> so
 /// <see cref="StateBackendFactory.Create"/> can stay connection-free while still letting
 /// <c>RunCommand.ExecuteRun</c> invoke schema migration explicitly, once, during its load phase --
-/// PZ0518/PZ0519 surface before any node executes rather than at the first watermark write.</summary>
+/// PZ0518/PZ0519 surface before any node executes rather than at the first watermark write.
+/// <see cref="RequireCurrentSchema"/> is the same check for a caller that must not migrate (`pz test`): it
+/// refuses (PZ0549) a SQL Server store that is not at this build's version instead of migrating it.</summary>
 internal sealed record StateBackends(
     WatermarkStore Watermarks,
     SchemaBaselineStore Schemas,
@@ -25,7 +27,8 @@ internal sealed record StateBackends(
     IRunArtifactStore Artifacts,
     IEventRenderer? EventSink,
     string Description,
-    Action EnsureSchema);
+    Action EnsureSchema,
+    Action RequireCurrentSchema);
 
 /// <summary>Deliberately stateless/static: every construction below is pure/local (a
 /// <see cref="SqlStateConnection"/> only stores a connection string; the three SQL stores and the event
@@ -65,7 +68,8 @@ internal static class StateBackendFactory
                 new LocalRunArtifactStore(projectDir, time),
                 EventSink: null,
                 description,
-                EnsureSchema: static () => { });
+                EnsureSchema: static () => { },
+                RequireCurrentSchema: static () => { });
         }
 
         if (state.IsHttp)
@@ -91,7 +95,8 @@ internal static class StateBackendFactory
                 EventSink: null,
                 description,
                 // No schema to migrate: the server owns the storage and its own migrations.
-                EnsureSchema: static () => { });
+                EnsureSchema: static () => { },
+                RequireCurrentSchema: static () => { });
         }
 
         var connectionString = ResolveConnectionString(state, connections);
@@ -113,7 +118,8 @@ internal static class StateBackendFactory
             : null;
 
         return new StateBackends(watermarks, schemas, syncState, artifacts, eventSink, description,
-            EnsureSchema: () => SqlStateSchema.EnsureCurrent(connection));
+            EnsureSchema: () => SqlStateSchema.EnsureCurrent(connection),
+            RequireCurrentSchema: () => SqlStateSchema.RequireCurrent(connection));
     }
 
     /// <summary>The value is ambient by design when it comes from the environment, so its provenance is

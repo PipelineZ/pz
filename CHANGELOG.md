@@ -7,6 +7,40 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Breaking
+
+- **The SQL Server state schema is at version 4** (`runs.command`, so `pz retry` can look past a `pz test`
+  there too). The first `pz run` with this pz migrates the store; from then on an older pz refuses it
+  (PZ0519, newer than this build understands). Migration: upgrade every pz that shares the store together, then
+  run `pz run` once. Runs recorded before the migration carry no command: `pz runs` shows `?` for them, and
+  `pz retry` still retries the newest such run, with a note that it cannot tell whether it was a test.
+
+### Changed
+
+- **`pz test` is read-only**: it records its own run (its run directory, or its SQL Server run rows and
+  events) and changes no state. A cdc dataset is read as a full plain snapshot (no replication slot is
+  opened, created, dropped or confirmed), so testing a large cdc table scans the whole table. An incremental or
+  feed dataset reads from its stored position, the delta a run would read, and that position does not advance.
+  Schema baselines are compared but never written (`on_source_drift: fail` still fails a test on drift, and a
+  first sight records nothing), no watermark or sync token advances, no retention sweep runs, and
+  `.pz/target/plan.json` keeps the last run's plan. A test never migrates or creates a SQL Server state schema:
+  on a store that is not at this pz's version it refuses (PZ0549) and says to run `pz run` once. Known
+  exception: a Kafka source still commits its consumer-group offsets during a test. Migration: a workflow that
+  relied on `pz test` to seed baselines or advance state runs `pz run` instead.
+- **`pz retry` looks past `pz test` runs**: a test's `run_results.json` carries `"command": "test"` (a run's
+  carries no `command` key), the SQL Server store records the command in `runs.command`, and retry picks the
+  newest run that is not a test. `pz runs` shows the command (a `COMMAND` column, and `command` in `--json`,
+  `?` and null when unknown), and so do the MCP `run_results` and `state` tools (`command`, and
+  `latest_run.command`). `pz schema accept` still reads the newest run, tests included, so drift a test found
+  can be accepted.
+
+### Fixed
+
+- **A first `pz test` from a second state store no longer drops a replication slot another store reads.** A
+  test from a fresh environment recreated the shared Postgres slot, and the environment that owned it silently
+  lost every change made before the test. A test also no longer reseeds schema-drift baselines, advances the
+  watermark of a dataset with no sink downstream, or sweeps earlier runs' staging databases.
+
 ## [0.22.1] - 2026-11-24
 
 ### Fixed

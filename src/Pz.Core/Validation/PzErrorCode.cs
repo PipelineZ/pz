@@ -792,6 +792,11 @@ public static class PzErrorCode
     /// it never quotes a value.</summary>
     public const string VariantConversionFailed = "PZ0547";
 
+    /// <summary>`pz test` refused a SQL Server state store whose schema is not at the version this pz needs
+    /// (older, or not created yet): a test changes nothing outside its own run, so it never migrates or creates
+    /// the schema. `pz run` once with this pz does.</summary>
+    public const string StateSchemaNotCurrent = "PZ0549";
+
     /// <summary>An authoring tool's connection-config value looks like a literal credential (a
     /// password/token/key typed directly into YAML) rather than an env var reference (`${VAR}`) --
     /// refused rather than written, so a generated connections.yml never carries a secret in

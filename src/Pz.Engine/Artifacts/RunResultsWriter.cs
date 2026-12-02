@@ -28,8 +28,10 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
 {
     private readonly Lock _publishLock = new();
 
+    /// <param name="command">The verb, written as <c>"command"</c> only when it is not a plain run (<c>"test"</c>);
+    /// a file without the key is a run, so every run's file stays byte-identical to what older pz wrote.</param>
     public void WriteSnapshot(IReadOnlyList<NodeResult> completed, string status, RunPhasesPayload? phases = null,
-        IReadOnlyList<LoadedExtension>? extensions = null)
+        IReadOnlyList<LoadedExtension>? extensions = null, string? command = null)
     {
         Directory.CreateDirectory(paths.RunDir);
 
@@ -39,6 +41,11 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
             writer.WriteStartObject();
             writer.WriteNumber("version", 1);
             writer.WriteString("runId", paths.RunId);
+            if (command is not null)
+            {
+                writer.WriteString("command", command);
+            }
+
             writer.WriteString("status", status);
             writer.WriteString("startedAt", startedAtIso);
 
