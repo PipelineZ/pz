@@ -95,8 +95,8 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
         long? eventsDropped = null, RunPhasesPayload? phases = null, IReadOnlyList<LoadedExtension>? extensions = null,
         string? command = null)
     {
-        // phases, extensions, command: not stored -- the SQL backend keeps node results and the run header only,
-        // and a new header column would be a schema change older pz could not read.
+        // phases, extensions: not stored -- the SQL backend keeps node results and the run header only. The
+        // command is a header column (schema version 4): "run" unless a `pz test` says otherwise.
         // Checked up front, before any connection/transaction opens: SQL Server assigns an over-long
         // input value into the matching sp_executesql declared length silently (no truncation warning,
         // no error), so a value past that length would be stored -- and later read back -- truncated
@@ -127,7 +127,8 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
                 using var transaction = sqlConnection.BeginTransaction();
                 try
                 {
-                    UpsertRunHeader(sqlConnection, transaction, runId, startedAtIso, status, eventsDropped);
+                    UpsertRunHeader(sqlConnection, transaction, runId, startedAtIso, status, eventsDropped,
+                        command ?? "run");
                     foreach (var node in completed)
                     {
                         var fingerprint = NodeFingerprint(node);
@@ -175,6 +176,7 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
     {
         using var sqlConnection = connection.Open();
         List<string> runIds;
+        bool hasCommand;
         try
         {
             using var command = new SqlCommand(
@@ -185,11 +187,21 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
             command.Parameters.AddWithValue("@schema", connection.Schema);
 
             runIds = [];
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
+            using (var reader = command.ExecuteReader())
             {
-                runIds.Add(reader.GetString(0));
+                while (reader.Read())
+                {
+                    runIds.Add(reader.GetString(0));
+                }
             }
+
+            // A reader that does not migrate (`pz runs`, `pz test`) may meet a store from before schema version 4,
+            // which has no command column: its runs then read as "command unknown".
+            using var probe = new SqlCommand(
+                "SELECT CASE WHEN COL_LENGTH(QUOTENAME(@schema) + N'.runs', N'command') IS NULL THEN 0 ELSE 1 END",
+                sqlConnection);
+            probe.Parameters.AddWithValue("@schema", connection.Schema);
+            hasCommand = Convert.ToInt32(probe.ExecuteScalar(), CultureInfo.InvariantCulture) == 1;
         }
         catch (Exception ex) when (ex is SqlException or InvalidOperationException)
         {
@@ -201,7 +213,7 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
             PriorRun run;
             try
             {
-                run = ReadRun(sqlConnection, runId);
+                run = ReadRun(sqlConnection, runId, hasCommand);
             }
             catch (UnreadableRunException)
             {
@@ -335,7 +347,7 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
     /// artifacts are local-only (<c>state.artifacts: false</c>) but events are remote, which never calls
     /// this method at all.</summary>
     private void UpsertRunHeader(SqlConnection sqlConnection, SqlTransaction transaction, string runId,
-        string startedAtIso, string status, long? eventsDropped)
+        string startedAtIso, string status, long? eventsDropped, string runCommand)
     {
         var startedAt = ParseIso(startedAtIso);
         var finishedAt = IsTerminal(status)
@@ -345,17 +357,19 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
         using var command = new SqlCommand(
             "DECLARE @sql NVARCHAR(MAX) = N'" +
             "UPDATE ' + QUOTENAME(@schema) + N'.runs SET status = @status, finished_at = @finished_at, " +
-            "events_dropped = COALESCE(@events_dropped, events_dropped) " +
+            "events_dropped = COALESCE(@events_dropped, events_dropped), command = @command " +
             "WHERE run_id = @run_id; " +
             "IF @@ROWCOUNT = 0 " +
             "INSERT INTO ' + QUOTENAME(@schema) + N'.runs " +
-            "(run_id, project, status, started_at, finished_at, events_dropped) " +
-            "VALUES (@run_id, @project, @status, @started_at, @finished_at, COALESCE(@events_dropped, 0));'; " +
+            "(run_id, project, status, started_at, finished_at, events_dropped, command) " +
+            "VALUES (@run_id, @project, @status, @started_at, @finished_at, COALESCE(@events_dropped, 0), " +
+            "@command);'; " +
             "EXEC sp_executesql @sql, " +
             "N'@run_id NVARCHAR(64), @project NVARCHAR(256), @status NVARCHAR(32), " +
-            "@started_at DATETIME2, @finished_at DATETIME2, @events_dropped INT', " +
+            "@started_at DATETIME2, @finished_at DATETIME2, @events_dropped INT, @command NVARCHAR(16)', " +
             "@run_id = @run_id, @project = @project, @status = @status, " +
-            "@started_at = @started_at, @finished_at = @finished_at, @events_dropped = @events_dropped;",
+            "@started_at = @started_at, @finished_at = @finished_at, @events_dropped = @events_dropped, " +
+            "@command = @command;",
             sqlConnection, transaction);
         command.Parameters.AddWithValue("@schema", connection.Schema);
         command.Parameters.AddWithValue("@run_id", runId);
@@ -365,6 +379,7 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
         command.Parameters.AddWithValue("@finished_at", (object?)finishedAt ?? DBNull.Value);
         command.Parameters.AddWithValue("@events_dropped",
             eventsDropped is { } dropped ? (int)Math.Min(dropped, int.MaxValue) : DBNull.Value);
+        command.Parameters.AddWithValue("@command", runCommand);
         command.ExecuteNonQuery();
     }
 
@@ -421,15 +436,17 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
     /// <see cref="ReadAllNewestFirst"/>) when the stored data cannot be parsed -- currently only an
     /// unparseable <c>payload</c> column (SQL Server enforces every other column's type, so there is
     /// nothing else here that CAN be malformed short of that).</summary>
-    private PriorRun ReadRun(SqlConnection sqlConnection, string runId)
+    private PriorRun ReadRun(SqlConnection sqlConnection, string runId, bool hasCommand)
     {
         try
         {
             string status;
             string startedAtIso;
             string? finishedAtIso;
+            string? runCommand;
             using (var command = new SqlCommand(
-                "DECLARE @sql NVARCHAR(MAX) = N'SELECT status, started_at, finished_at FROM ' + " +
+                "DECLARE @sql NVARCHAR(MAX) = N'SELECT status, started_at, finished_at, " +
+                (hasCommand ? "command" : "CAST(NULL AS NVARCHAR(16))") + " FROM ' + " +
                 "QUOTENAME(@schema) + N'.runs WHERE run_id = @run_id'; " +
                 "EXEC sp_executesql @sql, N'@run_id NVARCHAR(64)', @run_id = @run_id;",
                 sqlConnection))
@@ -447,6 +464,7 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
                 status = reader.GetString(0);
                 startedAtIso = ArtifactTimestamp.Render(reader.GetDateTime(1));
                 finishedAtIso = reader.IsDBNull(2) ? null : ArtifactTimestamp.Render(reader.GetDateTime(2));
+                runCommand = reader.IsDBNull(3) ? null : reader.GetString(3);
             }
 
             var nodes = new List<PriorNode>();
@@ -483,7 +501,11 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
                 }
             }
 
-            return new PriorRun(runId, status, nodes, startedAtIso, finishedAtIso);
+            // NULL: written before the store recorded the command (schema version 4), so unknown, never guessed.
+            return new PriorRun(runId, status, nodes, startedAtIso, finishedAtIso, runCommand)
+            {
+                CommandUnknown = runCommand is null,
+            };
         }
         catch (UnreadableRunException)
         {

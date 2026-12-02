@@ -106,7 +106,7 @@ internal static class RunsCommand
         foreach (var row in rows)
         {
             Console.WriteLine(
-                $"{row.RunId,-30} {row.Command,-7} {row.Status,-25} {row.StartedAtIso ?? "-",-25} {FormatDuration(row.DurationMs),-9} " +
+                $"{row.RunId,-30} {row.Command ?? "?",-7} {row.Status,-25} {row.StartedAtIso ?? "-",-25} {FormatDuration(row.DurationMs),-9} " +
                 $"{row.Succeeded,4} {row.Failed,7} {row.Skipped,8}  {FormatProvenance(row)}");
         }
 
@@ -114,8 +114,9 @@ internal static class RunsCommand
     }
 
     /// <summary><see cref="Command"/> is "run" when the results carry no command (every run, and every file older
-    /// pz wrote), else the recorded verb ("test").</summary>
-    private sealed record RunRow(string RunId, string Command, string Status, string? StartedAtIso, string? FinishedAtIso,
+    /// pz wrote), else the recorded verb ("test"); null when the store cannot tell (a SQL Server row recorded before
+    /// it kept the command), shown as "?" and as JSON null.</summary>
+    private sealed record RunRow(string RunId, string? Command, string Status, string? StartedAtIso, string? FinishedAtIso,
         long? DurationMs, int Succeeded, int Failed, int Skipped, int Reused, int CarriedForward);
 
     private static RunRow Summarize(PriorRun run)
@@ -134,7 +135,7 @@ internal static class RunsCommand
         var reused = run.Nodes.Count(node => node.Provenance == "reused");
         var carriedForward = run.Nodes.Count(node => node.Provenance == "carried_forward");
 
-        return new RunRow(run.RunId, run.Command ?? "run", run.Status, run.StartedAtIso, run.FinishedAtIso, durationMs,
+        return new RunRow(run.RunId, run.DisplayCommand, run.Status, run.StartedAtIso, run.FinishedAtIso, durationMs,
             succeeded, failed, skipped, reused, carriedForward);
     }
 
@@ -164,7 +165,7 @@ internal static class RunsCommand
         {
             json.WriteStartObject();
             json.WriteString("runId", row.RunId);
-            json.WriteString("command", row.Command);
+            if (row.Command is null) json.WriteNull("command"); else json.WriteString("command", row.Command);
             json.WriteString("status", row.Status);
             if (row.StartedAtIso is null) json.WriteNull("startedAt"); else json.WriteString("startedAt", row.StartedAtIso);
             if (row.FinishedAtIso is null) json.WriteNull("finishedAt"); else json.WriteString("finishedAt", row.FinishedAtIso);

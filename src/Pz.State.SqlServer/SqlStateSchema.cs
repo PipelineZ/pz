@@ -28,7 +28,7 @@ namespace Pz.State.SqlServer;
 /// interpolating those directly is safe.</summary>
 public static class SqlStateSchema
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>How long <see cref="EnsureCurrent"/> waits on the migration `sp_getapplock` before
     /// giving up and reporting PZ0528, rather than hanging indefinitely behind a stuck or unusually slow
@@ -49,6 +49,26 @@ public static class SqlStateSchema
     }
 
     public static void EnsureCurrent(SqlStateConnection connection) => EnsureCurrent(connection, LockTimeoutMs);
+
+    /// <summary>For a caller that must change nothing outside its own run (`pz test`): refuses, PZ0549, unless
+    /// the store is already at <see cref="CurrentVersion"/>. Never migrates: a migration rewrites the schema every
+    /// other pz on this store reads, and an older pz then refuses it.</summary>
+    public static void RequireCurrent(SqlStateConnection connection)
+    {
+        var version = ReadVersion(connection);
+        if (version != CurrentVersion)
+        {
+            throw new PzConfigException(new PzError(PzErrorCode.StateSchemaNotCurrent,
+                version == 0
+                    ? $"the state store has no pz schema yet, and `pz test` does not create one (it changes nothing " +
+                      $"outside its own run). Run `pz run` once with this pz: it creates the schema (version " +
+                      $"{CurrentVersion})."
+                    : $"the state store's schema is at version {version}, and this pz needs version {CurrentVersion}; " +
+                      "`pz test` does not migrate it (it changes nothing outside its own run, and a migrated store " +
+                      $"is refused by an older pz). Run `pz run` once with this pz to migrate it, then test.",
+                null, null, "run `pz run` once with this pz"));
+        }
+    }
 
     /// <summary>Test-only overload (mirrors <see cref="SqlEventSink.WithWriterGatedForTests"/>'s
     /// dispose-deadline override): lets a lock-timeout test bound a REAL wait to a few hundred
@@ -149,7 +169,8 @@ public static class SqlStateSchema
     /// 2 heals `scope`/`state_key`'s collation on databases created
     /// before that column definition carried `COLLATE ... BIN2` -- see <see cref="MigrateToBinaryCollation"/>.
     /// Version 3 adds a PRIMARY KEY to `schema_version`, which had none -- see
-    /// <see cref="MigrateToSchemaVersionPrimaryKey"/>. Each version gets its own case here; earlier
+    /// <see cref="MigrateToSchemaVersionPrimaryKey"/>. Version 4 adds `runs.command` -- see
+    /// <see cref="MigrateToRunCommand"/>. Each version gets its own case here; earlier
     /// cases are never rewritten, only added to.</summary>
     private static void Migrate(SqlConnection sqlConnection, SqlTransaction transaction, string schema, int target)
     {
@@ -163,6 +184,9 @@ public static class SqlStateSchema
                 return;
             case 3:
                 MigrateToSchemaVersionPrimaryKey(sqlConnection, transaction, schema);
+                return;
+            case 4:
+                MigrateToRunCommand(sqlConnection, transaction, schema);
                 return;
             default:
                 throw new InvalidOperationException($"no migration defined for state schema version {target}.");
@@ -317,6 +341,24 @@ public static class SqlStateSchema
             "'ALTER TABLE ' + QUOTENAME(@schema) + " +
             "'.schema_version ADD CONSTRAINT PK_schema_version PRIMARY KEY (id);'; " +
             "EXEC(@sql);",
+            sqlConnection, transaction);
+        command.Parameters.AddWithValue("@schema", schema);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Adds `runs.command`: which verb recorded the run ("run" or "test"), so `pz retry` can look past a
+    /// test and `pz runs` can say which is which. Nullable, and left NULL on rows written before it existed:
+    /// those read as "unknown", never guessed. Guarded, so a re-run is a no-op, and so is a store with no `runs`
+    /// table to extend.</summary>
+    private static void MigrateToRunCommand(SqlConnection sqlConnection, SqlTransaction transaction, string schema)
+    {
+        using var command = new SqlCommand(
+            "IF OBJECT_ID(QUOTENAME(@schema) + N'.runs') IS NOT NULL " +
+            "AND COL_LENGTH(QUOTENAME(@schema) + N'.runs', N'command') IS NULL " +
+            "BEGIN " +
+            "DECLARE @sql NVARCHAR(MAX) = 'ALTER TABLE ' + QUOTENAME(@schema) + '.runs ADD command NVARCHAR(16) NULL'; " +
+            "EXEC(@sql); " +
+            "END",
             sqlConnection, transaction);
         command.Parameters.AddWithValue("@schema", schema);
         command.ExecuteNonQuery();

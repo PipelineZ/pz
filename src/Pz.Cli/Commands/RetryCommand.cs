@@ -17,7 +17,7 @@ namespace Pz.Cli.Commands;
 internal sealed record RetryPlan(
     PriorRun Prior, IReadOnlySet<NodeId> Selection, ReuseManifest Reuse, IReadOnlyList<NodeResult> CarriedForward);
 
-/// <summary>`pz retry`: re-runs the LAST run's failed+skipped nodes (plus
+/// <summary>`pz retry`: re-runs the failed+skipped nodes of the newest run that is not a `pz test` (plus
 /// whatever ancestors they need to rebuild ephemeral per-run staging — the same selection-expansion
 /// <see cref="RunCommand.ExecuteRun"/> already does for every selection) instead of the whole project.
 /// No <c>--select</c>/<c>--vars</c>: a retry re-runs the PRIOR intent verbatim; changing vars means
@@ -38,8 +38,8 @@ internal static class RetryCommand
                 "capture and watermark advancement still run, re-establishing them from the full extract.",
         };
         var command = new Command("retry",
-            "Re-run the last run's failed and skipped nodes (plus required ancestors) against the " +
-            "current project. No --select/--vars: retry re-runs the prior intent verbatim.");
+            "Re-run the failed and skipped nodes (plus required ancestors) of the newest run that is not a " +
+            "`pz test`, against the current project. No --select/--vars: retry re-runs the prior intent verbatim.");
         command.Options.Add(projectOption);
         command.Options.Add(failFastOption);
         command.Options.Add(logSqlOption);
@@ -169,7 +169,8 @@ internal static class RetryCommand
     /// <paramref name="changedNodeNotices"/> is populated whenever the method reaches the prior run's
     /// node loop, REGARDLESS of whether that loop ends in outcome (2) or (3) -- one "note: … changed
     /// since the failed run" line per stale node id, produced before the resulting selection is checked
-    /// for emptiness, so the caller prints them in that order.</summary>
+    /// for emptiness, so the caller prints them in that order. It also carries, on every outcome past "no prior
+    /// run", a note when the store cannot tell whether the prior run was a `pz test`.</summary>
     internal static RetryPlan? BuildRetryPlan(
         PzProject project, CompiledDag fullDag, string projectDir, bool fullRefresh,
         out PzError? refusal, out string? nothingToRetry, out IReadOnlyList<string> changedNodeNotices)
@@ -193,6 +194,15 @@ internal static class RetryCommand
             refusal = new PzError(PzErrorCode.NoPriorRun,
                 "no prior run found under .pz/runs — run 'pz run' first", null, null, "run 'pz run' first");
             return null;
+        }
+
+        var notices = new List<string>();
+        changedNodeNotices = notices;
+        if (prior.CommandUnknown)
+        {
+            // A SQL Server row from before the store recorded the command: it is retried as before, but say so.
+            notices.Add($"note: cannot tell whether run {prior.RunId} was a `pz run` or a `pz test` (it was " +
+                "recorded before the state store kept the command); retrying it as the newest run");
         }
 
         // A crashed run or an orchestrator-level fatal is NOT retryable by
@@ -226,7 +236,6 @@ internal static class RetryCommand
 
         var currentIds = fullDag.Nodes.Select(n => n.Id.Value).ToHashSet(StringComparer.Ordinal);
         var selection = new HashSet<NodeId>();
-        var notices = new List<string>();
         foreach (var node in prior.Nodes)
         {
             if (node.Status is not ("failed" or "skipped"))
@@ -246,8 +255,6 @@ internal static class RetryCommand
                 notices.Add($"note: {node.Name} changed since the failed run; run 'pz run' for a full pass if needed");
             }
         }
-
-        changedNodeNotices = notices;
 
         if (selection.Count == 0)
         {

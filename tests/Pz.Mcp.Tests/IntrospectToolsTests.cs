@@ -101,4 +101,20 @@ public class IntrospectToolsTests
         Assert.Empty(result.GetProperty("watermarks").GetProperty("entries").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, result.GetProperty("latest_run").ValueKind);
     }
+
+    [Fact]
+    public void State_latest_run_says_whether_it_was_a_test()
+    {
+        using var p = new TempProject();
+        var runDir = Path.Combine(p.Dir, ".pz", "runs", "20260101T000000Z");
+        Directory.CreateDirectory(runDir);
+        File.WriteAllText(Path.Combine(runDir, "run_results.json"),
+            """{"runId":"20260101T000000Z","status":"success","command":"test","nodes":[]}""");
+
+        var doc = JsonDocument.Parse(IntrospectTools.State(p.Dir, RealServices()));
+
+        var latest = doc.RootElement.GetProperty("result").GetProperty("latest_run");
+        Assert.Equal("20260101T000000Z", latest.GetProperty("run_id").GetString());
+        Assert.Equal("test", latest.GetProperty("command").GetString());
+    }
 }

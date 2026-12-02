@@ -318,6 +318,74 @@ public sealed class SqlStateSchemaTests(SqlServerFixture fixture)
         Assert.Equal(1, CountSchemaVersionRows(connection));
     }
 
+    /// <summary>Version 4 records which verb wrote a run. A version-3 store (no `runs.command`) still reads, its runs
+    /// as "command unknown"; migrating keeps them unknown (never guessed) and records the command from then on.</summary>
+    [SkippableFact]
+    public void EnsureCurrent_migrates_a_v3_store_to_record_run_commands_and_older_runs_read_as_unknown()
+    {
+        DockerFacts.SkipUnlessDocker();
+        var connection = fixture.NewConnection();
+        SqlStateSchema.EnsureCurrent(connection);
+        var store = new SqlRunArtifactStore(connection, "test-project");
+        store.WriteSnapshot("20260731T000001Z", "2026-07-31T00:00:01.0000000Z", [], "success");
+        MakeVersion3(connection);
+
+        var before = Assert.Single(store.ReadAllNewestFirst());
+        Assert.True(before.CommandUnknown);
+        Assert.False(before.IsTest);
+        Assert.Null(before.DisplayCommand);
+
+        SqlStateSchema.EnsureCurrent(connection);
+        Assert.Equal(4, SqlStateSchema.ReadVersion(connection));
+        store.WriteSnapshot("20260731T000002Z", "2026-07-31T00:00:02.0000000Z", [], "success", command: "test");
+        store.WriteSnapshot("20260731T000003Z", "2026-07-31T00:00:03.0000000Z", [], "success");
+
+        var runs = store.ReadAllNewestFirst().ToList();
+        Assert.Equal(["run", "test", null], runs.Select(run => run.DisplayCommand));
+        Assert.True(runs[1].IsTest);
+        Assert.True(runs[2].CommandUnknown);
+    }
+
+    /// <summary>`pz test` never migrates or creates the schema: it refuses (PZ0549) a store that is not at this
+    /// build's version, leaves it as it was, and passes a current one.</summary>
+    [SkippableFact]
+    public void RequireCurrent_refuses_a_store_that_is_not_current_and_changes_nothing()
+    {
+        DockerFacts.SkipUnlessDocker();
+        var connection = fixture.NewConnection();
+
+        var empty = Assert.Throws<PzConfigException>(() => SqlStateSchema.RequireCurrent(connection));
+        Assert.Equal(PzErrorCode.StateSchemaNotCurrent, empty.Error.Code);
+        Assert.Contains("Run `pz run` once with this pz", empty.Error.Message);
+        Assert.Equal(0, SqlStateSchema.ReadVersion(connection));
+
+        SqlStateSchema.EnsureCurrent(connection);
+        MakeVersion3(connection);
+        var behind = Assert.Throws<PzConfigException>(() => SqlStateSchema.RequireCurrent(connection));
+        Assert.Equal(PzErrorCode.StateSchemaNotCurrent, behind.Error.Code);
+        Assert.Contains("schema is at version 3, and this pz needs version 4", behind.Error.Message);
+        Assert.Equal(3, SqlStateSchema.ReadVersion(connection));
+
+        SqlStateSchema.EnsureCurrent(connection);
+        SqlStateSchema.RequireCurrent(connection);
+    }
+
+    /// <summary>Turns a current store back into the version-3 shape: no `runs.command`, version 3.</summary>
+    private static void MakeVersion3(SqlStateConnection connection)
+    {
+        using (var sqlConnection = connection.Open())
+        {
+            using var drop = new SqlCommand(
+                "DECLARE @sql NVARCHAR(MAX) = 'ALTER TABLE ' + QUOTENAME(@schema) + '.runs DROP COLUMN command'; " +
+                "EXEC(@sql);",
+                sqlConnection);
+            drop.Parameters.AddWithValue("@schema", connection.Schema);
+            drop.ExecuteNonQuery();
+        }
+
+        SqlServerFixture.SetSchemaVersion(connection, 3);
+    }
+
     /// <summary>A version-1 store built the way the first release built it, bypassing SqlStateSchema:
     /// default (case-insensitive) collation on `state`, and a `schema_version` table with no key.</summary>
     private static void CreateLegacyV1Database(SqlStateConnection connection)

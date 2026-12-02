@@ -43,12 +43,20 @@ public sealed record PriorNode(string Id, string Name, string Status,
 ///
 /// <see cref="Command"/> is additive: the file's <c>command</c> key, null when absent, which means a run (every
 /// file older pz wrote, and every run's file now). <c>"test"</c> marks a `pz test`, which `pz retry` looks
-/// past.</summary>
+/// past. <see cref="CommandUnknown"/> is true when the store cannot tell (a SQL Server row written before the
+/// store recorded the command): such a run is neither known to be a test nor known not to be.</summary>
 public sealed record PriorRun(string RunId, string Status, IReadOnlyList<PriorNode> Nodes,
     string? StartedAtIso = null, string? FinishedAtIso = null, string? Command = null)
 {
     /// <summary>True for a `pz test`: it changed no state, so it is never the run to retry.</summary>
     public bool IsTest => string.Equals(Command, "test", StringComparison.Ordinal);
+
+    /// <summary>True when the store recorded no command for this run, so whether it was a `pz run` or a `pz test`
+    /// is unknown. Always false for local run results (an absent key there means a run).</summary>
+    public bool CommandUnknown { get; init; }
+
+    /// <summary>The command as `pz runs` and the MCP tools show it: "test", "run", or null when unknown.</summary>
+    public string? DisplayCommand => CommandUnknown ? null : Command ?? "run";
 }
 
 /// <summary>Reads the most recent parseable <c>run_results.json</c> under <c>.pz/runs/</c> for

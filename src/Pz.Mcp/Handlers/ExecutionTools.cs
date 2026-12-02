@@ -175,6 +175,8 @@ internal static class ExecutionTools
     {
         json.WriteString("run_id", run.RunId);
         json.WriteString("status", run.Status);
+        // "run" or "test" (a test changed no state); null when the store cannot tell. Additive.
+        WriteCommand(json, run);
         json.WriteStartArray("nodes");
         foreach (var node in run.Nodes)
         {
@@ -198,5 +200,19 @@ internal static class ExecutionTools
         }
 
         json.WriteEndArray();
+    }
+
+    /// <summary>The run's command for a caller that must tell a test from a run: "run", "test", or null when the
+    /// store recorded none (a SQL Server row from before it kept the command).</summary>
+    internal static void WriteCommand(Utf8JsonWriter json, PriorRun run)
+    {
+        if (run.DisplayCommand is { } command)
+        {
+            json.WriteString("command", command);
+        }
+        else
+        {
+            json.WriteNull("command");
+        }
     }
 }

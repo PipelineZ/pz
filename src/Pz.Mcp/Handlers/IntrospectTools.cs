@@ -202,6 +202,7 @@ internal static class IntrospectTools
                     json.WriteStartObject("latest_run");
                     json.WriteString("run_id", run.RunId);
                     json.WriteString("status", run.Status);
+                    ExecutionTools.WriteCommand(json, run);
                     json.WriteStartObject("node_counts");
                     foreach (var group in run.Nodes.GroupBy(n => n.Status).OrderBy(g => g.Key, StringComparer.Ordinal))
                     {

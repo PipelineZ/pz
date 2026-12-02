@@ -397,6 +397,7 @@ public class ExecutionToolsTests
 
         Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
         Assert.Equal(runId, doc.RootElement.GetProperty("result").GetProperty("run_id").GetString());
+        Assert.Equal("run", doc.RootElement.GetProperty("result").GetProperty("command").GetString());
         var nodes = doc.RootElement.GetProperty("result").GetProperty("nodes");
         Assert.True(nodes.GetArrayLength() > 0);
         Assert.Contains(

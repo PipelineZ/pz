@@ -416,7 +416,16 @@ internal static class RunCommand
         try
         {
             backends = StateBackendFactory.Create(project, projectDir, TimeProvider.System, runId, ct);
-            backends.EnsureSchema();
+            // A test never migrates (or creates) the shared schema: that would change it for every other pz
+            // reading the store. It refuses a store that is not at this build's version instead.
+            if (readOnly)
+            {
+                backends.RequireCurrentSchema();
+            }
+            else
+            {
+                backends.EnsureSchema();
+            }
         }
         catch (PzConfigException ex)
         {
@@ -490,7 +499,11 @@ internal static class RunCommand
             return ExitCodes.ForPlanFailure(ex);
         }
 
-        PlanWriter.Write(plan, Path.Combine(projectDir, ".pz", "target"));
+        // plan.json describes the last `pz run`/`pz plan`; nothing in a test reads it, so a test leaves it alone.
+        if (!readOnly)
+        {
+            PlanWriter.Write(plan, Path.Combine(projectDir, ".pz", "target"));
+        }
 
         // SnapshotRunEvents keeps its first-class callback position (registered directly, never only a
         // bus subscriber) so the persisted run-artifact snapshot never depends on the bus or a renderer

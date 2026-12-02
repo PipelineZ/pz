@@ -84,6 +84,25 @@ public sealed class TestCommandReadOnlyTests : IDisposable
     }
 
     [Fact]
+    public void Test_leaves_plan_json_as_the_last_run_wrote_it()
+    {
+        WriteProject();
+        var planPath = Path.Combine(_work, ".pz", "target", "plan.json");
+
+        Assert.Equal(ExitCodes.Ok, Invoke("test"));
+        Assert.False(File.Exists(planPath), "a test must not write plan.json");
+
+        Assert.Equal(ExitCodes.Ok, Invoke("run"));
+        var planned = File.ReadAllBytes(planPath);
+        File.SetLastWriteTimeUtc(planPath, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        Assert.Equal(ExitCodes.Ok, Invoke("test"));
+
+        Assert.Equal(planned, File.ReadAllBytes(planPath));
+        Assert.Equal(new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc), File.GetLastWriteTimeUtc(planPath));
+    }
+
+    [Fact]
     public void Test_results_say_test_and_run_results_carry_no_command()
     {
         WriteProject();
