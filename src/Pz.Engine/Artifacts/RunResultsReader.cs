@@ -39,9 +39,17 @@ public sealed record PriorNode(string Id, string Name, string Status,
 /// file carries no such key): <see cref="FinishedAtIso"/> stays null while
 /// <see cref="Status"/> is "running" -- <see cref="RunResultsWriter.WriteSnapshot"/> only stamps it on
 /// the terminal write, mirroring <c>SqlRunArtifactStore</c>'s <c>finished_at</c> column, which is the
-/// same "null until terminal" shape. `pz runs` is their only reader.</summary>
+/// same "null until terminal" shape. `pz runs` is their only reader.
+///
+/// <see cref="Command"/> is additive: the file's <c>command</c> key, null when absent, which means a run (every
+/// file older pz wrote, and every run's file now). <c>"test"</c> marks a `pz test`, which `pz retry` looks
+/// past.</summary>
 public sealed record PriorRun(string RunId, string Status, IReadOnlyList<PriorNode> Nodes,
-    string? StartedAtIso = null, string? FinishedAtIso = null);
+    string? StartedAtIso = null, string? FinishedAtIso = null, string? Command = null)
+{
+    /// <summary>True for a `pz test`: it changed no state, so it is never the run to retry.</summary>
+    public bool IsTest => string.Equals(Command, "test", StringComparison.Ordinal);
+}
 
 /// <summary>Reads the most recent parseable <c>run_results.json</c> under <c>.pz/runs/</c> for
 /// <c>pz retry</c>. Run ids sort lexicographically by design (the CLI's run id
@@ -95,6 +103,9 @@ public static class RunResultsReader
             var status = root.GetProperty("status").GetString()!;
             var startedAtIso = root.TryGetProperty("startedAt", out var startedAtEl) ? startedAtEl.GetString() : null;
             var finishedAtIso = root.TryGetProperty("finishedAt", out var finishedAtEl) ? finishedAtEl.GetString() : null;
+            var command = root.TryGetProperty("command", out var commandEl) && commandEl.ValueKind == JsonValueKind.String
+                ? commandEl.GetString()
+                : null;
 
             var nodes = new List<PriorNode>();
             foreach (var node in root.GetProperty("nodes").EnumerateArray())
@@ -138,7 +149,7 @@ public static class RunResultsReader
                     watermark, observed, error, provenance));
             }
 
-            result = new PriorRun(runId, status, nodes, startedAtIso, finishedAtIso);
+            result = new PriorRun(runId, status, nodes, startedAtIso, finishedAtIso, command);
             return true;
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or IOException)

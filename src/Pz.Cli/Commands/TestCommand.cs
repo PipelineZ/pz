@@ -9,7 +9,9 @@ namespace Pz.Cli.Commands;
 /// and <see cref="RunCommand.ExecuteRun"/>'s selection expansion only pulls in ancestors, never
 /// descendants. Reuses the exact same load/compile/dry-compile/run machinery `pz run` does via the
 /// shared <see cref="RunCommand.ExecuteRun"/> overload, just with an explicit node-id selection
-/// instead of one resolved from a `--select` expression.</summary>
+/// instead of one resolved from a `--select` expression, and read-only: it changes nothing outside its own
+/// run (no replication slot, schema baseline, watermark, sync token or earlier run is touched; a cdc dataset
+/// is read as a full plain snapshot).</summary>
 internal static class TestCommand
 {
     public static Command Create()
@@ -18,8 +20,9 @@ internal static class TestCommand
         var varsOption = new Option<string?>("--vars") { Description = "JSON object of var overrides" };
         var command = new Command("test",
             "Run data checks (not_null, unique, row_count, freshness, accepted_values, custom_sql) " +
-            "and their required ancestors — the owning " +
-            "pipeline and its sources — without executing any sink. --select narrows which checks run.");
+            "and their required ancestors (the owning " +
+            "pipeline and its sources) without executing any sink. Read-only: no state is written, " +
+            "and cdc datasets are read as full snapshots. --select narrows which checks run.");
         command.Options.Add(projectOption);
         command.Options.Add(varsOption);
         command.Options.Add(SharedOptions.Select);
@@ -96,7 +99,7 @@ internal static class TestCommand
 
             return await RunCommand.ExecuteRun(
                 project, fullDag, projectDir, checkIds, failFast: false, noLockCheck, logFormat, ct,
-                otel: otel);
+                otel: otel, readOnly: true);
         }
         catch (Exception ex)
         {

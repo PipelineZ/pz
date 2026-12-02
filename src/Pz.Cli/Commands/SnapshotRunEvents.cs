@@ -28,8 +28,10 @@ namespace Pz.Cli.Commands;
 /// <c>RunCommand.ExecuteRun</c> also calls <see cref="TryWriteSnapshot"/> directly for the final
 /// terminal-status snapshot, sharing the same latch so a persistently broken writer only warns once
 /// across the whole run. Internal (rather than private-nested) and visible to Pz.Cli.Tests so the failure
-/// path can be exercised directly without depending on the random per-run directory name.</summary>
-internal sealed class SnapshotRunEvents(IRunArtifactStore artifacts, string runId, string startedAtIso) : IRunEvents
+/// path can be exercised directly without depending on the random per-run directory name.
+/// <paramref name="command"/> rides every snapshot, so even a test interrupted mid-run reads back as a test.</summary>
+internal sealed class SnapshotRunEvents(IRunArtifactStore artifacts, string runId, string startedAtIso,
+    string? command = null) : IRunEvents
 {
     private readonly List<NodeResult> _completed = [];
     private readonly Lock _gate = new();
@@ -95,7 +97,7 @@ internal sealed class SnapshotRunEvents(IRunArtifactStore artifacts, string runI
     {
         try
         {
-            artifacts.WriteSnapshot(runId, startedAtIso, completed, status, eventsDropped, phases, extensions);
+            artifacts.WriteSnapshot(runId, startedAtIso, completed, status, eventsDropped, phases, extensions, command);
         }
         catch (Exception ex)
         {

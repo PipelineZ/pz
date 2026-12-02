@@ -7,6 +7,27 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`pz test` is read-only**: it changes nothing outside its own run. A cdc dataset is read as a full plain
+  snapshot (no replication slot is opened, created, dropped or confirmed), so testing a large cdc table scans
+  the whole table. Schema baselines are compared but never written (`on_source_drift: fail` still fails a test
+  on drift, and a first sight records nothing), no watermark or sync token advances, and no retention sweep
+  runs. Migration: a workflow that relied on `pz test` to seed baselines or advance state runs `pz run`
+  instead.
+- **`pz retry` looks past `pz test` runs**: a test's `run_results.json` carries `"command": "test"` (a run's
+  carries no `command` key), and retry picks the newest run that is not a test. `pz runs` shows the command
+  (a `COMMAND` column, and `command` in `--json`). `pz schema accept` still reads the newest run, tests
+  included, so drift a test found can be accepted. The SQL Server artifact store does not record the command
+  (that would be a schema change), so there retry still reads the newest run.
+
+### Fixed
+
+- **A first `pz test` from a second state store no longer drops a replication slot another store reads.** A
+  test from a fresh environment recreated the shared Postgres slot, and the environment that owned it silently
+  lost every change made before the test. A test also no longer reseeds schema-drift baselines, advances the
+  watermark of a dataset with no sink downstream, or sweeps earlier runs' staging databases.
+
 ## [0.22.1] - 2026-11-24
 
 ### Fixed

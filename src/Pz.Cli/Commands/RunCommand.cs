@@ -282,14 +282,19 @@ internal static class RunCommand
     /// the test proves the drain race actually bounds wall-clock time instead of waiting out the real
     /// 5-second default. <paramref name="phases"/> carries load/compile/validate timings from callers that ran
     /// those phases (`pz run`); callers that omit it (`pz retry`, `pz test`, `pz mcp`) get a clock created here,
-    /// so their load and compile are not timed.</summary>
+    /// so their load and compile are not timed. <paramref name="readOnly"/> (`pz test` only) makes the run change
+    /// nothing outside its own run directory: cdc datasets are read as plain snapshots (no replication slot is
+    /// touched), schema baselines are compared but never written, no watermark or sync token advances, no
+    /// retention sweep runs, and the run results say <c>"command": "test"</c> so `pz retry` looks past
+    /// them.</summary>
     internal static async Task<int> ExecuteRun(
         PzProject project, CompiledDag fullDag, string projectDir, IReadOnlySet<NodeId>? selection, bool failFast,
         bool noLockCheck, string logFormat, CancellationToken ct,
         TimeSpan? drainTimeout = null, Func<IEventRenderer>? rendererFactory = null, OtelOptions? otel = null,
         bool fullRefresh = false, ReuseManifest? reuse = null, IReadOnlyList<NodeResult>? carriedForward = null,
         ICollection<string>? runtimeNotices = null, Action<string>? onRunId = null,
-        Action<IReadOnlyList<NodeResult>>? onResults = null, RunPhaseClock? phases = null, bool logSql = false)
+        Action<IReadOnlyList<NodeResult>>? onResults = null, RunPhaseClock? phases = null, bool logSql = false,
+        bool readOnly = false)
     {
         // Stop signals are owned here, for the whole of the run and not only while nodes execute. Setup
         // already spawns connector processes, and an unhandled SIGTERM there would kill pz and orphan
@@ -303,7 +308,7 @@ internal static class RunCommand
             return await ExecuteRunCore(
                 project, fullDag, projectDir, selection, failFast, noLockCheck, logFormat, stop.Token, drainTimeout,
                 rendererFactory, otel ?? OtelOptions.Off, fullRefresh, reuse, carriedForward, runtimeNotices, onRunId,
-                onResults, phases, logSql);
+                onResults, phases, logSql, readOnly);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -319,8 +324,17 @@ internal static class RunCommand
         TimeSpan? drainTimeout, Func<IEventRenderer>? rendererFactory, OtelOptions otelOptions,
         bool fullRefresh, ReuseManifest? reuse, IReadOnlyList<NodeResult>? carriedForward,
         ICollection<string>? runtimeNotices, Action<string>? onRunId = null,
-        Action<IReadOnlyList<NodeResult>>? onResults = null, RunPhaseClock? phases = null, bool logSql = false)
+        Action<IReadOnlyList<NodeResult>>? onResults = null, RunPhaseClock? phases = null, bool logSql = false,
+        bool readOnly = false)
     {
+        // A read-only run reads every cdc dataset as a plain snapshot, before planning, so no node of it ever
+        // reaches a replication slot: opening one to poll would confirm a position, and a first-run snapshot
+        // would create or drop one.
+        if (readOnly)
+        {
+            fullDag = ReadOnlyRun.AsSnapshots(fullDag);
+        }
+
         // Sortable, unique-enough-for-a-local-tool run identity. Runtime identity, not
         // compile output — golden/determinism rules do not apply here.
         var runId =
@@ -484,7 +498,7 @@ internal static class RunCommand
         // callbacks onto the bus for whichever renderer --log-format selected. Writes go through
         // backends.Artifacts (Local or SQL).
         var startedAtIso = ArtifactTimestamp.Render(startedAt.UtcDateTime);
-        var snapshotEvents = new SnapshotRunEvents(backends.Artifacts, runId, startedAtIso);
+        var snapshotEvents = new SnapshotRunEvents(backends.Artifacts, runId, startedAtIso, readOnly ? "test" : null);
         var bus = new RunEventBus();
         var publisher = new RunEventPublisher(bus, runId, TimeProvider.System, phases);
         var events = new CompositeRunEvents(snapshotEvents, publisher);
@@ -541,9 +555,12 @@ internal static class RunCommand
         // work for gated connectors even when no rate_limit: appears anywhere in the project.
         var rateLimiters = new RateLimiterRegistry(TimeProvider.System);
 
+        // A read-only run still compares against the stored baselines (so `fail` can fail it), but a first sight
+        // or a reseed records nothing.
         var runCtx = new RunContext(duck, registry, paths, events, plan, batchOptions, watermarkStore, fullRefresh,
             Notice, Breakers: breakers, Reuse: reuse, SyncState: syncStateStore,
-            RateLimiters: rateLimiters, SchemaBaselines: backends.Schemas, OnSourceDrift: project.OnSourceDrift)
+            RateLimiters: rateLimiters, SchemaBaselines: readOnly ? backends.Schemas.AsReadOnly() : backends.Schemas,
+            OnSourceDrift: project.OnSourceDrift)
         {
             NodeTimeout = project.Engine.NodeTimeout,
             LogSql = logSql,
@@ -594,10 +611,12 @@ internal static class RunCommand
         // staging-only, forever. The run that just finished is protected twice over: keep_last >= 1 (the
         // loader rejects 0, PZ0123) puts it at index 0 of the newest-first ordering, and its own RunDirLock
         // still marks it live, which RunRetention.Decide honors ahead of every other rule.
+        //
+        // A read-only run sweeps nothing: it must leave every earlier run as it found it.
         SweepOutcome? retentionOutcome = null;
         string? retentionNote = null;
         var sweptCount = 0;
-        if (project.Retention is { } retention)
+        if (!readOnly && project.Retention is { } retention)
         {
             try
             {
@@ -763,16 +782,22 @@ internal static class RunCommand
         //
         // Advancement isolates each dataset, so what comes back is every dataset that did not advance;
         // the catch is only for a failure outside any one dataset's write.
-        try
+        //
+        // A read-only run advances nothing: a dataset with no sink downstream would otherwise advance on its
+        // source's success alone, and the next real run would skip the rows this one only looked at.
+        if (!readOnly)
         {
-            ReportNotAdvanced("watermarks", "watermark",
-                WatermarkAdvancement.Advance(fullDag, result.Nodes, watermarkStore));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            var sanitized = MessageRedaction.Redact(ex);
-            Notice(
-                $"could not persist watermarks ({sanitized}); the next run will re-extract from the previous watermark");
+            try
+            {
+                ReportNotAdvanced("watermarks", "watermark",
+                    WatermarkAdvancement.Advance(fullDag, result.Nodes, watermarkStore));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                var sanitized = MessageRedaction.Redact(ex);
+                Notice(
+                    $"could not persist watermarks ({sanitized}); the next run will re-extract from the previous watermark");
+            }
         }
 
         void ReportNotAdvanced(string what, string previous, IReadOnlyList<AdvancementFailure> failures)
@@ -792,17 +817,20 @@ internal static class RunCommand
         // Sync-state persistence is a sibling of the watermark advancement immediately above --
         // same "last action, never blocks/is blocked by run_results.json" placement, same non-fatal
         // try/catch discipline (a persistence failure here must never flip an otherwise-successful run's
-        // exit code).
-        try
+        // exit code), and the same read-only exemption.
+        if (!readOnly)
         {
-            ReportNotAdvanced("sync state", "token",
-                SyncStateAdvancement.Advance(fullDag, result.Nodes, syncStateStore));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            var sanitized = MessageRedaction.Redact(ex);
-            Notice(
-                $"could not persist sync state ({sanitized}); the next run will re-extract from the previous token");
+            try
+            {
+                ReportNotAdvanced("sync state", "token",
+                    SyncStateAdvancement.Advance(fullDag, result.Nodes, syncStateStore));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                var sanitized = MessageRedaction.Redact(ex);
+                Notice(
+                    $"could not persist sync state ({sanitized}); the next run will re-extract from the previous token");
+            }
         }
 
         // THE terminal write, and the last durable action the run takes. Everything a finished run must

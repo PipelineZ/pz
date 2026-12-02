@@ -183,9 +183,11 @@ internal static class RetryCommand
         // with PZ0502 under the default remote configuration (state.artifacts defaults to true when the
         // backend is not local, so run_results.json is never written locally). EnsureSchema first so a
         // store that has never been written to reports "no prior run" rather than a missing-table failure.
+        //
+        // A `pz test` changed no state, so it is never the run to retry: the newest run that is not a test is.
         var backends = StateBackendFactory.Create(project, projectDir, TimeProvider.System);
         backends.EnsureSchema();
-        var prior = backends.Artifacts.ReadLatest();
+        var prior = backends.Artifacts.ReadAllNewestFirst().FirstOrDefault(run => !run.IsTest);
         if (prior is null)
         {
             refusal = new PzError(PzErrorCode.NoPriorRun,

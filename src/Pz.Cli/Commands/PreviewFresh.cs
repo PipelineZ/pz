@@ -59,7 +59,7 @@ internal static class PreviewFresh
                 null, null, "preview the pipeline that feeds it")]);
         }
 
-        dag = AsSnapshots(dag);
+        dag = ReadOnlyRun.AsSnapshots(dag);
         var marks = target.Kind == NodeKind.SourceLoad
             ? ((SourceDatasetDef)target.Definition).Dataset.RedactedColumns
             : ((PipelineDef)target.Definition).RedactedColumns;
@@ -115,12 +115,4 @@ internal static class PreviewFresh
             try { Directory.Delete(tempRoot, recursive: true); } catch { /* best-effort; may never have been created */ }
         }
     }
-
-    /// <summary>A cdc dataset read fresh is a plain snapshot: no replication slot, no change window.</summary>
-    private static CompiledDag AsSnapshots(CompiledDag dag) => dag with
-    {
-        Nodes = [.. dag.Nodes.Select(n => n.Definition is SourceDatasetDef { Dataset.SyncMode.Mode: SyncMode.Cdc } def
-            ? n with { Definition = def with { Dataset = def.Dataset with { SyncMode = null } } }
-            : n)],
-    };
 }
