@@ -65,13 +65,14 @@ internal static class CdcCommand
         };
         var forceOption = new Option<bool>("--force")
         {
-            Description = "Drop the replication slot even though this state store holds no position for the " +
-                "dataset (it may be another environment's: use only for an orphan)",
+            Description = "Drop the replication slot even though this state store cannot show it is its own (no " +
+                "position for the dataset, or a position from another slot or passed by another reader): it may " +
+                "be another environment's, so use only for an orphan",
         };
         var command = new Command("drop",
             "Drop server-side change-capture state for ONE cdc dataset and clear pz's sync-state " +
             "entry for it (in whichever store `state:` resolved to), so the next run re-snapshots. " +
-            "Refused when the store holds no position for the dataset, unless --force.");
+            "Refused, unless --force, when the slot exists and the store cannot show it is its own.");
         command.Options.Add(projectOption);
         command.Options.Add(forceOption);
         command.Options.Add(SharedOptions.LogFormat);
@@ -285,19 +286,25 @@ internal static class CdcCommand
             // Status is read BEFORE the drop, while the admin connection is still open, so the summary
             // below can print the exact slot/capture-instance name through the public ABI record
             // (ChangeCaptureStatus.PositionName) instead of reaching into connector internals.
-            var status = await admin.GetChangeCaptureStatusAsync(spec, ct);
+            // The stored token rides along, so the connector can tell whether the slot is evidently not its own.
+            var storedToken = backends.SyncState.Get(key)?.Token;
+            var status = await admin.GetChangeCaptureStatusAsync(spec with { PriorSyncState = storedToken }, ct);
             positionName = status.PositionName;
 
-            // A store with no position for the dataset cannot tell its own slot from another environment's or
-            // state store's, and dropping that one loses every change its reader has not read yet. SQL Server's
-            // drop changes nothing server-side, so it has nothing to refuse.
-            if (!force && !isSqlServer && backends.SyncState.Get(key) is null)
+            // A slot this store cannot show is its own (it holds no position for the dataset, or its position was
+            // read from another slot or passed by another reader) may be another environment's or state store's,
+            // and dropping it loses every change its reader has not read yet. Nothing to refuse when the slot does
+            // not exist (the drop is a no-op), nor for SQL Server, whose drop changes nothing server-side.
+            var notOwned = storedToken is null
+                ? $"this state store has no position for '{key}'"
+                : status.OwnershipConflict;
+            if (!force && !isSqlServer && status.Exists != false && notOwned is not null)
             {
                 Console.Error.WriteLine(
-                    $"error {PzErrorCode.CdcDropWithoutPosition}: this state store has no position for '{key}', so " +
-                    $"replication slot '{positionName}' may not be its own. Another environment or state store is " +
-                    "probably reading it, and dropping it would lose its changes. Give this one its own slot with " +
-                    $"`sync.slot`, or, if '{positionName}' is an orphan, drop it (`pz cdc drop --force {key}`, or " +
+                    $"error {PzErrorCode.CdcDropWithoutPosition}: {notOwned}, so replication slot '{positionName}' " +
+                    "may not be its own. Another environment or state store is probably reading it, and dropping it " +
+                    "would lose its changes. Give this one its own slot with `sync.slot`, or, if " +
+                    $"'{positionName}' is an orphan, drop it (`pz cdc drop --force {key}`, or " +
                     $"`select pg_drop_replication_slot('{positionName}')`)");
                 return ExitCodes.ConfigError;
             }

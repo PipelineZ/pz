@@ -11,6 +11,8 @@ namespace Pz.Cli.Commands;
 /// failed, a check or drift gate failed the read, or the write itself failed. A first run never drops a slot it
 /// finds (it may be another store's), so a slot left behind here would make every later run refuse; with it gone,
 /// the next run snapshots again (or, after a full refresh that kept its old token, reports the missing slot).
+/// Only state that exists is dropped: a snapshot that dropped its own slot, and a connector that creates no
+/// server-side state (SQL Server reads the database's own cdc tables), leave nothing to do and print nothing.
 /// Best-effort: each failure is a notice naming the slot and the command that removes it.</summary>
 internal static class CdcSnapshotCleanup
 {
@@ -22,6 +24,12 @@ internal static class CdcSnapshotCleanup
         foreach (var (nodeId, token) in snapshots.OrderBy(pair => pair.Key.Value, StringComparer.Ordinal))
         {
             if (dag.Nodes.FirstOrDefault(n => n.Id == nodeId)?.Definition is not SourceDatasetDef def)
+            {
+                continue;
+            }
+
+            // SQL Server's change capture is the database's own; a snapshot of it creates nothing to drop.
+            if (string.Equals(def.Source.Connector, "sqlserver", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -63,7 +71,13 @@ internal static class CdcSnapshotCleanup
                 }
 
                 var spec = SpecBuilder.ForSourceLoad(def);
-                slot = (await admin.GetChangeCaptureStatusAsync(spec, deadline.Token)).PositionName;
+                var status = await admin.GetChangeCaptureStatusAsync(spec, deadline.Token);
+                if (status.Exists != true)
+                {
+                    continue;
+                }
+
+                slot = status.PositionName;
                 await admin.DropChangeCaptureStateAsync(spec, deadline.Token);
                 notice($"dropped replication slot '{slot}' for '{key}': this run's snapshot was not committed, " +
                     "so the next run snapshots again");

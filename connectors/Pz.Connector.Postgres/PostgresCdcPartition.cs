@@ -32,7 +32,7 @@ namespace Pz.Connector.Postgres;
 /// WAL), then stream pgoutput messages, emitting one change row per insert/update/delete and stopping at
 /// the first commit whose LSN reaches the target. A caught-up-but-target-unreached stream is bounded by an
 /// idle timer (see <see cref="IdleTimeout"/>).</summary>
-internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec spec)
+internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec spec, CreatedSlots createdSlots)
     : IDatasetPartition, ISyncStatePartition, IChangeCapturePartition
 {
     private static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromSeconds(5);
@@ -76,8 +76,20 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
             await connection.DisposeAsync().ConfigureAwait(false);
             if (!completed)
             {
-                await PostgresCdc.DropCreatedSlotAsync(connectionString, PostgresCdc.SlotName(spec)).ConfigureAwait(false);
+                await DropCreatedSlotAsync(PostgresCdc.SlotName(spec)).ConfigureAwait(false);
             }
+        }
+    }
+
+    // Drops the slot this snapshot created, best-effort. Once it is gone, nothing is left to clean up: the
+    // partition forgets the slot and reports no token. When it could not be dropped, both stay, so the engine
+    // records the token and drops the slot after advancement, and a retry in this run treats it as its own.
+    private async Task DropCreatedSlotAsync(string slotName)
+    {
+        if (await PostgresCdc.DropCreatedSlotAsync(connectionString, slotName).ConfigureAwait(false))
+        {
+            createdSlots.Remove(connectionString, slotName);
+            _syncCandidate = null;
         }
     }
 
@@ -87,6 +99,9 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         return _keyColumns is { Count: > 0 };
     }
 
+    /// <summary>Poll: the token of the last committed change read (absent on an empty backlog). Snapshot: the
+    /// token the new slot starts at, reported from the moment the slot exists, so a run whose read or ingest
+    /// fails still knows about a slot it must drop; a snapshot that dropped its own slot reports none.</summary>
     public bool TryGetSyncStateCandidate(out string? candidate)
     {
         candidate = _syncCandidate;
@@ -102,6 +117,15 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         var slotName = PostgresCdc.SlotName(spec);
         var publication = PostgresCdc.PublicationName(spec);
         var idleTimeout = IdleTimeout();
+
+        // A token read from another slot (sync.slot changed since) is no position in this one.
+        var (stored, tokenSlot) = PostgresCdc.ParseToken(spec.PriorSyncState!);
+        if (tokenSlot is not null && !string.Equals(tokenSlot, slotName, StringComparison.Ordinal))
+        {
+            throw new PzConnectorException(
+                PostgresCdc.SlotChangedMessage(slotName, tokenSlot, $"{spec.Source}.{spec.Dataset}"),
+                isTransient: false);
+        }
 
         // 1. Regular connection: capture the bounded target (WAL head at read start), probe the change-row
         //    schema (identical to the snapshot path's), and discover the key columns. Key discovery here
@@ -133,14 +157,9 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         // consumed changes from this slot that this store never read. They cannot be replayed: refuse, instead of
         // streaming on from the slot's position and silently skipping them. A missing slot falls through to
         // StartReplicationFailure's own message.
-        var stored = PostgresCdc.ParseLsn(spec.PriorSyncState!);
         if (confirmedFlush is { } flushed && flushed > stored)
         {
-            throw new PzConnectorException(
-                $"postgres cdc: replication slot '{slotName}' was confirmed past this state store's position " +
-                $"({flushed} > {stored}): another reader consumed changes this one has not read, and they cannot " +
-                "be replayed. Run with `--full-refresh` to resync, and give each environment its own slot with " +
-                "`sync.slot`.",
+            throw new PzConnectorException(PostgresCdc.ConfirmedPastMessage(slotName, flushed, stored),
                 isTransient: false);
         }
 
@@ -294,7 +313,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
 
         // Empty backlog -> LastCommitted null -> candidate stays absent (stored token unchanged). A
         // zero-change window that consumed empty commits still advances to the last committed LSN (harmless).
-        _syncCandidate = state.LastCommitted is { } committed ? PostgresCdc.FormatLsn(committed) : null;
+        _syncCandidate = state.LastCommitted is { } committed ? PostgresCdc.FormatToken(committed, slotName) : null;
     }
 
     // Decodes one pgoutput message into at most one change row. Returns the batch the builder took (if it
@@ -631,9 +650,10 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
     // every downstream sink commits), and a first run never drops a slot it finds (ResolveSlotConflictAsync:
     // with no token, the slot may be another store's). So nothing may outlive a snapshot that no token will
     // record: a failure after creation here, or a snapshot read that does not finish (SnapshotReadAsync), drops
-    // the slot again, and a snapshot that read to the end but whose token the run did not persist (a failed
-    // sink) is dropped by the engine after advancement. Only a crash between creation and that cleanup leaves
-    // an orphan, which the next run's refusal names.
+    // the slot again, and a slot that outlives the read (it read to the end but no token persisted, or the drop
+    // above failed) is dropped by the engine after advancement, while a retry in the run recreates it as its own
+    // (CreatedSlots). An orphan is left only when the process dies before that cleanup, or when every drop
+    // fails; the cleanup's note and the next run's refusal name it.
     private async Task<(NpgsqlConnection Connection, NpgsqlDataReader Reader)> PrepareSnapshotAsync(CancellationToken ct)
     {
         var (schema, table) = PostgresCdc.SchemaAndTable(spec);
@@ -663,7 +683,8 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
             }
 
             _keyColumns = await PostgresCdc.DiscoverKeyColumnsAsync(admin, schema, table, ct).ConfigureAwait(false);
-            await PostgresCdc.ResolveSlotConflictAsync(admin, spec, slotName, ct).ConfigureAwait(false);
+            await PostgresCdc.ResolveSlotConflictAsync(
+                admin, spec, slotName, createdSlots.Contains(connectionString, slotName), ct).ConfigureAwait(false);
         }
 
         // 2. Create the pgoutput slot with an exported snapshot, then import that snapshot into a
@@ -692,7 +713,8 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
             }
 
             created = true;
-            _syncCandidate = PostgresCdc.FormatLsn(slot.ConsistentPoint);
+            createdSlots.Add(connectionString, slotName);
+            _syncCandidate = PostgresCdc.FormatToken(slot.ConsistentPoint, slotName);
             var snapshotName = slot.SnapshotName
                 ?? throw new PzConnectorException(
                     $"postgres cdc: replication slot '{slotName}' did not export a snapshot name",
@@ -711,7 +733,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
             await replication.DisposeAsync().ConfigureAwait(false);
             if (created)
             {
-                await PostgresCdc.DropCreatedSlotAsync(connectionString, slotName).ConfigureAwait(false);
+                await DropCreatedSlotAsync(slotName).ConfigureAwait(false);
             }
 
             throw;
@@ -727,10 +749,17 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
             var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
             return (connection, reader);
         }
+        catch (OperationCanceledException)
+        {
+            // Cancelled before the first row: the slot exists already. The drop runs on its own deadline.
+            await connection.DisposeAsync().ConfigureAwait(false);
+            await DropCreatedSlotAsync(slotName).ConfigureAwait(false);
+            throw;
+        }
         catch (NpgsqlException ex)
         {
             await connection.DisposeAsync().ConfigureAwait(false);
-            await PostgresCdc.DropCreatedSlotAsync(connectionString, slotName).ConfigureAwait(false);
+            await DropCreatedSlotAsync(slotName).ConfigureAwait(false);
             throw new PzConnectorException(
                 $"postgres cdc snapshot read failed: {ex.Message}", ex.IsTransient, innerException: ex);
         }

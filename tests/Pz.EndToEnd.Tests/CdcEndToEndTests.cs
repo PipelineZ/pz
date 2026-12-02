@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Npgsql;
 using Pz.Cli;
 using Pz.TestSupport;
@@ -277,6 +278,9 @@ public sealed class CdcEndToEndTests : IClassFixture<CdcEndToEndTests.CdcPostgre
         var message = source.GetProperty("error").GetProperty("message").GetString()!;
         Assert.Contains($"replication slot 'pz_{SourceName}_{sourceTable}' was confirmed past this state store's position", message);
         Assert.Contains("--full-refresh", message);
+        // its own slot first: a full refresh on the shared slot would drop the other reader's
+        Assert.True(message.IndexOf("sync.slot", StringComparison.Ordinal) <
+            message.IndexOf("--full-refresh", StringComparison.Ordinal));
         Assert.Contains("sync.slot", message);
         Assert.Equal(ownerTokenBefore, await File.ReadAllBytesAsync(ownerState));
     }
@@ -401,6 +405,9 @@ public sealed class CdcEndToEndTests : IClassFixture<CdcEndToEndTests.CdcPostgre
             CliApp.Build().Parse(["cdc", "drop", "--project", dev, target, "--force"]).Invoke());
         Assert.Null(await SlotAsync(admin, sourceTable));
 
+        // No position and no slot: nothing anyone could lose, so a second drop is a no-op, not a refusal.
+        Assert.Equal(ExitCodes.Ok, CliApp.Build().Parse(["cdc", "drop", "--project", dev, target]).Invoke());
+
         // The owner's token now points at a slot that is gone: a full refresh starts it over, then the owner's
         // own drop (it holds a token) needs no --force.
         Assert.Equal(ExitCodes.Ok, RunOnce(seen, fullRefresh: true).Exit);
@@ -409,7 +416,84 @@ public sealed class CdcEndToEndTests : IClassFixture<CdcEndToEndTests.CdcPostgre
         Assert.Null(await SlotAsync(admin, sourceTable));
     }
 
+    /// <summary>A token names the slot it was read from, so pointing `sync.slot` at another environment's slot
+    /// does not make that slot this store's: the poll refuses naming both slots, a full refresh refuses the slot
+    /// like a first run, and `pz cdc drop` refuses it without --force. The other environment's slot is untouched
+    /// throughout.</summary>
+    [SkippableFact]
+    public async Task Changing_sync_slot_does_not_adopt_the_slot_it_now_names()
+    {
+        const string sourceTable = "cdc_orders_scn_slotmove";
+        const string sinkTable = "cdc_orders_synced_scn_slotmove";
+        const string otherSlot = "pz_other_env_slotmove";
+        var admin = _fx.ConnectionString;
+        var ownSlot = $"pz_{SourceName}_{sourceTable}";
+        var target = $"{SourceName}.{sourceTable}";
+
+        await SeedSourceAsync(admin, sourceTable, rows: 3);
+        await CreatePublicationAsync(admin, sourceTable);
+        await DropSlotAsync(admin, sourceTable);
+        await ExecuteAsync(admin,
+            $"select pg_drop_replication_slot(slot_name) from pg_replication_slots where slot_name = '{otherSlot}'");
+        WriteProject(sourceTable, sinkTable, _fx.User, _fx.Password);
+
+        var seen = new HashSet<string>();
+        Assert.Equal(ExitCodes.Ok, RunOnce(seen).Exit);
+
+        // Another environment reads the table through its own slot, into its own sink table.
+        var other = CopyProject("other");
+        UseSlot(other, otherSlot);
+        File.WriteAllText(Path.Combine(other, "pipelines", "orders_out.sql"),
+            File.ReadAllText(Path.Combine(other, "pipelines", "orders_out.sql")).Replace(sinkTable, sinkTable + "_other"));
+        Assert.Equal(ExitCodes.Ok, RunOnce([], projectDir: other).Exit);
+        var otherBefore = await SlotNamedAsync(admin, otherSlot);
+        Assert.NotNull(otherBefore);
+
+        UseSlot(_work, otherSlot);
+
+        var (pollExit, pollResults) = RunOnce(seen);
+        Assert.Equal(ExitCodes.NodeFailures, pollExit);
+        var pollMessage = ByKind(pollResults)["SourceLoad"].GetProperty("error").GetProperty("message").GetString()!;
+        Assert.Contains($"was read from replication slot '{ownSlot}'", pollMessage);
+        Assert.Contains($"now reads replication slot '{otherSlot}'", pollMessage);
+
+        var (refreshExit, refreshResults) = RunOnce(seen, fullRefresh: true);
+        Assert.Equal(ExitCodes.NodeFailures, refreshExit);
+        var refreshMessage = ByKind(refreshResults)["SourceLoad"].GetProperty("error").GetProperty("message").GetString()!;
+        Assert.Contains($"replication slot '{otherSlot}' already exists", refreshMessage);
+        Assert.Contains($"was read from replication slot '{ownSlot}', not from it", refreshMessage);
+
+        var stderr = CaptureError(() => CliApp.Build().Parse(["cdc", "drop", "--project", _work, target]).Invoke(),
+            out var dropExit);
+        Assert.Equal(ExitCodes.ConfigError, dropExit);
+        Assert.Contains("PZ0548", stderr);
+        Assert.Contains($"read from replication slot '{ownSlot}'", stderr);
+
+        Assert.Equal(otherBefore, await SlotNamedAsync(admin, otherSlot));
+        await ExecuteAsync(admin, $"select pg_drop_replication_slot('{otherSlot}')");
+        await DropSlotAsync(admin, sourceTable);
+    }
+
     // ---- project + helpers ----
+
+    // Points the project's cdc dataset at the named replication slot (`sync.slot`).
+    private static void UseSlot(string projectDir, string slot)
+    {
+        var path = Path.Combine(projectDir, "connections.yml");
+        var text = Regex.Replace(File.ReadAllText(path), @"(?m)^([ ]*)mode: cdc[ ]*$", "$1mode: cdc\n$1slot: " + slot);
+        File.WriteAllText(path, text);
+    }
+
+    private static async Task<string?> SlotNamedAsync(string admin, string slot)
+    {
+        await using var connection = new NpgsqlConnection(admin);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            "select plugin || ' restart=' || restart_lsn::text || ' flush=' || confirmed_flush_lsn::text " +
+            "from pg_replication_slots where slot_name = @name", connection);
+        command.Parameters.AddWithValue("name", slot);
+        return (string?)await command.ExecuteScalarAsync().ConfigureAwait(false);
+    }
 
     private static string CaptureError(Func<int> action, out int exit)
     {

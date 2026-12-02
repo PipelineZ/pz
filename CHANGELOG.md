@@ -21,17 +21,26 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   dataset, an existing slot may be another environment's or state store's, so the run fails, permanent:
   "replication slot '<slot>' already exists, and this state store has no position for '<source>.<dataset>'
   ...", naming `sync.slot` and how to drop an orphan. `--full-refresh` still drops and recreates the slot when
-  the store held a token (the slot was its own). Migration: give each environment (each state store) its own
-  slot with `sync.slot`. Where two environments already share a slot, both have lost changes: keep the slot
-  name in one, set a distinct `sync.slot` in the other, and run each once with `--full-refresh`. An orphan left
-  by a crashed run is removed with `pz cdc drop --force <source>.<dataset>`.
+  it is the store's own: the slot the discarded token was read from, and only when no other reader has
+  confirmed the slot past that token. Within one run, a retry recreates a slot an earlier attempt created.
+  Migration: give each environment (each state store) its own slot with `sync.slot`. Where two environments
+  already share a slot, both have lost changes: keep the slot name in one, set a distinct `sync.slot` in the
+  other, and run each once with `--full-refresh`. An orphan left by a crashed run is removed with
+  `pz cdc drop --force <source>.<dataset>`.
+- **A Postgres cdc sync token names its replication slot** (`<lsn>@<slot>`, was the bare LSN), so pointing
+  `sync.slot` at another slot never makes that slot the store's own: a poll refuses, naming both slots, and a
+  full refresh treats the new slot like a first run would. A token stored by an earlier pz (a bare LSN) still
+  works, and is replaced by one in the new form the next time a run reads a change; until then the slot it came
+  from is unknown, and the confirmed-position check below is what guards it.
 - **A Postgres cdc poll refuses a slot confirmed past its stored position.** When another reader has
   consumed changes from the slot that this store never read, the poll fails, permanent, instead of streaming
-  on and skipping them: "replication slot '<slot>' was confirmed past this state store's position ...". Run
-  with `--full-refresh` to resync, and give each environment its own `sync.slot`.
-- **`pz cdc drop` refuses when the state store holds no position for the dataset** (PZ0548), since the slot
-  may be another environment's; `--force` drops it anyway. A store holding a token drops its own slot as
-  before. SQL Server datasets, whose drop changes nothing server-side, are not refused.
+  on and skipping them: "replication slot '<slot>' was confirmed past this state store's position ...". Give
+  this environment its own slot with `sync.slot` first, then run with `--full-refresh` to resync (a full
+  refresh on the shared slot would drop the other reader's slot).
+- **`pz cdc drop` refuses a slot the state store cannot show is its own** (PZ0548): one that exists while the
+  store holds no position for the dataset, holds a position read from another slot, or holds a position another
+  reader has confirmed the slot past. `--force` drops it anyway. A store dropping its own slot, and a drop with
+  no slot to drop, work as before. SQL Server datasets, whose drop changes nothing server-side, are not refused.
 - **`pz test` is read-only**: it records its own run (its run directory, or its SQL Server run rows and
   events) and changes no state. A cdc dataset is read as a full plain snapshot (no replication slot is
   opened, created, dropped or confirmed), so testing a large cdc table scans the whole table. An incremental or
@@ -59,16 +68,21 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   `pz run` from another environment dropped and recreated the shared slot, and the owner silently lost every
   change made before it; after that, two stores sharing one slot kept losing each other's changes on every run.
   Both now stop with a message (see Changed).
-- **A Postgres cdc first run whose snapshot is not committed leaves no slot behind.** A snapshot that fails or
-  stops part-way drops the slot it created, and a run whose snapshot read fully but whose token was not
-  persisted (a sink, check or drift gate failed) drops it after advancement, with a note naming the slot. The
-  next run snapshots again instead of being refused. Only a crash between the two leaves an orphan.
+- **A Postgres cdc first run whose snapshot is not committed leaves no slot behind.** A snapshot that fails,
+  stops part-way or is cancelled drops the slot it created, and a run whose snapshot token was not persisted
+  (the ingest, a sink, a check or a drift gate failed, or the snapshot's own drop failed) drops it after
+  advancement, with a note naming the slot. The next run snapshots again instead of being refused. A slot is
+  left behind only when the process dies before that cleanup, or when the cleanup's drop fails too; its note
+  and the next run's refusal name the slot and `pz cdc drop --force`.
 
 ### Added
 
-- **`DatasetSpec.PriorSyncStateDiscarded`** (connector ABI, additive; PCP `DatasetSpecMsg.prior_sync_state_discarded`):
-  true when `--full-refresh` discarded a stored sync-state token, so a change-capture source knows the
-  server-side state it finds is the store's own. An older host sends nothing, which reads as false.
+- **`DatasetSpec.DiscardedSyncState`** (connector ABI, additive; PCP `DatasetSpecMsg.discarded_sync_state`): the
+  sync-state token `--full-refresh` discarded, so a change-capture source can tell server-side state the store
+  owns from state another store may be reading. An older host sends nothing, which reads as null (no token).
+- **`ChangeCaptureStatus.Exists` and `ChangeCaptureStatus.OwnershipConflict`** (connector ABI, additive):
+  whether the server-side state exists (null when the connector creates none of its own), and, given a stored
+  token, why that state is evidently not the token's. `pz cdc drop` and the run's snapshot cleanup act on them.
 
 ## [0.22.1] - 2026-11-24
 

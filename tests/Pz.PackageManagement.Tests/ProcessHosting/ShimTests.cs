@@ -677,24 +677,24 @@ public sealed class ShimTests : IDisposable
     }
 
     [Fact]
-    public void DatasetSpec_round_trips_a_discarded_prior_sync_state()
+    public void DatasetSpec_round_trips_a_discarded_sync_state()
     {
         var spec = new DatasetSpec("src", "ds", new Dictionary<string, object?>())
         {
             ChangeCapture = true,
-            PriorSyncStateDiscarded = true,
+            DiscardedSyncState = "00000000016B3C48@pz_src_ds",
         };
         var msg = MessageMapping.ToDatasetSpecMsg(spec);
-        Assert.True(msg.PriorSyncStateDiscarded);
+        Assert.Equal("00000000016B3C48@pz_src_ds", msg.DiscardedSyncState);
         var roundTripped = MessageMapping.ToDatasetSpec(msg);
         AssertDatasetSpecEqual(spec, roundTripped);
-        Assert.True(roundTripped.PriorSyncStateDiscarded);
+        Assert.Equal("00000000016B3C48@pz_src_ds", roundTripped.DiscardedSyncState);
     }
 
-    // An older host never sets the field: the wire default reads as "no token was discarded", which is what
-    // keeps a connector from dropping a slot it cannot prove is its own.
+    // An older host never sets the field: absent reads as "no token was discarded", which is what keeps a
+    // connector from dropping a slot it cannot prove is its own.
     [Fact]
-    public void DatasetSpec_from_a_message_without_the_discarded_flag_reads_false()
+    public void DatasetSpec_from_a_message_without_a_discarded_sync_state_reads_none()
     {
         var msg = new Pz.Connectors.Protocol.V1.DatasetSpecMsg
         {
@@ -705,7 +705,7 @@ public sealed class ShimTests : IDisposable
         };
         var parsed = Pz.Connectors.Protocol.V1.DatasetSpecMsg.Parser.ParseFrom(msg.ToByteArray());
 
-        Assert.False(MessageMapping.ToDatasetSpec(parsed).PriorSyncStateDiscarded);
+        Assert.Null(MessageMapping.ToDatasetSpec(parsed).DiscardedSyncState);
     }
 
     private static void AssertDatasetSpecEqual(DatasetSpec expected, DatasetSpec actual)
@@ -718,7 +718,7 @@ public sealed class ShimTests : IDisposable
         Assert.Equal(expected.WatermarkUpperBound, actual.WatermarkUpperBound);
         Assert.Equal(expected.WatermarkLowerInclusive, actual.WatermarkLowerInclusive);
         Assert.Equal(expected.PriorSyncState, actual.PriorSyncState);
-        Assert.Equal(expected.PriorSyncStateDiscarded, actual.PriorSyncStateDiscarded);
+        Assert.Equal(expected.DiscardedSyncState, actual.DiscardedSyncState);
         Assert.Equal(expected.ChangeCapture, actual.ChangeCapture);
         Assert.Equal(expected.ChangeCaptureSlot, actual.ChangeCaptureSlot);
     }

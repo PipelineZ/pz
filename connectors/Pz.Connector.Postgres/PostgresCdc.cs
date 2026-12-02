@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using Npgsql;
@@ -56,6 +57,19 @@ internal static class PostgresCdc
     /// the bare 16-hex canonical form pz stores.)</summary>
     public static NpgsqlLogSequenceNumber ParseLsn(string x16) =>
         (NpgsqlLogSequenceNumber)ulong.Parse(x16, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+
+    /// <summary>The sync token pz stores for a cdc dataset: the LSN (<see cref="FormatLsn"/>) and the replication
+    /// slot it was read from, <c>{lsn}@{slot}</c>. Binding the slot means a token is never taken to own whatever
+    /// slot <c>sync.slot</c> names later. (A slot name never contains '@'.)</summary>
+    public static string FormatToken(NpgsqlLogSequenceNumber lsn, string slotName) => $"{FormatLsn(lsn)}@{slotName}";
+
+    /// <summary>Inverse of <see cref="FormatToken"/>. A token stored before tokens named their slot is the bare
+    /// LSN, and reads with a null slot ("slot unknown").</summary>
+    public static (NpgsqlLogSequenceNumber Lsn, string? Slot) ParseToken(string token)
+    {
+        var at = token.IndexOf('@', StringComparison.Ordinal);
+        return at < 0 ? (ParseLsn(token), null) : (ParseLsn(token[..at]), token[(at + 1)..]);
+    }
 
     /// <summary>The cdc entity's schema and table, from the dataset NAME -- schema defaults to
     /// <c>public</c> for an unqualified name.</summary>
@@ -218,14 +232,17 @@ internal static class PostgresCdc
     }
 
     /// <summary>First-run slot-lifecycle policy on a regular connection. No existing slot is a no-op. An existing
-    /// pgoutput slot is dropped, so the re-snapshot recreates it fresh, only when the state store held a token for
-    /// the dataset that <c>--full-refresh</c> discarded (<see cref="DatasetSpec.PriorSyncStateDiscarded"/>): the
-    /// slot is then this store's own. With no token, the slot may be another environment's or state store's, and
-    /// dropping it would silently lose every change that reader has not read yet, so the run fails, permanent,
-    /// naming the slot and both ways out. A slot with a DIFFERENT plugin is a conflict pz refuses to touch either
-    /// way.</summary>
+    /// pgoutput slot is dropped, so the re-snapshot recreates it fresh, only when it is this store's own: a slot
+    /// this connector created earlier in the run (<paramref name="createdHere"/>: a failed attempt that could not
+    /// drop it), or the slot the token <c>--full-refresh</c> discarded was read from
+    /// (<see cref="DatasetSpec.DiscardedSyncState"/>) when no other reader has confirmed it past that token. With
+    /// no token, a token read from another slot, or that evidence of another reader, the slot may be another
+    /// environment's or state store's, and dropping it would silently lose every change that reader has not read
+    /// yet, so the run fails, permanent, naming the slot and the ways out. A token stored before tokens named their
+    /// slot counts as this slot's, subject to the same evidence check. A slot with a DIFFERENT plugin is a conflict
+    /// pz refuses to touch either way.</summary>
     public static async Task ResolveSlotConflictAsync(
-        NpgsqlConnection conn, DatasetSpec spec, string slotName, CancellationToken ct)
+        NpgsqlConnection conn, DatasetSpec spec, string slotName, bool createdHere, CancellationToken ct)
     {
         var plugin = (string?)await ScalarAsync(
             conn, "select plugin from pg_replication_slots where slot_name = @name", ct,
@@ -245,21 +262,77 @@ internal static class PostgresCdc
                 isTransient: false);
         }
 
-        if (!spec.PriorSyncStateDiscarded)
+        var dataset = $"{spec.Source}.{spec.Dataset}";
+        if (!createdHere)
         {
-            var dataset = $"{spec.Source}.{spec.Dataset}";
-            throw new PzConnectorException(
-                $"postgres cdc: replication slot '{slotName}' already exists, and this state store has no position " +
-                $"for '{dataset}'. Another environment or state store is probably reading it, and dropping it would " +
-                "lose its changes. Give this one its own slot with `sync.slot`, or, if " +
-                $"'{slotName}' is an orphan, drop it (`pz cdc drop --force {dataset}`, or " +
-                $"`select pg_drop_replication_slot('{slotName}')`)",
-                isTransient: false);
+            if (spec.DiscardedSyncState is not { } discarded)
+            {
+                throw new PzConnectorException(
+                    $"postgres cdc: replication slot '{slotName}' already exists, and this state store has no " +
+                    $"position for '{dataset}'. {NotOwnedAdvice(slotName, dataset)}",
+                    isTransient: false);
+            }
+
+            var (stored, tokenSlot) = ParseToken(discarded);
+            if (tokenSlot is not null && !string.Equals(tokenSlot, slotName, StringComparison.Ordinal))
+            {
+                throw new PzConnectorException(
+                    $"postgres cdc: replication slot '{slotName}' already exists, and this state store's position " +
+                    $"for '{dataset}' was read from replication slot '{tokenSlot}', not from it. " +
+                    NotOwnedAdvice(slotName, dataset),
+                    isTransient: false);
+            }
+
+            if (await ConfirmedFlushAsync(conn, slotName, ct).ConfigureAwait(false) is { } flushed && flushed > stored)
+            {
+                throw new PzConnectorException(ConfirmedPastMessage(slotName, flushed, stored), isTransient: false);
+            }
         }
 
-        // This store's own slot on a --full-refresh: drop it so the snapshot is taken against a fresh
-        // consistent point.
+        // This store's own slot: drop it so the snapshot is taken against a fresh consistent point.
         await DropSlotAsync(conn, slotName, ct).ConfigureAwait(false);
+    }
+
+    // The ways out of a slot this store does not own, shared by the first-run refusals.
+    private static string NotOwnedAdvice(string slotName, string dataset) =>
+        "Another environment or state store is probably reading it, and dropping it would lose its changes. Give " +
+        $"this one its own slot with `sync.slot`, or, if '{slotName}' is an orphan, drop it " +
+        $"(`pz cdc drop --force {dataset}`, or `select pg_drop_replication_slot('{slotName}')`)";
+
+    /// <summary>The refusal when a slot was confirmed past this store's stored position: another reader consumes
+    /// it. Its own slot first, then a full refresh: a full refresh on the shared slot would drop that reader's
+    /// slot.</summary>
+    public static string ConfirmedPastMessage(string slotName, NpgsqlLogSequenceNumber flushed,
+        NpgsqlLogSequenceNumber stored) =>
+        $"postgres cdc: replication slot '{slotName}' was confirmed past this state store's position " +
+        $"({flushed} > {stored}): another reader consumed changes this one has not read, and they cannot be " +
+        "replayed. Give this environment its own slot with `sync.slot` first, then run with `--full-refresh` to " +
+        "resync (a full refresh on the shared slot would drop the other reader's slot).";
+
+    /// <summary>The refusal when a stored token was read from another slot than the one the dataset now reads
+    /// (<c>sync.slot</c> changed): a position in one slot cannot resume another.</summary>
+    public static string SlotChangedMessage(string slotName, string tokenSlot, string dataset) =>
+        $"postgres cdc: this state store's position for '{dataset}' was read from replication slot '{tokenSlot}', " +
+        $"but the dataset now reads replication slot '{slotName}': a position in one slot cannot resume another. " +
+        $"Run with `--full-refresh` to snapshot into '{slotName}'; if nothing else reads '{tokenSlot}', drop it " +
+        $"(`select pg_drop_replication_slot('{tokenSlot}')`)";
+
+    /// <summary>For `pz cdc status`/`drop`: why the existing slot is evidently not the stored
+    /// <paramref name="token"/>'s own (it was read from another slot, or another reader confirmed the slot past
+    /// it), or null when it may be. Never drops or changes anything.</summary>
+    public static async Task<string?> OwnershipConflictAsync(
+        NpgsqlConnection conn, string slotName, string token, CancellationToken ct)
+    {
+        var (stored, tokenSlot) = ParseToken(token);
+        if (tokenSlot is not null && !string.Equals(tokenSlot, slotName, StringComparison.Ordinal))
+        {
+            return $"this state store's position was read from replication slot '{tokenSlot}', not from '{slotName}'";
+        }
+
+        return await ConfirmedFlushAsync(conn, slotName, ct).ConfigureAwait(false) is { } flushed && flushed > stored
+            ? $"replication slot '{slotName}' was confirmed past this state store's position ({flushed} > {stored}), " +
+              "so another reader consumes it"
+            : null;
     }
 
     /// <summary>The slot's <c>confirmed_flush_lsn</c>: how far its readers have confirmed. Null when the slot does
@@ -274,11 +347,12 @@ internal static class PostgresCdc
 
     /// <summary>Drops a slot this run's own snapshot just created, when that snapshot failed or was abandoned,
     /// so that neither a retry nor the next run finds it and refuses. Best-effort, on its own short deadline
-    /// (the caller's token may be the one that was cancelled): the read's own failure is the error to report,
-    /// and a slot left behind is named by the next run's refusal. Over the replication protocol with WAIT,
-    /// because the connection that created the slot may still be closing, which keeps the slot active for a
-    /// moment and makes <c>pg_drop_replication_slot</c> fail.</summary>
-    public static async Task DropCreatedSlotAsync(string connectionString, string slotName)
+    /// (the caller's token may be the one that was cancelled): the read's own failure is the error to report.
+    /// Returns whether the slot is gone; when it is not, the caller keeps reporting its token, so the run's
+    /// cleanup tries again after advancement, and a retry in the run treats the slot as its own. Over the
+    /// replication protocol with WAIT, because the connection that created the slot may still be closing, which
+    /// keeps the slot active for a moment and makes <c>pg_drop_replication_slot</c> fail.</summary>
+    public static async Task<bool> DropCreatedSlotAsync(string connectionString, string slotName)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         try
@@ -286,10 +360,11 @@ internal static class PostgresCdc
             await using var replication = new Npgsql.Replication.LogicalReplicationConnection(connectionString);
             await replication.Open(deadline.Token).ConfigureAwait(false);
             await replication.DropReplicationSlot(slotName, wait: true, deadline.Token).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is NpgsqlException or OperationCanceledException or TimeoutException)
         {
-            // best-effort: see the summary
+            return false; // best-effort: see the summary
         }
     }
 
@@ -331,4 +406,20 @@ internal static class PostgresCdc
     private static async Task<string[]> ScalarArrayAsync(
         NpgsqlConnection conn, string sql, CancellationToken ct, params (string Name, object Value)[] parameters) =>
         await ScalarAsync(conn, sql, ct, parameters).ConfigureAwait(false) as string[] ?? [];
+}
+
+/// <summary>The replication slots one connector instance's cdc snapshots created, by server and name. The
+/// connector lives for the run, so a snapshot attempt that finds a slot listed here knows an earlier attempt of
+/// the same run created it (and could not drop it after failing): it is the run's own, not another store's.</summary>
+internal sealed class CreatedSlots
+{
+    private readonly ConcurrentDictionary<string, byte> _slots = new(StringComparer.Ordinal);
+
+    public void Add(string connectionString, string slotName) => _slots[Key(connectionString, slotName)] = 0;
+
+    public void Remove(string connectionString, string slotName) => _slots.TryRemove(Key(connectionString, slotName), out _);
+
+    public bool Contains(string connectionString, string slotName) => _slots.ContainsKey(Key(connectionString, slotName));
+
+    private static string Key(string connectionString, string slotName) => connectionString + "\n" + slotName;
 }

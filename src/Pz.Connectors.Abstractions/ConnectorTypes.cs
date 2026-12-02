@@ -118,13 +118,13 @@ public sealed record DatasetSpec(string Source, string Dataset, IReadOnlyDiction
     /// change feed. Null on the first run or under `--full-refresh`. The engine never inspects it.</summary>
     public string? PriorSyncState { get; init; }
 
-    /// <summary>True when the state store held a sync-state token for this dataset and <c>--full-refresh</c>
-    /// discarded it, so <see cref="PriorSyncState"/> is null although the dataset has run before. A change-capture
-    /// source may then treat the server-side state it finds for the dataset (a replication slot) as this store's
-    /// own and recreate it. False on a genuine first run: with no token, that state may belong to another state
-    /// store, and touching it would lose that store's changes. Additive; false when an older host sends no
-    /// value.</summary>
-    public bool PriorSyncStateDiscarded { get; init; }
+    /// <summary>The sync-state token the state store held for this dataset when <c>--full-refresh</c> discarded
+    /// it, so <see cref="PriorSyncState"/> is null although the dataset has run before. A change-capture source
+    /// uses it to tell server-side state the store owns (the replication slot that token was read from) from
+    /// state that may belong to another state store, which it must not touch. Null on a genuine first run: with
+    /// no token, that state may be another store's, and dropping it would lose that store's changes. Additive;
+    /// null when an older host sends no value. The engine never inspects it.</summary>
+    public string? DiscardedSyncState { get; init; }
 
     /// <summary>True when this read must land the change-row contract
     /// (dataset declared `sync: {mode: cdc}`). The prior log position arrives via
