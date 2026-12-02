@@ -19,8 +19,11 @@ namespace Pz.Connector.Postgres;
 /// a single min/max probe, N equal-width <c>[lo,hi)</c> ranges
 /// with an inclusive final tail, a NULL bucket folded into partition 0, and degenerate ranges (min ==
 /// max, or an empty/all-NULL column) collapsing to 1 partition.</summary>
-internal sealed class PostgresSource(string connectionString) : ISource, IChangeCaptureAdmin
+internal sealed class PostgresSource(string connectionString, CreatedSlots? createdSlots = null)
+    : ISource, IChangeCaptureAdmin
 {
+    private readonly CreatedSlots _createdSlots = createdSlots ?? new CreatedSlots();
+
     private const int MaxPartitions = 16;
 
     // The DataReaderSource type matrix's orderable CLR shapes (see PgTypeMap): every numeric and
@@ -93,7 +96,7 @@ internal sealed class PostgresSource(string connectionString) : ISource, IChange
             // Rejects a malformed entity name up front (SplitEntity throws). One partition: cdc is
             // inherently sequential (a single slot / snapshot cut).
             _ = PostgresCdc.SchemaAndTable(spec);
-            return [new PostgresCdcPartition(connectionString, spec)];
+            return [new PostgresCdcPartition(connectionString, spec, _createdSlots)];
         }
 
         var select = BuildSelect(spec, hints);
@@ -236,6 +239,12 @@ internal sealed class PostgresSource(string connectionString) : ISource, IChange
             await connection.OpenAsync(ct).ConfigureAwait(false);
             var unmet = await PostgresCdc.ValidatePrerequisitesAsync(connection, spec, ct).ConfigureAwait(false);
 
+            // A stored token that this slot is evidently not the source of (the token names another slot, or
+            // another reader confirmed the slot past it): `pz cdc drop` refuses to drop it without --force.
+            var conflict = spec.PriorSyncState is { } token
+                ? await PostgresCdc.OwnershipConflictAsync(connection, slot, token, ct).ConfigureAwait(false)
+                : null;
+
             await using var command = new NpgsqlCommand(
                 "select confirmed_flush_lsn, pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) as retained_bytes " +
                 "from pg_replication_slots where slot_name = @name", connection);
@@ -262,7 +271,11 @@ internal sealed class PostgresSource(string connectionString) : ISource, IChange
 
             detail.AddRange(unmet);
 
-            return new ChangeCaptureStatus(exists && unmet.Count == 0, slot, retainedBytes, detail);
+            return new ChangeCaptureStatus(exists && unmet.Count == 0, slot, retainedBytes, detail)
+            {
+                Exists = exists,
+                OwnershipConflict = exists ? conflict : null,
+            };
         }
         catch (NpgsqlException ex)
         {

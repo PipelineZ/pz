@@ -155,6 +155,7 @@ message DatasetSpecMsg {
   bool change_capture = 9;
   optional string change_capture_slot = 10;
   repeated string variant_columns = 11;     // the read's variant: columns, in declared order
+  optional string discarded_sync_state = 12; // the stored token --full-refresh discarded (absent = none)
 }
 message ReadHintsMsg {
   repeated string columns = 1;

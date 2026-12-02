@@ -98,10 +98,11 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
             Assert.True(string.CompareOrdinal(rows[i].Lsn, rows[i - 1].Lsn) > 0, "lsns strictly increasing");
         }
 
-        // Token advances to the last consumed commit's LSN (bare 16-hex form) == last row's lsn prefix.
+        // Token advances to the last consumed commit's LSN (16-hex form) == last row's lsn prefix, bound to its slot.
         Assert.NotNull(newToken);
-        Assert.Matches("^[0-9A-F]{16}$", newToken);
-        Assert.Equal(rows[^1].Lsn.Split('-')[0], newToken);
+        var slotName = PostgresCdc.SlotName(Snapshot(table));
+        Assert.Matches("^[0-9A-F]{16}@" + slotName + "$", newToken);
+        Assert.Equal(rows[^1].Lsn.Split('-')[0] + "@" + slotName, newToken);
     }
 
     [SkippableFact]
@@ -147,7 +148,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         Assert.Equal(5, rows1[0].Id);
         // confirmed_flush_lsn pinned at the persisted token across the replay (never advanced by consume).
         Assert.Equal(flushAfter1, flushAfter2);
-        Assert.Equal(candidate, PostgresCdc.FormatLsn(NpgsqlLogSequenceNumber.Parse(flushAfter1)));
+        Assert.Equal(candidate, PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(flushAfter1), slot));
     }
 
     [SkippableFact]
@@ -168,7 +169,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         Assert.Single(rows1);
         Assert.NotNull(token2);
         // Consume did NOT advance the flush: after poll 1 it is still pinned at the persisted snapshot token.
-        var flushAfterPoll1 = PostgresCdc.FormatLsn(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)));
+        var flushAfterPoll1 = PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)), slot);
         Assert.Equal(snapshotToken, flushAfterPoll1);
 
         // Poll 2 confirms the NEW token (token2) at start -> the flush position ADVANCES across the run
@@ -179,7 +180,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         var replayed = Assert.Single(rows2);
         Assert.Equal(7, replayed.Id);
         Assert.Equal(token2, token3); // same boundary txn re-consumed
-        var flushAfterPoll2 = PostgresCdc.FormatLsn(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)));
+        var flushAfterPoll2 = PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)), slot);
         Assert.Equal(token2, flushAfterPoll2);
         Assert.NotEqual(snapshotToken, flushAfterPoll2);
     }
@@ -332,6 +333,54 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
     }
 
     // ---- helpers ----
+
+    /// <summary>A token read from another slot (`sync.slot` changed since) is no position in the slot the dataset
+    /// now names: the poll refuses, naming both, and leaves the slot as it was.</summary>
+    [SkippableFact]
+    public async Task A_poll_refuses_a_token_read_from_another_slot()
+    {
+        var table = await SeedTableAsync("cdc_poll_moved", rows: 2);
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(Snapshot(table));
+        await DropSlotIfExistsAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        var token = await SnapshotAndTokenAsync(source, table);
+        var flushBefore = await ConfirmedFlushAsync(slot);
+        var elsewhere = PostgresCdc.FormatToken(PostgresCdc.ParseToken(token).Lsn, "pz_elsewhere");
+
+        var refused = await Assert.ThrowsAsync<PzConnectorException>(() => PollAsync(source, table, elsewhere));
+
+        Assert.False(refused.IsTransient);
+        Assert.Contains("was read from replication slot 'pz_elsewhere'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains($"now reads replication slot '{slot}'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("--full-refresh", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(flushBefore, await ConfirmedFlushAsync(slot));
+    }
+
+    /// <summary>A token stored before tokens named their slot (a bare LSN) still polls, and the token the poll
+    /// reports names its slot, so the store's next token is bound.</summary>
+    [SkippableFact]
+    public async Task A_bare_lsn_token_still_polls_and_the_next_token_names_its_slot()
+    {
+        var table = await SeedTableAsync("cdc_poll_legacy", rows: 2);
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(Snapshot(table));
+        await DropSlotIfExistsAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        var token = await SnapshotAndTokenAsync(source, table);
+        var legacy = PostgresCdc.FormatLsn(PostgresCdc.ParseToken(token).Lsn);
+        await ExecuteAsync($"insert into public.{table} (id, name) values (9, 'nine')");
+
+        var (rows, next) = await PollAsync(source, table, legacy);
+
+        Assert.Equal(9, Assert.Single(rows).Id);
+        Assert.NotNull(next);
+        Assert.EndsWith("@" + slot, next, StringComparison.Ordinal);
+    }
 
     private async Task<string> SnapshotAndTokenAsync(ISource source, string table)
     {

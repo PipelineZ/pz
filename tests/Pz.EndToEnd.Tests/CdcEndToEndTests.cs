@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Npgsql;
 using Pz.Cli;
 using Pz.TestSupport;
@@ -198,7 +199,318 @@ public sealed class CdcEndToEndTests : IClassFixture<CdcEndToEndTests.CdcPostgre
         Assert.Equal(5, await CountAsync(admin, sinkTable));
     }
 
+    /// <summary>A second state store's first `pz run` finds the owner's slot and refuses, naming the slot and
+    /// both ways out; the slot is untouched and the owner's next poll gets every change.</summary>
+    [SkippableFact]
+    public async Task First_run_from_a_second_state_store_refuses_the_owners_slot()
+    {
+        const string sourceTable = "cdc_orders_scn_guard";
+        const string sinkTable = "cdc_orders_synced_scn_guard";
+        var admin = _fx.ConnectionString;
+
+        await SeedSourceAsync(admin, sourceTable, rows: 3);
+        await CreatePublicationAsync(admin, sourceTable);
+        await DropSlotAsync(admin, sourceTable);
+        WriteProject(sourceTable, sinkTable, _fx.User, _fx.Password);
+
+        var seen = new HashSet<string>();
+        Assert.Equal(ExitCodes.Ok, RunOnce(seen).Exit);
+        var slotBefore = await SlotAsync(admin, sourceTable);
+        await ExecuteAsync(admin, $"insert into public.{sourceTable} (id, name) values (4, 'before-dev')");
+
+        var dev = CopyProject("dev");
+        var (devExit, devResults) = RunOnce([], projectDir: dev);
+        Assert.Equal(ExitCodes.NodeFailures, devExit);
+        var source = ByKind(devResults)["SourceLoad"];
+        Assert.Equal("failed", source.GetProperty("status").GetString());
+        var message = source.GetProperty("error").GetProperty("message").GetString()!;
+        Assert.Contains($"replication slot 'pz_{SourceName}_{sourceTable}' already exists", message);
+        Assert.Contains($"no position for '{SourceName}.{sourceTable}'", message);
+        Assert.Contains("sync.slot", message);
+        Assert.Contains("pz cdc drop --force", message);
+        Assert.Equal(slotBefore, await SlotAsync(admin, sourceTable));
+        Assert.False(File.Exists(Path.Combine(dev, ".pz", "state", "sync-state.json")));
+
+        await ExecuteAsync(admin, $"insert into public.{sourceTable} (id, name) values (5, 'after-dev')");
+        Assert.Equal(ExitCodes.Ok, RunOnce(seen).Exit);
+        await AssertMirrorsAsync(admin, sourceTable, sinkTable);
+        Assert.Equal(5, await CountAsync(admin, sinkTable));
+    }
+
+    /// <summary>Two stores read one slot, each with its own token (the shape a shared slot reaches): the other
+    /// store's polls confirm the slot past the owner's token, so the owner's next poll fails, permanent, instead of
+    /// streaming on and silently skipping the changes in between, and writes no token.</summary>
+    [SkippableFact]
+    public async Task Poll_refuses_a_slot_another_reader_confirmed_past_the_stored_token()
+    {
+        const string sourceTable = "cdc_orders_scn_moved";
+        const string sinkTable = "cdc_orders_synced_scn_moved";
+        var admin = _fx.ConnectionString;
+
+        await SeedSourceAsync(admin, sourceTable, rows: 3);
+        await CreatePublicationAsync(admin, sourceTable);
+        await DropSlotAsync(admin, sourceTable);
+        WriteProject(sourceTable, sinkTable, _fx.User, _fx.Password);
+
+        var seen = new HashSet<string>();
+        Assert.Equal(ExitCodes.Ok, RunOnce(seen).Exit);
+        var ownerState = Path.Combine(_work, ".pz", "state", "sync-state.json");
+
+        // The other store starts from a copy of the owner's token and polls twice with changes between, which
+        // confirms the slot at its own (newer) token.
+        var other = CopyProject("other");
+        File.WriteAllText(Path.Combine(other, "pipelines", "orders_out.sql"),
+            File.ReadAllText(Path.Combine(other, "pipelines", "orders_out.sql")).Replace(sinkTable, sinkTable + "_other"));
+        Directory.CreateDirectory(Path.Combine(other, ".pz", "state"));
+        File.Copy(ownerState, Path.Combine(other, ".pz", "state", "sync-state.json"));
+        var otherSeen = new HashSet<string>();
+        await ExecuteAsync(admin, $"insert into public.{sourceTable} (id, name) values (4, 'four')");
+        Assert.Equal(ExitCodes.Ok, RunOnce(otherSeen, projectDir: other).Exit);
+        await ExecuteAsync(admin, $"insert into public.{sourceTable} (id, name) values (5, 'five')");
+        Assert.Equal(ExitCodes.Ok, RunOnce(otherSeen, projectDir: other).Exit);
+
+        var ownerTokenBefore = await File.ReadAllBytesAsync(ownerState);
+        var (exit, results) = RunOnce(seen);
+
+        Assert.Equal(ExitCodes.NodeFailures, exit);
+        var source = ByKind(results)["SourceLoad"];
+        Assert.Equal("failed", source.GetProperty("status").GetString());
+        var message = source.GetProperty("error").GetProperty("message").GetString()!;
+        Assert.Contains($"replication slot 'pz_{SourceName}_{sourceTable}' was confirmed past this state store's position", message);
+        Assert.Contains("--full-refresh", message);
+        // its own slot first: a full refresh on the shared slot would drop the other reader's
+        Assert.True(message.IndexOf("sync.slot", StringComparison.Ordinal) <
+            message.IndexOf("--full-refresh", StringComparison.Ordinal));
+        Assert.Contains("sync.slot", message);
+        Assert.Equal(ownerTokenBefore, await File.ReadAllBytesAsync(ownerState));
+    }
+
+    /// <summary>The slot's only reader, run after run with changes between: its confirmed position never passes
+    /// its own stored token, so the guard above never fires for it.</summary>
+    [SkippableFact]
+    public async Task A_single_owner_never_trips_the_moved_slot_guard()
+    {
+        const string sourceTable = "cdc_orders_scn_owner";
+        const string sinkTable = "cdc_orders_synced_scn_owner";
+        var admin = _fx.ConnectionString;
+
+        await SeedSourceAsync(admin, sourceTable, rows: 3);
+        await CreatePublicationAsync(admin, sourceTable);
+        await DropSlotAsync(admin, sourceTable);
+        WriteProject(sourceTable, sinkTable, _fx.User, _fx.Password);
+
+        var seen = new HashSet<string>();
+        for (var run = 1; run <= 5; run++)
+        {
+            var (exit, results) = RunOnce(seen);
+            Assert.Equal(ExitCodes.Ok, exit);
+            Assert.Equal("success", ByKind(results)["SourceLoad"].GetProperty("status").GetString());
+            await ExecuteAsync(admin, $"insert into public.{sourceTable} (id, name) values ({10 + run}, 'run-{run}')");
+            await ExecuteAsync(admin, $"update public.{sourceTable} set name = 'run-{run}' where id = 1");
+        }
+
+        Assert.Equal(ExitCodes.Ok, RunOnce(seen).Exit);
+        await AssertMirrorsAsync(admin, sourceTable, sinkTable);
+    }
+
+    /// <summary>A first run whose sink fails records no token, so it must not leave its new slot behind (the next
+    /// first run would refuse it): the run drops it, and the next run snapshots again and converges.</summary>
+    [SkippableFact]
+    public async Task First_run_whose_sink_fails_leaves_no_slot_and_the_next_run_snapshots_again()
+    {
+        const string sourceTable = "cdc_orders_scn_firstfail";
+        const string sinkTable = "cdc_orders_synced_scn_firstfail";
+        var admin = _fx.ConnectionString;
+
+        await SeedSourceAsync(admin, sourceTable, rows: 3);
+        await CreatePublicationAsync(admin, sourceTable);
+        await DropSlotAsync(admin, sourceTable);
+        // A target whose `name` column has another type: schema_policy fail_on_change fails the sink after the
+        // snapshot was read.
+        await ExecuteAsync(admin, $"drop table if exists public.{sinkTable}");
+        await ExecuteAsync(admin, $"create table public.{sinkTable} (id integer primary key, name integer)");
+        WriteProject(sourceTable, sinkTable, _fx.User, _fx.Password);
+
+        var seen = new HashSet<string>();
+        var (exit1, results1) = RunOnce(seen);
+        Assert.Equal(ExitCodes.NodeFailures, exit1);
+        Assert.Equal("success", ByKind(results1)["SourceLoad"].GetProperty("status").GetString());
+        Assert.Equal("failed", ByKind(results1)["SinkWrite"].GetProperty("status").GetString());
+        Assert.Null(await SlotAsync(admin, sourceTable));
+        Assert.False(File.Exists(Path.Combine(_work, ".pz", "state", "sync-state.json")));
+
+        await ExecuteAsync(admin, $"drop table public.{sinkTable}");
+        var (exit2, _) = RunOnce(seen);
+        Assert.Equal(ExitCodes.Ok, exit2);
+        Assert.NotNull(await SlotAsync(admin, sourceTable));
+        await AssertMirrorsAsync(admin, sourceTable, sinkTable);
+    }
+
+    /// <summary>`--full-refresh` with a stored token: the slot is this store's own, so it is dropped and recreated
+    /// at a new consistent point, and the new token is the new slot's.</summary>
+    [SkippableFact]
+    public async Task Full_refresh_with_a_stored_token_recreates_the_slot()
+    {
+        const string sourceTable = "cdc_orders_scn_refresh";
+        const string sinkTable = "cdc_orders_synced_scn_refresh";
+        var admin = _fx.ConnectionString;
+
+        await SeedSourceAsync(admin, sourceTable, rows: 3);
+        await CreatePublicationAsync(admin, sourceTable);
+        await DropSlotAsync(admin, sourceTable);
+        WriteProject(sourceTable, sinkTable, _fx.User, _fx.Password);
+
+        var seen = new HashSet<string>();
+        Assert.Equal(ExitCodes.Ok, RunOnce(seen).Exit);
+        var slotBefore = await SlotAsync(admin, sourceTable);
+        await ExecuteAsync(admin, $"insert into public.{sourceTable} (id, name) values (4, 'four')");
+
+        var (exit, _) = RunOnce(seen, fullRefresh: true);
+
+        Assert.Equal(ExitCodes.Ok, exit);
+        var slotAfter = await SlotAsync(admin, sourceTable);
+        Assert.NotNull(slotAfter);
+        Assert.NotEqual(slotBefore, slotAfter);
+        await AssertMirrorsAsync(admin, sourceTable, sinkTable);
+        Assert.Equal(ExitCodes.Ok, RunOnce(seen).Exit); // the new token polls the new slot
+    }
+
+    /// <summary>`pz cdc drop` from a store with no position refuses and keeps the slot; `--force` drops it; and a
+    /// store holding a token drops its own without being asked to force.</summary>
+    [SkippableFact]
+    public async Task Cdc_drop_needs_a_token_or_force()
+    {
+        const string sourceTable = "cdc_orders_scn_drop";
+        const string sinkTable = "cdc_orders_synced_scn_drop";
+        var admin = _fx.ConnectionString;
+        var target = $"{SourceName}.{sourceTable}";
+
+        await SeedSourceAsync(admin, sourceTable, rows: 3);
+        await CreatePublicationAsync(admin, sourceTable);
+        await DropSlotAsync(admin, sourceTable);
+        WriteProject(sourceTable, sinkTable, _fx.User, _fx.Password);
+        var seen = new HashSet<string>();
+        Assert.Equal(ExitCodes.Ok, RunOnce(seen).Exit);
+        var dev = CopyProject("dev");
+
+        var stderr = CaptureError(() => CliApp.Build().Parse(["cdc", "drop", "--project", dev, target]).Invoke(),
+            out var refusedExit);
+        Assert.Equal(ExitCodes.ConfigError, refusedExit);
+        Assert.Contains("PZ0548", stderr);
+        Assert.Contains($"no position for '{target}'", stderr);
+        Assert.Contains($"pz cdc drop --force {target}", stderr);
+        Assert.NotNull(await SlotAsync(admin, sourceTable));
+
+        Assert.Equal(ExitCodes.Ok,
+            CliApp.Build().Parse(["cdc", "drop", "--project", dev, target, "--force"]).Invoke());
+        Assert.Null(await SlotAsync(admin, sourceTable));
+
+        // No position and no slot: nothing anyone could lose, so a second drop is a no-op, not a refusal.
+        Assert.Equal(ExitCodes.Ok, CliApp.Build().Parse(["cdc", "drop", "--project", dev, target]).Invoke());
+
+        // The owner's token now points at a slot that is gone: a full refresh starts it over, then the owner's
+        // own drop (it holds a token) needs no --force.
+        Assert.Equal(ExitCodes.Ok, RunOnce(seen, fullRefresh: true).Exit);
+        Assert.NotNull(await SlotAsync(admin, sourceTable));
+        Assert.Equal(ExitCodes.Ok, CliApp.Build().Parse(["cdc", "drop", "--project", _work, target]).Invoke());
+        Assert.Null(await SlotAsync(admin, sourceTable));
+    }
+
+    /// <summary>A token names the slot it was read from, so pointing `sync.slot` at another environment's slot
+    /// does not make that slot this store's: the poll refuses naming both slots, a full refresh refuses the slot
+    /// like a first run, and `pz cdc drop` refuses it without --force. The other environment's slot is untouched
+    /// throughout.</summary>
+    [SkippableFact]
+    public async Task Changing_sync_slot_does_not_adopt_the_slot_it_now_names()
+    {
+        const string sourceTable = "cdc_orders_scn_slotmove";
+        const string sinkTable = "cdc_orders_synced_scn_slotmove";
+        const string otherSlot = "pz_other_env_slotmove";
+        var admin = _fx.ConnectionString;
+        var ownSlot = $"pz_{SourceName}_{sourceTable}";
+        var target = $"{SourceName}.{sourceTable}";
+
+        await SeedSourceAsync(admin, sourceTable, rows: 3);
+        await CreatePublicationAsync(admin, sourceTable);
+        await DropSlotAsync(admin, sourceTable);
+        await ExecuteAsync(admin,
+            $"select pg_drop_replication_slot(slot_name) from pg_replication_slots where slot_name = '{otherSlot}'");
+        WriteProject(sourceTable, sinkTable, _fx.User, _fx.Password);
+
+        var seen = new HashSet<string>();
+        Assert.Equal(ExitCodes.Ok, RunOnce(seen).Exit);
+
+        // Another environment reads the table through its own slot, into its own sink table.
+        var other = CopyProject("other");
+        UseSlot(other, otherSlot);
+        File.WriteAllText(Path.Combine(other, "pipelines", "orders_out.sql"),
+            File.ReadAllText(Path.Combine(other, "pipelines", "orders_out.sql")).Replace(sinkTable, sinkTable + "_other"));
+        Assert.Equal(ExitCodes.Ok, RunOnce([], projectDir: other).Exit);
+        var otherBefore = await SlotNamedAsync(admin, otherSlot);
+        Assert.NotNull(otherBefore);
+
+        UseSlot(_work, otherSlot);
+
+        var (pollExit, pollResults) = RunOnce(seen);
+        Assert.Equal(ExitCodes.NodeFailures, pollExit);
+        var pollMessage = ByKind(pollResults)["SourceLoad"].GetProperty("error").GetProperty("message").GetString()!;
+        Assert.Contains($"was read from replication slot '{ownSlot}'", pollMessage);
+        Assert.Contains($"now reads replication slot '{otherSlot}'", pollMessage);
+
+        var (refreshExit, refreshResults) = RunOnce(seen, fullRefresh: true);
+        Assert.Equal(ExitCodes.NodeFailures, refreshExit);
+        var refreshMessage = ByKind(refreshResults)["SourceLoad"].GetProperty("error").GetProperty("message").GetString()!;
+        Assert.Contains($"replication slot '{otherSlot}' already exists", refreshMessage);
+        Assert.Contains($"was read from replication slot '{ownSlot}', not from it", refreshMessage);
+
+        var stderr = CaptureError(() => CliApp.Build().Parse(["cdc", "drop", "--project", _work, target]).Invoke(),
+            out var dropExit);
+        Assert.Equal(ExitCodes.ConfigError, dropExit);
+        Assert.Contains("PZ0548", stderr);
+        Assert.Contains($"read from replication slot '{ownSlot}'", stderr);
+
+        Assert.Equal(otherBefore, await SlotNamedAsync(admin, otherSlot));
+        await ExecuteAsync(admin, $"select pg_drop_replication_slot('{otherSlot}')");
+        await DropSlotAsync(admin, sourceTable);
+    }
+
     // ---- project + helpers ----
+
+    // Points the project's cdc dataset at the named replication slot (`sync.slot`).
+    private static void UseSlot(string projectDir, string slot)
+    {
+        var path = Path.Combine(projectDir, "connections.yml");
+        var text = Regex.Replace(File.ReadAllText(path), @"(?m)^([ ]*)mode: cdc[ ]*$", "$1mode: cdc\n$1slot: " + slot);
+        File.WriteAllText(path, text);
+    }
+
+    private static async Task<string?> SlotNamedAsync(string admin, string slot)
+    {
+        await using var connection = new NpgsqlConnection(admin);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            "select plugin || ' restart=' || restart_lsn::text || ' flush=' || confirmed_flush_lsn::text " +
+            "from pg_replication_slots where slot_name = @name", connection);
+        command.Parameters.AddWithValue("name", slot);
+        return (string?)await command.ExecuteScalarAsync().ConfigureAwait(false);
+    }
+
+    private static string CaptureError(Func<int> action, out int exit)
+    {
+        var stderr = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(stderr);
+        try
+        {
+            exit = action();
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
+
+        return stderr.ToString();
+    }
 
     /// <summary>A copy of the project's authored files (no .pz) in a sibling directory: a second state store
     /// reading the same server, standing in for another environment.</summary>

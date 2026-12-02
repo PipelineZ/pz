@@ -1,6 +1,8 @@
 using Apache.Arrow;
 using Apache.Arrow.Types;
 using Npgsql;
+using Npgsql.Replication;
+using Npgsql.Replication.PgOutput;
 using NpgsqlTypes;
 using Pz.Connectors.Abstractions;
 
@@ -184,13 +186,14 @@ public sealed class PostgresCdcSnapshotTests(PostgresCdcContainerFixture fixture
         Assert.True(keyPartition.TryGetChangeKeyColumns(out var keys));
         Assert.Equal(["id"], keys);
 
-        // sync-state candidate == FormatLsn(consistent point) == confirmed_flush_lsn canonical form
+        // sync-state candidate == the consistent point (== confirmed_flush_lsn) in canonical form, bound to the slot
         var syncPartition = Assert.IsAssignableFrom<ISyncStatePartition>(partition);
         Assert.True(syncPartition.TryGetSyncStateCandidate(out var candidate));
         Assert.NotNull(candidate);
-        Assert.Matches("^[0-9A-F]{16}$", candidate);
-        var flush = await ConfirmedFlushAsync(PostgresCdc.SlotName(CdcSpec(table)));
-        Assert.Equal(PostgresCdc.FormatLsn(NpgsqlLogSequenceNumber.Parse(flush)), candidate);
+        var slotName = PostgresCdc.SlotName(CdcSpec(table));
+        Assert.Matches("^[0-9A-F]{16}@" + slotName + "$", candidate);
+        var flush = await ConfirmedFlushAsync(slotName);
+        Assert.Equal(PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(flush), slotName), candidate);
     }
 
     [SkippableFact]
@@ -222,17 +225,235 @@ public sealed class PostgresCdcSnapshotTests(PostgresCdcContainerFixture fixture
 
         await DropSlotIfExistsAsync(slot);
 
-        // an existing pz pgoutput slot + first run (PriorSyncState null) -> dropped and recreated, fresh snapshot
+        // an existing pgoutput slot + a first run with no token -> refused, the slot untouched: it may be
+        // another state store's, and dropping it would lose that reader's changes
         await CreateLogicalSlotAsync(slot, "pgoutput");
+        var flushBefore = await ConfirmedFlushAsync(slot);
         var partition2 = Assert.Single(await source.PlanReadAsync(CdcSpec(table), ReadHints.None, CancellationToken.None));
+        var refused = await Assert.ThrowsAsync<PzConnectorException>(async () =>
+        {
+            await foreach (var b in partition2.ReadAsync(BatchOptions.Default, CancellationToken.None))
+            {
+                b.Dispose();
+            }
+        });
+        Assert.False(refused.IsTransient);
+        Assert.Contains($"replication slot '{slot}' already exists", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("no position for 'pg." + table + "'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("sync.slot", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("pz cdc drop --force pg." + table, refused.Message, StringComparison.Ordinal);
+        Assert.Equal(flushBefore, await ConfirmedFlushAsync(slot));
+
+        // the same slot + a full refresh that discarded this store's token -> dropped and recreated, fresh snapshot
+        var discarded = CdcSpec(table) with
+        {
+            DiscardedSyncState = PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(flushBefore), slot),
+        };
+        var partition3 = Assert.Single(await source.PlanReadAsync(discarded, ReadHints.None, CancellationToken.None));
         var count = 0;
-        await foreach (var b in partition2.ReadAsync(BatchOptions.Default, CancellationToken.None))
+        await foreach (var b in partition3.ReadAsync(BatchOptions.Default, CancellationToken.None))
         {
             count += b.Length;
             b.Dispose();
         }
 
         Assert.Equal(3, count);
+        Assert.True(partition3 is ISyncStatePartition sync && sync.TryGetSyncStateCandidate(out var token) &&
+            token == PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)), slot));
+    }
+
+    [SkippableFact]
+    public async Task A_snapshot_that_does_not_read_to_the_end_drops_the_slot_it_created()
+    {
+        var table = await SeedTableAsync("cdc_abandoned", rows: 5000);
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(CdcSpec(table));
+        await DropSlotIfExistsAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        var partition = Assert.Single(await source.PlanReadAsync(CdcSpec(table), ReadHints.None, CancellationToken.None));
+
+        // Small batches, and stop after the first: the slot exists by then, and no token will ever record it.
+        await foreach (var b in partition.ReadAsync(new BatchOptions(4096), CancellationToken.None))
+        {
+            b.Dispose();
+            break;
+        }
+
+        Assert.False(await SlotExistsAsync(slot));
+
+        // so the next first run is not refused
+        var again = Assert.Single(await source.PlanReadAsync(CdcSpec(table), ReadHints.None, CancellationToken.None));
+        var count = 0;
+        await foreach (var b in again.ReadAsync(BatchOptions.Default, CancellationToken.None))
+        {
+            count += b.Length;
+            b.Dispose();
+        }
+
+        Assert.Equal(5000, count);
+        Assert.True(await SlotExistsAsync(slot));
+        await DropSlotIfExistsAsync(slot);
+    }
+
+    /// <summary>One run, two attempts on one connector: attempt 1 stops part-way while another session holds the
+    /// slot active, so the drop it makes cannot finish, and it keeps reporting the slot's token (which the engine
+    /// records, so the run's cleanup drops the slot if nothing else does). Attempt 2 finds that slot and, since
+    /// this connector created it in this run, recreates it instead of refusing it as another store's.</summary>
+    [SkippableFact]
+    public async Task A_retry_in_the_same_run_recreates_the_slot_an_earlier_attempt_could_not_drop()
+    {
+        var table = await SeedTableAsync("cdc_retry_own", rows: 5000);
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(CdcSpec(table));
+        await DropSlotIfExistsAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+
+        var attempt1 = Assert.Single(await source.PlanReadAsync(CdcSpec(table), ReadHints.None, CancellationToken.None));
+        using var release = new CancellationTokenSource();
+        Task? holding = null;
+        await foreach (var b in attempt1.ReadAsync(new BatchOptions(4096), CancellationToken.None))
+        {
+            b.Dispose();
+            holding = HoldSlotAsync(slot, release.Token);
+            await WaitUntilAsync(() => SlotActiveAsync(slot));
+            break; // the attempt's drop now waits on the holder until its own deadline, and gives up
+        }
+
+        Assert.True(await SlotExistsAsync(slot));
+        Assert.True(((ISyncStatePartition)attempt1).TryGetSyncStateCandidate(out var leftBehind));
+        Assert.NotNull(leftBehind);
+
+        await release.CancelAsync();
+        await holding!;
+        await WaitUntilAsync(async () => !await SlotActiveAsync(slot));
+
+        var attempt2 = Assert.Single(await source.PlanReadAsync(CdcSpec(table), ReadHints.None, CancellationToken.None));
+        var count = 0;
+        await foreach (var b in attempt2.ReadAsync(BatchOptions.Default, CancellationToken.None))
+        {
+            count += b.Length;
+            b.Dispose();
+        }
+
+        Assert.Equal(5000, count);
+        Assert.True(((ISyncStatePartition)attempt2).TryGetSyncStateCandidate(out var token));
+        Assert.NotEqual(leftBehind, token);
+        Assert.Equal(PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)), slot), token);
+        await DropSlotIfExistsAsync(slot);
+    }
+
+    /// <summary>A cancel before the snapshot's first row leaves no slot: here it lands while the slot's creation
+    /// waits on another session's open transaction. (Each later pre-row step, importing the snapshot and opening
+    /// the snapshot query, drops the slot it created on a cancel as well.)</summary>
+    [SkippableFact]
+    public async Task A_cancel_before_the_first_row_leaves_no_slot()
+    {
+        var table = await SeedTableAsync("cdc_cancel_early");
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(CdcSpec(table));
+        await DropSlotIfExistsAsync(slot);
+
+        // An open transaction holding a transaction id: a new logical slot waits for it to end.
+        await using var blocker = await OpenAsync();
+        await using var blockerTx = await blocker.BeginTransactionAsync();
+        await using (var write = new NpgsqlCommand($"insert into public.{table} (id, name) values (99, 'open')",
+            blocker, blockerTx))
+        {
+            await write.ExecuteNonQueryAsync();
+        }
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        var partition = Assert.Single(await source.PlanReadAsync(CdcSpec(table), ReadHints.None, CancellationToken.None));
+        using var cancel = new CancellationTokenSource();
+        var read = Task.Run(async () =>
+        {
+            await foreach (var b in partition.ReadAsync(BatchOptions.Default, cancel.Token))
+            {
+                b.Dispose();
+            }
+        });
+
+        await WaitUntilAsync(SlotCreationWaitsAsync);
+        await cancel.CancelAsync();
+        Assert.NotNull(await Record.ExceptionAsync(() => read));
+        await blockerTx.RollbackAsync();
+
+        await WaitUntilAsync(async () => !await SlotExistsAsync(slot));
+        Assert.False(((ISyncStatePartition)partition).TryGetSyncStateCandidate(out _));
+    }
+
+    /// <summary>A full refresh whose discarded token was read from another slot (`sync.slot` changed since) does
+    /// not own the slot the dataset now names: an existing one is refused like a first run's, untouched.</summary>
+    [SkippableFact]
+    public async Task A_full_refresh_refuses_a_slot_its_discarded_token_was_not_read_from()
+    {
+        var table = await SeedTableAsync("cdc_refresh_other");
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(CdcSpec(table));
+        await DropSlotIfExistsAsync(slot);
+        await CreateLogicalSlotAsync(slot, "pgoutput");
+        var flushBefore = await ConfirmedFlushAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        var spec = CdcSpec(table) with
+        {
+            DiscardedSyncState = PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(flushBefore), "pz_some_other_slot"),
+        };
+        var refused = await Assert.ThrowsAsync<PzConnectorException>(() => ReadAllAsync(source, spec));
+
+        Assert.False(refused.IsTransient);
+        Assert.Contains($"replication slot '{slot}' already exists", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("was read from replication slot 'pz_some_other_slot'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("sync.slot", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("pz cdc drop --force pg." + table, refused.Message, StringComparison.Ordinal);
+        Assert.Equal(flushBefore, await ConfirmedFlushAsync(slot));
+        await DropSlotIfExistsAsync(slot);
+    }
+
+    /// <summary>A token stored before tokens named their slot is taken as this slot's, as before, but not when
+    /// the slot was confirmed past it: another reader consumes the slot, and recreating it would lose that
+    /// reader's changes. At or behind the token, the slot is recreated.</summary>
+    [SkippableFact]
+    public async Task A_full_refresh_with_a_bare_lsn_token_refuses_a_slot_confirmed_past_it()
+    {
+        var table = await SeedTableAsync("cdc_refresh_legacy");
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(CdcSpec(table));
+        await DropSlotIfExistsAsync(slot);
+        await CreateLogicalSlotAsync(slot, "pgoutput");
+        var legacyToken = PostgresCdc.FormatLsn(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)));
+
+        // another reader consumes the slot past the token (retried until the commit's WAL is flushed and readable)
+        await ExecuteAsync($"insert into public.{table} (id, name) values (3, 'three')");
+        await WaitUntilAsync(async () =>
+        {
+            await ExecuteAsync($"select count(*) from pg_logical_slot_get_binary_changes('{slot}', null, null, " +
+                "'proto_version', '1', 'publication_names', 'pz_pg')");
+            return NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)) > PostgresCdc.ParseLsn(legacyToken);
+        });
+        var advanced = await ConfirmedFlushAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        var refused = await Assert.ThrowsAsync<PzConnectorException>(
+            () => ReadAllAsync(source, CdcSpec(table) with { DiscardedSyncState = legacyToken }));
+
+        Assert.False(refused.IsTransient);
+        Assert.Contains($"replication slot '{slot}' was confirmed past this state store's position", refused.Message,
+            StringComparison.Ordinal);
+        Assert.True(refused.Message.IndexOf("sync.slot", StringComparison.Ordinal) <
+            refused.Message.IndexOf("--full-refresh", StringComparison.Ordinal));
+        Assert.Equal(advanced, await ConfirmedFlushAsync(slot));
+
+        var current = PostgresCdc.FormatLsn(NpgsqlLogSequenceNumber.Parse(advanced));
+        Assert.Equal(3, await ReadAllAsync(source, CdcSpec(table) with { DiscardedSyncState = current }));
+        await DropSlotIfExistsAsync(slot);
     }
 
     [SkippableFact]
@@ -290,6 +511,76 @@ public sealed class PostgresCdcSnapshotTests(PostgresCdcContainerFixture fixture
         await ExecuteAsync(
             $"select pg_drop_replication_slot(slot_name) from pg_replication_slots where slot_name = '{slot}'");
 
+    private static async Task<int> ReadAllAsync(ISource source, DatasetSpec spec)
+    {
+        var partition = Assert.Single(await source.PlanReadAsync(spec, ReadHints.None, CancellationToken.None));
+        var count = 0;
+        await foreach (var b in partition.ReadAsync(BatchOptions.Default, CancellationToken.None))
+        {
+            count += b.Length;
+            b.Dispose();
+        }
+
+        return count;
+    }
+
+    // Holds the slot active over a replication connection until released, as a second reader would: a drop
+    // with WAIT waits on it.
+    private async Task HoldSlotAsync(string slot, CancellationToken release)
+    {
+        await using var holder = new LogicalReplicationConnection(fixture.ConnectionString);
+        await holder.Open();
+        try
+        {
+            await foreach (var _ in holder.StartReplication(new PgOutputReplicationSlot(slot),
+                new PgOutputReplicationOptions("pz_pg", PgOutputProtocolVersion.V1), release))
+            {
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // released
+        }
+        catch (NpgsqlException) when (release.IsCancellationRequested)
+        {
+            // released mid-message
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!await condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "condition not reached in 30 s");
+            await Task.Delay(100);
+        }
+    }
+
+    private async Task<bool> SlotActiveAsync(string slot)
+    {
+        await using var conn = await OpenAsync();
+        await using var cmd = new NpgsqlCommand("select active from pg_replication_slots where slot_name = @name", conn);
+        cmd.Parameters.AddWithValue("name", slot);
+        return await cmd.ExecuteScalarAsync() is true;
+    }
+
+    private async Task<bool> SlotCreationWaitsAsync()
+    {
+        await using var conn = await OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            "select count(*) from pg_stat_activity where backend_type = 'walsender' and wait_event_type = 'Lock'", conn);
+        return (long)(await cmd.ExecuteScalarAsync())! > 0;
+    }
+
+    private async Task<bool> SlotExistsAsync(string slot)
+    {
+        await using var conn = await OpenAsync();
+        await using var cmd = new NpgsqlCommand("select count(*) from pg_replication_slots where slot_name = @name", conn);
+        cmd.Parameters.AddWithValue("name", slot);
+        return (long)(await cmd.ExecuteScalarAsync().ConfigureAwait(false))! == 1;
+    }
+
     private async Task<string> ConfirmedFlushAsync(string slot)
     {
         await using var conn = await OpenAsync();
@@ -322,6 +613,15 @@ public sealed class PostgresCdcNamingTests
         // default publication: pz_{source} sanitized
         Assert.Equal("pz_my_src", PostgresCdc.PublicationName(
             new DatasetSpec("My.Src", "orders", new Dictionary<string, object?>())));
+    }
+
+    [Fact]
+    public void Tokens_name_their_slot_and_a_bare_lsn_reads_as_slot_unknown()
+    {
+        var lsn = (NpgsqlLogSequenceNumber)0x016B_3C48UL;
+        Assert.Equal("00000000016B3C48@pz_pg_orders", PostgresCdc.FormatToken(lsn, "pz_pg_orders"));
+        Assert.Equal((lsn, (string?)"pz_pg_orders"), PostgresCdc.ParseToken("00000000016B3C48@pz_pg_orders"));
+        Assert.Equal((lsn, (string?)null), PostgresCdc.ParseToken("00000000016B3C48"));
     }
 
     [Fact]

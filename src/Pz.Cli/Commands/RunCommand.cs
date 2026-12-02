@@ -846,6 +846,15 @@ internal static class RunCommand
             }
         }
 
+        // A cdc snapshot that created a slot in this run but whose token no store now holds leaves nothing
+        // behind: after advancement, so "did the token persist" has its final answer. A read-only run read
+        // every cdc dataset as a plain snapshot, so it never records one.
+        if (runCtx.CdcSnapshotTokens.Count > 0)
+        {
+            await CdcSnapshotCleanup.DropUncommittedAsync(fullDag, runCtx.CdcSnapshotTokens, syncStateStore, registry,
+                Notice);
+        }
+
         // THE terminal write, and the last durable action the run takes. Everything a finished run must
         // persist -- node results, plan, retention, watermarks, sync state -- has happened by the time
         // control reaches here, so a run_results.json that says "success" genuinely means the run

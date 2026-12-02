@@ -157,6 +157,51 @@ public sealed class CdcLandingTests : IAsyncLifetime
         Assert.Null(source.ObservedPriorSyncState);
     }
 
+    /// <summary>The ingest fails after the snapshot was read to the end: the server-side state the snapshot
+    /// created (its partition still reports the token) is recorded, so the run's cleanup drops it.</summary>
+    [Fact]
+    public async Task A_snapshot_whose_ingest_fails_after_a_complete_read_records_its_token()
+    {
+        var ctx = Context(new CdcStubConnector(new CdcStubSource(LandingWindow, candidate: "snap-lsn"))) with
+        {
+            Duck = new FailingIngestDuckSession(_duck),
+        };
+
+        await Record.ExceptionAsync(() => new SourceLoadExecutor().ExecuteAsync(CdcNode(), ctx, default));
+
+        Assert.Equal("snap-lsn", Assert.Single(ctx.CdcSnapshotTokens).Value);
+    }
+
+    /// <summary>A failed snapshot whose partition reports no token (it dropped what it created, or created
+    /// nothing) leaves nothing to clean up.</summary>
+    [Fact]
+    public async Task A_failed_snapshot_that_reports_no_token_records_nothing()
+    {
+        var ctx = Context(new CdcStubConnector(new CdcStubSource(LandingWindow))) with
+        {
+            Duck = new FailingIngestDuckSession(_duck),
+        };
+
+        await Record.ExceptionAsync(() => new SourceLoadExecutor().ExecuteAsync(CdcNode(), ctx, default));
+
+        Assert.Empty(ctx.CdcSnapshotTokens);
+    }
+
+    /// <summary>A poll (a prior token was replayed) creates no server-side state: nothing is recorded.</summary>
+    [Fact]
+    public async Task A_poll_records_no_snapshot()
+    {
+        var store = SyncStateStore.Local(Path.Combine(_dir, "state"));
+        store.Set(SyncStateStore.Key("src", "orders"), new SyncState("prior-lsn", "prior-run"));
+        var ctx = Context(new CdcStubConnector(new CdcStubSource(LandingWindow, candidate: "next-lsn")),
+            syncState: store);
+
+        var result = await new SourceLoadExecutor().ExecuteAsync(CdcNode(), ctx, default);
+
+        Assert.Equal(NodeStatus.Success, result.Status);
+        Assert.Empty(ctx.CdcSnapshotTokens);
+    }
+
     [Fact]
     public async Task Multi_partition_cdc_read_fails_with_extended_PZ0316()
     {
@@ -464,6 +509,43 @@ internal sealed class CdcStubConnector(ISource source) : ISourceConnector
         new(new ConnectionCheck(true));
 
     public ValueTask<ISource> OpenAsync(ConnectorConfig config, CancellationToken ct) => new(source);
+}
+
+/// <summary>A real session whose Arrow ingest reads every batch and then fails: the read was complete, the
+/// landing was not.</summary>
+internal sealed class FailingIngestDuckSession(IDuckSession inner) : IDuckSession
+{
+    public Task ExecuteAsync(string sql, CancellationToken ct = default) => inner.ExecuteAsync(sql, ct);
+
+    public Task<T> ScalarAsync<T>(string sql, CancellationToken ct = default) => inner.ScalarAsync<T>(sql, ct);
+
+    public async Task<long> IngestArrowAsync(string targetTable, Schema schema, IAsyncEnumerable<RecordBatch> batches,
+        CancellationToken ct = default)
+    {
+        await foreach (var batch in batches.WithCancellation(ct))
+        {
+            batch.Dispose();
+        }
+
+        throw new InvalidOperationException("ingest failed after the whole read");
+    }
+
+    public IAsyncEnumerable<RecordBatch> QueryArrowAsync(string sql, int targetBatchBytes = 32 * 1024 * 1024,
+        CancellationToken ct = default) => inner.QueryArrowAsync(sql, targetBatchBytes, ct);
+
+    public Task<Schema> GetResultSchemaAsync(string sql, CancellationToken ct = default) =>
+        inner.GetResultSchemaAsync(sql, ct);
+
+    public Task CreateEmptyTableAsync(string targetTable, Schema schema, CancellationToken ct = default) =>
+        inner.CreateEmptyTableAsync(targetTable, schema, ct);
+
+    public Task<long> AppendArrowBatchAsync(string targetTable, RecordBatch batch, Schema? schema = null,
+        CancellationToken ct = default) => inner.AppendArrowBatchAsync(targetTable, batch, schema, ct);
+
+    public Task ExecuteTransactionAsync(IReadOnlyList<string> statements, CancellationToken ct = default) =>
+        inner.ExecuteTransactionAsync(statements, ct);
+
+    public ValueTask DisposeAsync() => default;
 }
 
 /// <summary>Source whose OpenAsync/read would throw — proves the reuse path never contacts it.</summary>

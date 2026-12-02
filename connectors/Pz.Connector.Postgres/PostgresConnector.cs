@@ -70,8 +70,12 @@ public sealed class PostgresConnector : ISourceConnector, ISinkConnector, IOutpu
         }
     }
 
+    // The replication slots this connector's cdc snapshots created. The connector lives for the run, so an
+    // attempt that retries a failed snapshot knows a slot it finds is the earlier attempt's own.
+    private readonly CreatedSlots _createdSlots = new();
+
     ValueTask<ISource> ISourceConnector.OpenAsync(ConnectorConfig config, CancellationToken ct) =>
-        new(new PostgresSource(BuildConnectionString(config)));
+        new(new PostgresSource(BuildConnectionString(config), _createdSlots));
 
     ValueTask<ISink> ISinkConnector.OpenAsync(ConnectorConfig config, CancellationToken ct) =>
         new(new PostgresSink(BuildConnectionString(config)));

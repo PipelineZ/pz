@@ -93,6 +93,14 @@ public sealed record RunContext(IDuckSession Duck, ConnectorRegistry Connectors,
     /// loop).</summary>
     public ConcurrentDictionary<NodeId, int> Attempts { get; } = new();
 
+    /// <summary>The cdc datasets whose snapshot (a first run, or a full refresh) created server-side change-capture
+    /// state in this run, by node, with the sync-state token that state starts at. <see cref="SourceLoadExecutor"/>
+    /// records one when a snapshot partition reports its token, whether the node then succeeds or fails; the CLI
+    /// then drops that state for every entry the sync-state store did not end up holding, so a snapshot whose
+    /// ingest or sink failed leaves nothing behind that the next run would refuse. Per-run state that `with`-clones
+    /// share, like <see cref="Attempts"/>.</summary>
+    public ConcurrentDictionary<NodeId, string> CdcSnapshotTokens { get; } = new();
+
     /// <summary>Per-node <see cref="NodeFactsRecorder"/>s, shared by `with`-clones like <see cref="Attempts"/>.
     /// Executors record the tier and stage times here; <see cref="KindDispatchingExecutor"/> attaches them.</summary>
     public ConcurrentDictionary<NodeId, NodeFactsRecorder> Facts { get; } = new();

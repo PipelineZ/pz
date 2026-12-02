@@ -157,6 +157,61 @@ public sealed class PostgresCdcAdminTests(PostgresCdcContainerFixture fixture)
         Assert.True(await SlotExistsAsync(slot));
     }
 
+    /// <summary>What `pz cdc drop` decides on: whether the slot exists, and whether the store's token is
+    /// evidently not its own (read from another slot, or passed by another reader). A token at the slot's own
+    /// position, or no slot at all, is no conflict.</summary>
+    [SkippableFact]
+    public async Task Status_reports_whether_the_slot_exists_and_when_a_token_is_evidently_not_its_own()
+    {
+        var table = await SeedTableAsync("cdc_admin_owner", rows: 2);
+        await CreatePublicationAsync("pz_pg", table);
+        var spec = CdcSpec(table);
+        var slot = PostgresCdc.SlotName(spec);
+        await DropSlotIfExistsAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        var admin = Assert.IsAssignableFrom<IChangeCaptureAdmin>(source);
+
+        var missing = await admin.GetChangeCaptureStatusAsync(
+            spec with { PriorSyncState = "0000000000000001@pz_elsewhere" }, CancellationToken.None);
+        Assert.False(missing.Exists);
+        Assert.Null(missing.OwnershipConflict);
+
+        var partition = Assert.Single(await source.PlanReadAsync(spec, ReadHints.None, CancellationToken.None));
+        await foreach (var b in partition.ReadAsync(BatchOptions.Default, CancellationToken.None))
+        {
+            b.Dispose();
+        }
+
+        Assert.True(((ISyncStatePartition)partition).TryGetSyncStateCandidate(out var token));
+        var own = await admin.GetChangeCaptureStatusAsync(spec with { PriorSyncState = token }, CancellationToken.None);
+        Assert.True(own.Exists);
+        Assert.Null(own.OwnershipConflict);
+
+        var lsn = PostgresCdc.ParseToken(token!).Lsn;
+        var elsewhere = await admin.GetChangeCaptureStatusAsync(
+            spec with { PriorSyncState = PostgresCdc.FormatToken(lsn, "pz_elsewhere") }, CancellationToken.None);
+        Assert.Contains("replication slot 'pz_elsewhere'", elsewhere.OwnershipConflict, StringComparison.Ordinal);
+
+        // another reader consumes the slot past a bare-LSN token (retried until the commit's WAL is readable)
+        await ExecuteAsync($"insert into public.{table} (id, name) values (3, 'three')");
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (await ConfirmedFlushLsnAsync(slot) <= lsn)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the slot did not advance in 30 s");
+            await ExecuteAsync($"select count(*) from pg_logical_slot_get_binary_changes('{slot}', null, null, " +
+                "'proto_version', '1', 'publication_names', 'pz_pg')");
+            await Task.Delay(100);
+        }
+
+        var passed = await admin.GetChangeCaptureStatusAsync(
+            spec with { PriorSyncState = PostgresCdc.FormatLsn(lsn) }, CancellationToken.None);
+        Assert.Contains("confirmed past", passed.OwnershipConflict, StringComparison.Ordinal);
+
+        await DropSlotIfExistsAsync(slot);
+    }
+
     // ---- helpers ----
 
     private async Task<NpgsqlConnection> OpenAsync()
@@ -191,6 +246,15 @@ public sealed class PostgresCdcAdminTests(PostgresCdcContainerFixture fixture)
     private async Task DropSlotIfExistsAsync(string slot) =>
         await ExecuteAsync(
             $"select pg_drop_replication_slot(slot_name) from pg_replication_slots where slot_name = '{slot}'");
+
+    private async Task<NpgsqlTypes.NpgsqlLogSequenceNumber> ConfirmedFlushLsnAsync(string slot)
+    {
+        await using var conn = await OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            "select confirmed_flush_lsn from pg_replication_slots where slot_name = @name", conn);
+        cmd.Parameters.AddWithValue("name", slot);
+        return (NpgsqlTypes.NpgsqlLogSequenceNumber)(await cmd.ExecuteScalarAsync().ConfigureAwait(false))!;
+    }
 
     private async Task<bool> SlotExistsAsync(string slot)
     {

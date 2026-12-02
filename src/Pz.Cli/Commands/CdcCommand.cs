@@ -9,9 +9,9 @@ using Pz.Engine.State;
 
 namespace Pz.Cli.Commands;
 
-/// <summary>`pz cdc status` and `pz cdc drop` -- the only two places any cdc dataset's server-side
-/// change-capture state is ever inspected or torn down (the
-/// run path never calls <see cref="IChangeCaptureAdmin"/>). Loads the project via the same load phase
+/// <summary>`pz cdc status` and `pz cdc drop` -- where a cdc dataset's server-side change-capture state is
+/// inspected or torn down on request (the run path calls <see cref="IChangeCaptureAdmin"/> only to drop a slot
+/// its own uncommitted snapshot created, see <see cref="CdcSnapshotCleanup"/>). Loads the project via the same load phase
 /// every other verb uses (no DAG compile needed -- neither verb touches pipelines/sinks), builds
 /// <see cref="DatasetSpec"/> the exact same way <see cref="SpecBuilder.ForSourceLoad(SourceDatasetDef)"/>
 /// does for a real run, and opens each cdc dataset's source through the connector registry (same
@@ -63,10 +63,18 @@ internal static class CdcCommand
             Description = "The cdc dataset to drop, as <source>.<dataset> (exactly one required -- no bulk drop)",
             Arity = ArgumentArity.ZeroOrMore,
         };
+        var forceOption = new Option<bool>("--force")
+        {
+            Description = "Drop the replication slot even though this state store cannot show it is its own (no " +
+                "position for the dataset, or a position from another slot or passed by another reader): it may " +
+                "be another environment's, so use only for an orphan",
+        };
         var command = new Command("drop",
             "Drop server-side change-capture state for ONE cdc dataset and clear pz's sync-state " +
-            "entry for it (in whichever store `state:` resolved to), so the next run re-snapshots.");
+            "entry for it (in whichever store `state:` resolved to), so the next run re-snapshots. " +
+            "Refused, unless --force, when the slot exists and the store cannot show it is its own.");
         command.Options.Add(projectOption);
+        command.Options.Add(forceOption);
         command.Options.Add(SharedOptions.LogFormat);
         command.Options.Add(SharedOptions.StateUrl);
         command.Arguments.Add(targetArgument);
@@ -75,7 +83,8 @@ internal static class CdcCommand
             parseResult.GetValue(targetArgument) ?? [],
             parseResult.GetValue(SharedOptions.LogFormat),
             parseResult.GetValue(SharedOptions.StateUrl),
-            ct));
+            ct,
+            parseResult.GetValue(forceOption)));
         return command;
     }
 
@@ -208,7 +217,7 @@ internal static class CdcCommand
     // ---- drop ----
 
     internal static async Task<int> Drop(string projectDir, string[] targets, string? logFormatRaw, string? stateUrlRaw,
-        CancellationToken ct)
+        CancellationToken ct, bool force = false)
     {
         if (targets.Length != 1)
         {
@@ -259,6 +268,8 @@ internal static class CdcCommand
             return ExitCodes.ConfigError;
         }
 
+        var key = SyncStateStore.Key(sourceName, datasetName);
+        var isSqlServer = string.Equals(source.Connector, "sqlserver", StringComparison.Ordinal);
         var spec = SpecBuilder.ForSourceLoad(new SourceDatasetDef(source, dataset));
         var opened = await connector.OpenAsync(registry.ConfigFor(source), ct);
         string? positionName;
@@ -275,8 +286,29 @@ internal static class CdcCommand
             // Status is read BEFORE the drop, while the admin connection is still open, so the summary
             // below can print the exact slot/capture-instance name through the public ABI record
             // (ChangeCaptureStatus.PositionName) instead of reaching into connector internals.
-            var status = await admin.GetChangeCaptureStatusAsync(spec, ct);
+            // The stored token rides along, so the connector can tell whether the slot is evidently not its own.
+            var storedToken = backends.SyncState.Get(key)?.Token;
+            var status = await admin.GetChangeCaptureStatusAsync(spec with { PriorSyncState = storedToken }, ct);
             positionName = status.PositionName;
+
+            // A slot this store cannot show is its own (it holds no position for the dataset, or its position was
+            // read from another slot or passed by another reader) may be another environment's or state store's,
+            // and dropping it loses every change its reader has not read yet. Nothing to refuse when the slot does
+            // not exist (the drop is a no-op), nor for SQL Server, whose drop changes nothing server-side.
+            var notOwned = storedToken is null
+                ? $"this state store has no position for '{key}'"
+                : status.OwnershipConflict;
+            if (!force && !isSqlServer && status.Exists != false && notOwned is not null)
+            {
+                Console.Error.WriteLine(
+                    $"error {PzErrorCode.CdcDropWithoutPosition}: {notOwned}, so replication slot '{positionName}' " +
+                    "may not be its own. Another environment or state store is probably reading it, and dropping it " +
+                    "would lose its changes. Give this one its own slot with `sync.slot`, or, if " +
+                    $"'{positionName}' is an orphan, drop it (`pz cdc drop --force {key}`, or " +
+                    $"`select pg_drop_replication_slot('{positionName}')`)");
+                return ExitCodes.ConfigError;
+            }
+
             await admin.DropChangeCaptureStateAsync(spec, ct);
         }
         finally
@@ -292,13 +324,12 @@ internal static class CdcCommand
             output.Note($"note: state backend: {backends.Description}");
         }
 
-        backends.SyncState.Remove(SyncStateStore.Key(sourceName, datasetName));
+        backends.SyncState.Remove(key);
 
         // SQL Server's admin drop is a deliberate no-op (server-side cdc disablement is the DBA's call),
         // so the summary carries the exact `sp_cdc_disable_table` statement instead of pretending anything
         // server-side changed. Schema/table come from the dataset's own entity NAME, split here rather
         // than through a connector-internal helper the CLI cannot reference.
-        var isSqlServer = string.Equals(source.Connector, "sqlserver", StringComparison.Ordinal);
         var remediation = new List<string>();
         if (isSqlServer)
         {

@@ -88,6 +88,11 @@ public static class MessageMapping
             msg.PriorSyncState = spec.PriorSyncState;
         }
 
+        if (spec.DiscardedSyncState is not null)
+        {
+            msg.DiscardedSyncState = spec.DiscardedSyncState;
+        }
+
         if (spec.ChangeCaptureSlot is not null)
         {
             msg.ChangeCaptureSlot = spec.ChangeCaptureSlot;
@@ -105,6 +110,7 @@ public static class MessageMapping
             WatermarkUpperBound = msg.HasWatermarkUpperBound ? msg.WatermarkUpperBound : null,
             WatermarkLowerInclusive = msg.WatermarkLowerInclusive,
             PriorSyncState = msg.HasPriorSyncState ? msg.PriorSyncState : null,
+            DiscardedSyncState = msg.HasDiscardedSyncState ? msg.DiscardedSyncState : null,
             ChangeCapture = msg.ChangeCapture,
             ChangeCaptureSlot = msg.HasChangeCaptureSlot ? msg.ChangeCaptureSlot : null,
             VariantColumns = [.. msg.VariantColumns],

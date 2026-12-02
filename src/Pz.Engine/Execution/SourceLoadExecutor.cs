@@ -105,11 +105,18 @@ public sealed class SourceLoadExecutor : INodeExecutor
         // A Feed-shaped dataset replays its stored opaque token (unless --full-refresh) so the
         // connector can resume the change feed. Mirrors the watermark read: --full-refresh reads it only so
         // its own advancement may replace it, then starts the feed over; capture + advancement still run.
+        // A token that --full-refresh discarded is still news to a cdc source: it names the server-side state
+        // (the slot) that is this store's own, and only that may a re-snapshot drop.
         SyncState? priorSync = null;
+        string? discardedSync = null;
         if (shape is ResolvedReadShape.Feed or ResolvedReadShape.Cdc)
         {
             priorSync = ctx.SyncState?.Get(SyncStateStore.Key(def.Source.Name, def.Dataset.Name), ctx.Notice);
-            if (ctx.FullRefresh) { priorSync = null; }
+            if (ctx.FullRefresh)
+            {
+                discardedSync = priorSync?.Token;
+                priorSync = null;
+            }
         }
 
         // A columns: contract types the cursor before anything is read, so a stored watermark of another type is
@@ -248,6 +255,10 @@ public sealed class SourceLoadExecutor : INodeExecutor
         if (priorSync is not null)
         {
             spec = spec with { PriorSyncState = priorSync.Token };
+        }
+        else if (discardedSync is not null)
+        {
+            spec = spec with { DiscardedSyncState = discardedSync };
         }
 
         // The plan is only as trustworthy as the build that wrote it, so the executor keys the native
@@ -511,6 +522,9 @@ public sealed class SourceLoadExecutor : INodeExecutor
                 syncCandidate = new SyncState(syncToken, ctx.Paths.RunId);
             }
 
+            // Recorded now, before anything below can still fail the node or clear the candidate.
+            RecordCdcSnapshot(ctx, node, shape, priorSync, partitions);
+
             // Cdc collapse: with the raw window landed in <staging>__changes and the candidate
             // captured above, poll the partition's change keys, then collapse to last-event-per-key
             // upserts (canonical <staging>) + net-delete keys (<staging>__deletes), and count raw ops.
@@ -602,7 +616,27 @@ public sealed class SourceLoadExecutor : INodeExecutor
                 extractStage.Dispose();
             }
 
+            // A snapshot that failed here (in the read, or in the ingest after a complete read) may still have
+            // left the server-side state it created: its partition then still reports the token.
+            RecordCdcSnapshot(ctx, node, shape, priorSync, partitions);
             throw;
+        }
+    }
+
+    /// <summary>A cdc read with no prior token took the snapshot path, which creates server-side state (a
+    /// replication slot) that only the token it reports points at. Recording that token lets the run drop the
+    /// state when no store ends up holding the token (a failed ingest, sink, check or drift gate), so nothing is
+    /// left for the next run to find and refuse. A partition that dropped its own state on a failed read reports
+    /// no token, and a connector that creates no server-side state is skipped by the cleanup, so recording is
+    /// always safe. A later attempt's token replaces an earlier one's.</summary>
+    private static void RecordCdcSnapshot(RunContext ctx, DagNode node, ResolvedReadShape shape, SyncState? priorSync,
+        IReadOnlyList<IDatasetPartition>? partitions)
+    {
+        if (shape == ResolvedReadShape.Cdc && priorSync is null && ctx.SourceSliceRows is null &&
+            partitions is { Count: 1 } && partitions[0] is ISyncStatePartition snapshot &&
+            snapshot.TryGetSyncStateCandidate(out var token) && token is not null)
+        {
+            ctx.CdcSnapshotTokens[node.Id] = token;
         }
     }
 

@@ -26,7 +26,9 @@ public interface IDeleteApplyingWriteSession : ISinkWriteSession
 }
 
 /// <summary>Optional source surface backing `pz cdc status` / `pz cdc drop`: report and tear down
-/// server-side change-capture state for one dataset. Never called by the run path.</summary>
+/// server-side change-capture state for one dataset. The run path calls
+/// <see cref="DropChangeCaptureStateAsync"/> only for state its own snapshot created in that run and no stored
+/// token records (a first run whose sink failed), so the next run starts clean instead of finding it.</summary>
 public interface IChangeCaptureAdmin
 {
     ValueTask<ChangeCaptureStatus> GetChangeCaptureStatusAsync(DatasetSpec spec, CancellationToken ct);
@@ -38,4 +40,15 @@ public interface IChangeCaptureAdmin
 /// slot; SQL Server = null. <see cref="Healthy"/> false = an unmet prerequisite or a retention gap;
 /// Detail then carries the exact remediation statement(s).</summary>
 public sealed record ChangeCaptureStatus(bool Healthy, string? PositionName, long? RetainedBytes,
-    IReadOnlyList<string> Detail);
+    IReadOnlyList<string> Detail)
+{
+    /// <summary>Whether the server-side state (<see cref="PositionName"/>) exists. Null when the connector
+    /// creates no server-side state of its own (SQL Server) or does not say.</summary>
+    public bool? Exists { get; init; }
+
+    /// <summary>Set when the spec carried a stored token (<see cref="DatasetSpec.PriorSyncState"/>) and the
+    /// server-side state is evidently not that token's (the token was read from other state, or another reader
+    /// has consumed past it): a short, human-facing reason. Null when the state is the token's own, when that
+    /// cannot be told, or when no token was given. `pz cdc drop` refuses such state without `--force`.</summary>
+    public string? OwnershipConflict { get; init; }
+}
