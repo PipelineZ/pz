@@ -7,6 +7,8 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-02
+
 ### Breaking
 
 - **The SQL Server state schema is at version 4** (`runs.command`, so `pz retry` can look past a `pz test`
