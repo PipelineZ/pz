@@ -98,11 +98,12 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
             Assert.True(string.CompareOrdinal(rows[i].Lsn, rows[i - 1].Lsn) > 0, "lsns strictly increasing");
         }
 
-        // Token advances to the last consumed commit's LSN (16-hex form) == last row's lsn prefix, bound to its slot.
+        // Token advances to the END of the last consumed commit (16-hex form), past the last row's commit LSN,
+        // bound to its slot and marked as an end position.
         Assert.NotNull(newToken);
         var slotName = PostgresCdc.SlotName(Snapshot(table));
-        Assert.Matches("^[0-9A-F]{16}@" + slotName + "$", newToken);
-        Assert.Equal(rows[^1].Lsn.Split('-')[0] + "@" + slotName, newToken);
+        Assert.Matches("^[0-9A-F]{16}@" + slotName + "#end$", newToken);
+        Assert.True(PostgresCdc.ParseToken(newToken).Lsn > PostgresCdc.ParseLsn(rows[^1].Lsn.Split('-')[0]));
     }
 
     [SkippableFact]
@@ -172,14 +173,12 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         var flushAfterPoll1 = PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)), slot);
         Assert.Equal(snapshotToken, flushAfterPoll1);
 
-        // Poll 2 confirms the NEW token (token2) at start -> the flush position ADVANCES across the run
-        // boundary from snapshotToken to token2. At-least-once: confirming AT a commit LSN re-includes the
-        // transaction whose commit sits at that LSN (inclusive boundary), so the id=7 txn replays once --
-        // the engine's collapse + idempotent merge absorb the overlap.
+        // Poll 2 confirms the NEW token (token2) at start, so the flush position ADVANCES across the run boundary
+        // from snapshotToken to token2. It streams from token2, the END of the id=7 transaction, so nothing is
+        // delivered again and the stored token stays.
         var (rows2, token3) = await PollAsync(source, table, token2!, idle: "3s");
-        var replayed = Assert.Single(rows2);
-        Assert.Equal(7, replayed.Id);
-        Assert.Equal(token2, token3); // same boundary txn re-consumed
+        Assert.Empty(rows2);
+        AssertNoPositionBack(token2!, token3);
         var flushAfterPoll2 = PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)), slot);
         Assert.Equal(token2, flushAfterPoll2);
         Assert.NotEqual(snapshotToken, flushAfterPoll2);
@@ -379,7 +378,129 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
 
         Assert.Equal(9, Assert.Single(rows).Id);
         Assert.NotNull(next);
-        Assert.EndsWith("@" + slot, next, StringComparison.Ordinal);
+        Assert.EndsWith("@" + slot + PostgresCdc.EndMarker, next, StringComparison.Ordinal);
+    }
+
+    /// <summary>Each run starts where the stored token says the last delivered transaction ended, so consecutive
+    /// runs with one insert between them deliver that insert once, and a run with nothing new delivers nothing.
+    /// A run whose token was never stored (it failed before every sink committed) is delivered again whole.</summary>
+    [SkippableFact]
+    public async Task Each_change_is_delivered_once_and_an_unstored_run_is_delivered_again()
+    {
+        var table = await SeedTableAsync("cdc_poll_once", rows: 2);
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(Snapshot(table));
+        await DropSlotIfExistsAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        var t1 = await SnapshotAndTokenAsync(source, table);
+
+        await ExecuteAsync($"insert into public.{table} (id, name) values (7, 'seven')");
+        await ExecuteAsync($"insert into public.{table} (id, name) values (8, 'eight')");
+        var (run1, t2) = await PollAsync(source, table, t1, idle: "3s");
+        Assert.Equal([7, 8], run1.Select(r => r.Id));
+
+        await ExecuteAsync($"insert into public.{table} (id, name) values (9, 'nine')");
+        var (run2, t3) = await PollAsync(source, table, t2!, idle: "3s");
+        Assert.Equal(9, Assert.Single(run2).Id);
+
+        // The run with id=9 "failed": its token t3 was never stored, so the next run starts from t2 again.
+        var (retry, t3Again) = await PollAsync(source, table, t2!, idle: "3s");
+        Assert.Equal(run2, retry);
+        Assert.Equal(t3, t3Again);
+        Assert.Equal(PostgresCdc.ParseToken(t2!).Lsn.ToString(), await ConfirmedFlushAsync(slot));
+
+        var (idle, t4) = await PollAsync(source, table, t3!, idle: "3s");
+        Assert.Empty(idle);
+        AssertNoPositionBack(t3!, t4);
+    }
+
+    // A poll with nothing new stores no token on Postgres 15 and later. Postgres 14 also streams empty
+    // transactions (autovacuum's analyze, for one), whose end may become the token: allowed, as long as it moves
+    // forward.
+    private static void AssertNoPositionBack(string stored, string? candidate)
+    {
+        if (candidate is null) return;
+        Assert.True(PostgresCdc.ParseToken(candidate).Lsn > PostgresCdc.ParseToken(stored).Lsn,
+            $"candidate {candidate} must be past {stored}");
+    }
+
+    /// <summary>A token stored by pz 0.23.0 or earlier holds where the last delivered transaction's commit record
+    /// BEGINS. The first poll from it delivers that one transaction again, then the new token is an end position
+    /// and the next poll is exact.</summary>
+    [SkippableFact]
+    public async Task A_token_from_an_older_pz_delivers_its_last_transaction_once_more_then_none()
+    {
+        var table = await SeedTableAsync("cdc_poll_upgrade", rows: 2);
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(Snapshot(table));
+        await DropSlotIfExistsAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        var t1 = await SnapshotAndTokenAsync(source, table);
+        await ExecuteAsync($"insert into public.{table} (id, name) values (7, 'seven')");
+        await ExecuteAsync($"insert into public.{table} (id, name) values (8, 'eight')");
+        var (run1, _) = await PollAsync(source, table, t1, idle: "3s");
+        // What pz 0.23.0 stored after that run: the commit LSN of the id=8 transaction, `{lsn}@{slot}`.
+        var older = $"{run1[^1].Lsn.Split('-')[0]}@{slot}";
+
+        await ExecuteAsync($"insert into public.{table} (id, name) values (9, 'nine')");
+        var (upgrade, t3) = await PollAsync(source, table, older, idle: "3s");
+        Assert.Equal([8, 9], upgrade.Select(r => r.Id));
+        Assert.EndsWith(PostgresCdc.EndMarker, t3, StringComparison.Ordinal);
+
+        await ExecuteAsync($"insert into public.{table} (id, name) values (10, 'ten')");
+        var (next, _) = await PollAsync(source, table, t3!, idle: "3s");
+        Assert.Equal(10, Assert.Single(next).Id);
+    }
+
+    /// <summary>A stored position past the server's WAL (the source was restored, or failed over to a replica that
+    /// never got those changes) would make the poll skip new changes up to it: refused, nothing delivered.</summary>
+    [SkippableFact]
+    public async Task A_poll_refuses_a_position_past_the_servers_wal()
+    {
+        var table = await SeedTableAsync("cdc_poll_ahead", rows: 2);
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(Snapshot(table));
+        await DropSlotIfExistsAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        await SnapshotAndTokenAsync(source, table);
+        var flushBefore = await ConfirmedFlushAsync(slot);
+        var ahead = PostgresCdc.FormatToken((NpgsqlLogSequenceNumber)0x0000_00FF_0000_0000UL, slot);
+
+        var refused = await Assert.ThrowsAsync<PzConnectorException>(() => PollAsync(source, table, ahead));
+
+        Assert.False(refused.IsTransient);
+        Assert.Contains("is past the server's WAL", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("--full-refresh", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(flushBefore, await ConfirmedFlushAsync(slot));
+    }
+
+    /// <summary>A token in a newer pz's format (a suffix this pz does not know) names no slot: refused before
+    /// reading, with a message that says to upgrade rather than that `sync.slot` changed.</summary>
+    [SkippableFact]
+    public async Task A_poll_refuses_a_token_from_a_newer_pz()
+    {
+        var table = await SeedTableAsync("cdc_poll_newer", rows: 2);
+        await CreatePublicationAsync("pz_pg", table);
+        var slot = PostgresCdc.SlotName(Snapshot(table));
+        await DropSlotIfExistsAsync(slot);
+
+        ISourceConnector connector = new PostgresConnector();
+        await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
+        var token = await SnapshotAndTokenAsync(source, table);
+        var flushBefore = await ConfirmedFlushAsync(slot);
+        var newer = token + "#v9";
+
+        var refused = await Assert.ThrowsAsync<PzConnectorException>(() => PollAsync(source, table, newer));
+
+        Assert.False(refused.IsTransient);
+        Assert.Contains("written by a newer pz", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(flushBefore, await ConfirmedFlushAsync(slot));
     }
 
     private async Task<string> SnapshotAndTokenAsync(ISource source, string table)
