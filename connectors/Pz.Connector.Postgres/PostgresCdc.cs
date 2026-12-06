@@ -58,17 +58,30 @@ internal static class PostgresCdc
     public static NpgsqlLogSequenceNumber ParseLsn(string x16) =>
         (NpgsqlLogSequenceNumber)ulong.Parse(x16, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 
-    /// <summary>The sync token pz stores for a cdc dataset: the LSN (<see cref="FormatLsn"/>) and the replication
-    /// slot it was read from, <c>{lsn}@{slot}</c>. Binding the slot means a token is never taken to own whatever
-    /// slot <c>sync.slot</c> names later. (A slot name never contains '@'.)</summary>
-    public static string FormatToken(NpgsqlLogSequenceNumber lsn, string slotName) => $"{FormatLsn(lsn)}@{slotName}";
+    /// <summary>Marks a token whose LSN is where the next poll starts: the END of the last delivered transaction
+    /// (or the snapshot's consistent point), so streaming from it delivers each change once. Tokens written by pz
+    /// 0.23.0 and earlier have no marker and hold the START of the last delivered transaction's commit record,
+    /// which re-delivers that one transaction on the first poll after the upgrade. pz 0.23.0 reads the marker as
+    /// part of the slot name and refuses the token before reading anything, so an older pz never stores a
+    /// position behind one this pz confirmed. (A slot name allows only lower-case letters, digits and '_'.)</summary>
+    public const string EndMarker = "#end";
 
-    /// <summary>Inverse of <see cref="FormatToken"/>. A token stored before tokens named their slot is the bare
-    /// LSN, and reads with a null slot ("slot unknown").</summary>
+    /// <summary>The sync token pz stores for a cdc dataset: the LSN (<see cref="FormatLsn"/>), the replication
+    /// slot it was read from and <see cref="EndMarker"/>, <c>{lsn}@{slot}#end</c>. Binding the slot means a
+    /// token is never taken to own whatever slot <c>sync.slot</c> names later. (A slot name never contains '@'
+    /// or '#'.)</summary>
+    public static string FormatToken(NpgsqlLogSequenceNumber lsn, string slotName) =>
+        $"{FormatLsn(lsn)}@{slotName}{EndMarker}";
+
+    /// <summary>Inverse of <see cref="FormatToken"/>; also reads the older forms. A token stored before tokens
+    /// named their slot is the bare LSN, and reads with a null slot ("slot unknown"); <c>{lsn}@{slot}</c> is
+    /// pz 0.23.0's form. Any other suffix (a newer pz's format) stays in the slot, so no slot matches it.</summary>
     public static (NpgsqlLogSequenceNumber Lsn, string? Slot) ParseToken(string token)
     {
         var at = token.IndexOf('@', StringComparison.Ordinal);
-        return at < 0 ? (ParseLsn(token), null) : (ParseLsn(token[..at]), token[(at + 1)..]);
+        if (at < 0) return (ParseLsn(token), null);
+        var slot = token[(at + 1)..];
+        return (ParseLsn(token[..at]), slot.EndsWith(EndMarker, StringComparison.Ordinal) ? slot[..^EndMarker.Length] : slot);
     }
 
     /// <summary>The cdc entity's schema and table, from the dataset NAME -- schema defaults to
@@ -310,12 +323,22 @@ internal static class PostgresCdc
         "resync (a full refresh on the shared slot would drop the other reader's slot).";
 
     /// <summary>The refusal when a stored token was read from another slot than the one the dataset now reads
-    /// (<c>sync.slot</c> changed): a position in one slot cannot resume another.</summary>
-    public static string SlotChangedMessage(string slotName, string tokenSlot, string dataset) =>
-        $"postgres cdc: this state store's position for '{dataset}' was read from replication slot '{tokenSlot}', " +
-        $"but the dataset now reads replication slot '{slotName}': a position in one slot cannot resume another. " +
-        $"Run with `--full-refresh` to snapshot into '{slotName}'; if nothing else reads '{tokenSlot}', drop it " +
-        $"(`select pg_drop_replication_slot('{tokenSlot}')`)";
+    /// (<c>sync.slot</c> changed): a position in one slot cannot resume another. A '#' in the token's slot is no
+    /// slot at all but a newer pz's token format (slot names allow no '#'), so that case says to upgrade.</summary>
+    public static string SlotChangedMessage(string slotName, string tokenSlot, string dataset)
+    {
+        if (tokenSlot.Contains('#', StringComparison.Ordinal))
+        {
+            return $"postgres cdc: this state store's position for '{dataset}' ('@{tokenSlot}') was written by a " +
+                "newer pz, which this one cannot resume. Upgrade pz: once a newer pz has stored a position, an older " +
+                "one must not read the dataset.";
+        }
+
+        return $"postgres cdc: this state store's position for '{dataset}' was read from replication slot " +
+            $"'{tokenSlot}', but the dataset now reads replication slot '{slotName}': a position in one slot cannot " +
+            $"resume another. Run with `--full-refresh` to snapshot into '{slotName}'; if nothing else reads " +
+            $"'{tokenSlot}', drop it (`select pg_drop_replication_slot('{tokenSlot}')`)";
+    }
 
     /// <summary>For `pz cdc status`/`drop`: why the existing slot is evidently not the stored
     /// <paramref name="token"/>'s own (it was read from another slot, or another reader confirmed the slot past

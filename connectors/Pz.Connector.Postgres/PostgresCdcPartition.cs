@@ -163,6 +163,20 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
                 isTransient: false);
         }
 
+        // Replication starts AT the stored position and Postgres skips every transaction that committed before
+        // it, so a position this server's WAL never reached (the source was restored from a backup, or failed over
+        // to a replica that had not received those changes) would silently skip whatever is written up to it.
+        // Refuse instead: the stored position belongs to another WAL history.
+        if (stored > target)
+        {
+            throw new PzConnectorException(
+                $"postgres cdc: this state store's position for '{spec.Source}.{spec.Dataset}' ({stored}) is past " +
+                $"the server's WAL ({target}): the source was restored or failed over to a server that never wrote " +
+                "the changes up to it, and streaming from it would skip new ones. Run with `--full-refresh` to " +
+                "snapshot the table again.",
+                isTransient: false);
+        }
+
         var builder = new ArrowBatchBuilder(schema, options.TargetBatchBytes);
         // Map each table column name to its schema field index (fields 0..2 are the _pz_ header). pgoutput
         // tuples are decoded by column NAME, not position, so a relation column order that differs from the
@@ -241,7 +255,12 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         IAsyncEnumerator<PgOutputReplicationMessage> enumerator;
         try
         {
-            enumerator = replication.StartReplication(slot, pgOptions, consumeCts.Token)
+            // Start AT the stored position, not at the slot's confirmed one: the slot is confirmed only up to the
+            // token stored before this one (see the status updates above), so starting there re-delivers the whole
+            // previous window. Postgres starts at the later of the two and skips every transaction whose commit
+            // record begins before the start, and the stored position is the end of the last delivered
+            // transaction, so each change is delivered once.
+            enumerator = replication.StartReplication(slot, pgOptions, consumeCts.Token, stored)
                 .GetAsyncEnumerator(consumeCts.Token);
         }
         catch (PostgresException ex)
@@ -312,8 +331,12 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         }
 
         // Empty backlog -> LastCommitted null -> candidate stays absent (stored token unchanged). A
-        // zero-change window that consumed empty commits still advances to the last committed LSN (harmless).
-        _syncCandidate = state.LastCommitted is { } committed ? PostgresCdc.FormatToken(committed, slotName) : null;
+        // zero-change window that consumed empty commits still advances to the last committed END (harmless).
+        // A candidate never moves the position back: streaming starts at the stored position, so a delivered
+        // transaction always ends past it, and anything else keeps the stored token.
+        _syncCandidate = state.LastCommitted is { } committed && committed > stored
+            ? PostgresCdc.FormatToken(committed, slotName)
+            : null;
     }
 
     // Decodes one pgoutput message into at most one change row. Returns the batch the builder took (if it
@@ -335,7 +358,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         switch (message)
         {
             case BeginMessage begin:
-                state.CurrentTxnLsn = begin.TransactionFinalLsn; // the transaction's commit LSN
+                state.CurrentTxnLsn = begin.TransactionFinalLsn; // where the transaction's commit record begins
                 state.CurrentTimestamp = new DateTimeOffset(
                     DateTime.SpecifyKind(begin.TransactionCommitTimestamp, DateTimeKind.Utc));
                 state.Seq = 0; // seq resets per transaction, increments per emitted row
@@ -369,8 +392,10 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
                 break;
             case TruncateMessage truncate when CoversPolledRelation(truncate):
                 throw TruncateNotRepresentable();
-            case CommitMessage:
-                state.LastCommitted = state.CurrentTxnLsn;
+            case CommitMessage commit:
+                // The END of the commit record: the next poll starts there, past this transaction (a start
+                // position at the commit record's beginning would deliver it again).
+                state.LastCommitted = commit.TransactionEndLsn;
                 return (null, (ulong)state.CurrentTxnLsn >= (ulong)target);
             default:
                 // Relation/Origin/Type/another table's truncate/streaming-control -- nothing to emit.
@@ -525,11 +550,11 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
 
     private static async Task<NpgsqlLogSequenceNumber> CurrentWalLsnAsync(NpgsqlConnection conn, CancellationToken ct)
     {
-        // pg_current_wal_insert_lsn() (the WAL INSERT head), not pg_current_wal_lsn() (the flush pointer):
-        // pgoutput reports a transaction's commit LSN as the END of its commit record, which can sit a few
-        // bytes past the flush pointer for a just-committed transaction. Using the insert head as the
-        // bounded target guarantees target >= every already-committed change, so the stop condition never
-        // truncates the backlog one transaction short.
+        // pg_current_wal_insert_lsn() (the WAL INSERT head), not pg_current_wal_lsn() (the write pointer): the
+        // insert head is at or past the END of every commit record already written, so the stop condition (a
+        // commit record beginning at or past the target) never truncates the backlog one transaction short, and
+        // a stored position (the end of a delivered commit record) is never past it unless the WAL history
+        // changed.
         await using var cmd = new NpgsqlCommand("select pg_current_wal_insert_lsn()", conn);
         return (NpgsqlLogSequenceNumber)(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
@@ -639,6 +664,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
 
         public int Seq { get; set; }
 
+        /// <summary>The END of the last delivered transaction's commit record: the next sync token.</summary>
         public NpgsqlLogSequenceNumber? LastCommitted { get; set; }
     }
 

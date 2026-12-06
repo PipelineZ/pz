@@ -25,7 +25,7 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
         DockerFacts.SkipUnlessDocker();
         // Its images (and the Testcontainers reaper) must be present or pullable: a refused pull skips with the
         // reason locally and fails under CI.
-        DockerFacts.SkipUnlessImage("postgres:16-alpine");
+        DockerFacts.SkipUnlessImage(PostgresTestImage.Name);
     }
 
     public string Host { get; private set; } = "";
@@ -42,7 +42,7 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _container = new PostgreSqlBuilder("postgres:16-alpine")
+        _container = new PostgreSqlBuilder(PostgresTestImage.Name)
             .WithDatabase("pz")
             .WithUsername("pz")
             .WithPassword("pz")

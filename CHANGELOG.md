@@ -7,6 +7,26 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Breaking
+
+- **Postgres CDC sync tokens have a new form, and an older pz refuses them.** A run now stores
+  `<lsn>@<slot>#end`, where the LSN is the end of the last delivered transaction. pz 0.23.0 and earlier read the
+  marker as part of the slot name and stop with "was read from replication slot '<slot>#end', but the dataset now
+  reads replication slot '<slot>'": that means a newer pz stored the dataset's position, not that `sync.slot`
+  changed. Migration: upgrade every pz that runs a Postgres CDC dataset together, and do not go back below this
+  version once a run has stored a token. Tokens from older pz still read: the first poll from one delivers its last
+  transaction once more, then every poll is exact.
+
+### Fixed
+
+- **A Postgres CDC poll delivers each change once.** Every poll re-read the previous run's changes (and an idle
+  run re-read them all), because replication started at the slot's confirmed position, which trails the stored
+  token by one run. A poll now starts at the stored position. Targets were right before (CDC feeds only merges), but
+  row counts were doubled, a quiet table never read zero rows, and a soft delete's `_pz_deleted_at` moved on every
+  replay. A run that fails before its token is stored still delivers its changes again next run. A stored position
+  past the server's WAL (a restored or failed-over source) is now refused with a `--full-refresh` hint, instead of
+  skipping the changes written up to it.
+
 ## [0.23.0] - 2026-12-02
 
 ### Breaking

@@ -191,7 +191,7 @@ public sealed class PostgresCdcSnapshotTests(PostgresCdcContainerFixture fixture
         Assert.True(syncPartition.TryGetSyncStateCandidate(out var candidate));
         Assert.NotNull(candidate);
         var slotName = PostgresCdc.SlotName(CdcSpec(table));
-        Assert.Matches("^[0-9A-F]{16}@" + slotName + "$", candidate);
+        Assert.Matches("^[0-9A-F]{16}@" + slotName + "#end$", candidate);
         var flush = await ConfirmedFlushAsync(slotName);
         Assert.Equal(PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(flush), slotName), candidate);
     }
@@ -619,9 +619,13 @@ public sealed class PostgresCdcNamingTests
     public void Tokens_name_their_slot_and_a_bare_lsn_reads_as_slot_unknown()
     {
         var lsn = (NpgsqlLogSequenceNumber)0x016B_3C48UL;
-        Assert.Equal("00000000016B3C48@pz_pg_orders", PostgresCdc.FormatToken(lsn, "pz_pg_orders"));
+        Assert.Equal("00000000016B3C48@pz_pg_orders#end", PostgresCdc.FormatToken(lsn, "pz_pg_orders"));
+        Assert.Equal((lsn, (string?)"pz_pg_orders"), PostgresCdc.ParseToken("00000000016B3C48@pz_pg_orders#end"));
+        // pz 0.23.0's form (no marker) and the form before tokens named their slot.
         Assert.Equal((lsn, (string?)"pz_pg_orders"), PostgresCdc.ParseToken("00000000016B3C48@pz_pg_orders"));
         Assert.Equal((lsn, (string?)null), PostgresCdc.ParseToken("00000000016B3C48"));
+        // A suffix this pz does not know stays in the slot, so no slot matches it.
+        Assert.Equal((lsn, (string?)"pz_pg_orders#v9"), PostgresCdc.ParseToken("00000000016B3C48@pz_pg_orders#v9"));
     }
 
     [Fact]
