@@ -119,7 +119,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         var idleTimeout = IdleTimeout();
 
         // A token read from another slot (sync.slot changed since) is no position in this one.
-        var (stored, tokenSlot) = PostgresCdc.ParseToken(spec.PriorSyncState!);
+        var (stored, tokenSlot, storedOrigin) = PostgresCdc.ParseToken(spec.PriorSyncState!);
         if (tokenSlot is not null && !string.Equals(tokenSlot, slotName, StringComparison.Ordinal))
         {
             throw new PzConnectorException(
@@ -172,8 +172,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
             throw new PzConnectorException(
                 $"postgres cdc: this state store's position for '{spec.Source}.{spec.Dataset}' ({stored}) is past " +
                 $"the server's WAL ({target}): the source was restored or failed over to a server that never wrote " +
-                "the changes up to it, and streaming from it would skip new ones. Run with `--full-refresh` to " +
-                "snapshot the table again.",
+                "the changes up to it, and streaming from it would skip new ones. " + ResyncAdvice,
                 isTransient: false);
         }
 
@@ -216,6 +215,20 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
             throw new PzConnectorException(
                 $"postgres cdc: replication connection failed for dataset '{spec.Dataset}': {ex.Message}",
                 ex.IsTransient, innerException: ex);
+        }
+
+        // The stored position must lie on the server's history. Checked before the status updates below can confirm
+        // anything and before streaming starts: a server whose history forked before the position holds other
+        // transactions after the fork, and starting at the position would skip the ones that commit before it.
+        var (server, history) = await ReadTimelineOrRefuseAsync(replication, ct).ConfigureAwait(false);
+        if (storedOrigin is { } read && PostgresCdc.TimelineConflict(stored, read, server, history) is { } reason)
+        {
+            throw new PzConnectorException(
+                $"postgres cdc: the server's history does not contain this state store's position for " +
+                $"'{spec.Source}.{spec.Dataset}' ({stored}): {reason}. The source failed over to a server that did not " +
+                "have every change up to that position, was restored to an earlier point, or was replaced or " +
+                "major-upgraded, and streaming from the position would skip changes. " + ResyncAdvice,
+                isTransient: false);
         }
 
         // Confirm the PERSISTED position and PIN it there for the whole window. Npgsql sends a standby
@@ -334,9 +347,20 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         // zero-change window that consumed empty commits still advances to the last committed END (harmless).
         // A candidate never moves the position back: streaming starts at the stored position, so a delivered
         // transaction always ends past it, and anything else keeps the stored token.
-        _syncCandidate = state.LastCommitted is { } committed && committed > stored
-            ? PostgresCdc.FormatToken(committed, slotName)
-            : null;
+        // Each token names the timeline whose WAL holds its LSN. With no changes, a token whose stored origin is not
+        // that (a token from before tokens carried one, or one a truncated history could not place) is stored again
+        // with it, so the next check compares against what this server's history says.
+        if (state.LastCommitted is { } committed && committed > stored)
+        {
+            _syncCandidate = PostgresCdc.FormatToken(
+                committed, slotName, PostgresCdc.OriginOf(committed, server, history) ?? server);
+        }
+        else
+        {
+            _syncCandidate = PostgresCdc.OriginOf(stored, server, history) is { } origin && origin != storedOrigin
+                ? PostgresCdc.FormatToken(stored, slotName, origin)
+                : null;
+        }
     }
 
     // Decodes one pgoutput message into at most one change row. Returns the batch the builder took (if it
@@ -570,6 +594,53 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         return DataReaderSource.BuildArrowSchema(reader, i => PgTypeMap.ArrayElement(reader.GetDataTypeName(i)));
     }
 
+    // After a fork or a restore the targets may hold rows from changes the server no longer has. A merge never
+    // removes rows a snapshot does not mention, so a full refresh alone would end green with them still there.
+    private const string ResyncAdvice =
+        "The tables this dataset feeds may hold rows the server no longer has, and a merge never removes them: empty " +
+        "those tables, then run with `--full-refresh` to snapshot the table again.";
+
+    // The server's timeline, mapped to pz's errors: a connection failure keeps its transient flag; a history that
+    // cannot be read (missing file, unreadable line) refuses, since pz cannot then tell whether the source forked.
+    private async Task<(CdcOrigin Server, IReadOnlyList<PostgresCdc.TimelineSwitch> History)> ReadTimelineOrRefuseAsync(
+        LogicalReplicationConnection replication, CancellationToken ct)
+    {
+        try
+        {
+            return await PostgresCdc.ReadTimelineAsync(replication, ct).ConfigureAwait(false);
+        }
+        catch (PostgresException ex)
+        {
+            var why = ex.SqlState switch
+            {
+                PostgresErrorCodes.UndefinedFile =>
+                    "the server's timeline history file is missing, so pz cannot tell whether the source's history " +
+                    "forked before the stored position. Restore the history file (pg_wal/*.history) from the WAL " +
+                    "archive, or empty the tables this dataset feeds and run with `--full-refresh`.",
+                PostgresErrorCodes.InsufficientPrivilege =>
+                    "the role may not run replication commands: it needs the REPLICATION attribute.",
+                _ => "pz cannot tell whether the source's history forked before the stored position, so it does not read.",
+            };
+            throw new PzConnectorException(
+                $"postgres cdc: could not read the server's timeline for dataset '{spec.Source}.{spec.Dataset}' " +
+                $"(IDENTIFY_SYSTEM, TIMELINE_HISTORY): {ex.MessageText}. {why}",
+                ex.IsTransient, innerException: ex);
+        }
+        catch (NpgsqlException ex)
+        {
+            throw new PzConnectorException(
+                $"postgres cdc: reading the server's timeline failed for dataset '{spec.Dataset}': {ex.Message}",
+                ex.IsTransient, innerException: ex);
+        }
+        catch (FormatException ex)
+        {
+            throw new PzConnectorException(
+                $"postgres cdc: the server's timeline history for dataset '{spec.Source}.{spec.Dataset}' could not " +
+                $"be read ({ex.Message}), so pz cannot tell whether the source forked before the stored position.",
+                isTransient: false, innerException: ex);
+        }
+    }
+
     private PzConnectorException StartReplicationFailure(PostgresException ex, string publication)
     {
         // Belt-and-braces: the prerequisite check (publication coverage + the PG14+ server-version floor
@@ -589,7 +660,8 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
                 $"postgres cdc: replication slot '{PostgresCdc.SlotName(spec)}' for dataset '{spec.Dataset}' " +
                 $"no longer exists: {ex.MessageText}\n" +
                 "pz still holds a sync token for this dataset, so changes since that token are gone with the " +
-                "slot (it was dropped, or postgres invalidated it past max_slot_wal_keep_size) -- clear the " +
+                "slot (it was dropped, postgres invalidated it past max_slot_wal_keep_size, or the source failed " +
+                "over to a standby that did not have it: Postgres 17 copies only failover-enabled slots) -- clear the " +
                 "stored token and re-snapshot:\n" +
                 $"pz cdc drop {spec.Source}.{spec.Dataset}\n" +
                 "pz run --full-refresh",
@@ -723,6 +795,8 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
         try
         {
             await replication.Open(ct).ConfigureAwait(false);
+            // Before the slot: a command after the snapshot export would end the snapshot.
+            var (server, _) = await ReadTimelineOrRefuseAsync(replication, ct).ConfigureAwait(false);
             PgOutputReplicationSlot slot;
             try
             {
@@ -740,7 +814,7 @@ internal sealed class PostgresCdcPartition(string connectionString, DatasetSpec 
 
             created = true;
             createdSlots.Add(connectionString, slotName);
-            _syncCandidate = PostgresCdc.FormatToken(slot.ConsistentPoint, slotName);
+            _syncCandidate = PostgresCdc.FormatToken(slot.ConsistentPoint, slotName, server);
             var snapshotName = slot.SnapshotName
                 ?? throw new PzConnectorException(
                     $"postgres cdc: replication slot '{slotName}' did not export a snapshot name",

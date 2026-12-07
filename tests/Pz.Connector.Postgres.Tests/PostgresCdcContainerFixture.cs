@@ -30,6 +30,9 @@ public sealed class PostgresCdcContainerFixture : IAsyncLifetime
 
     public int Port { get; private set; }
 
+    /// <summary>Where a token read on this container lies: its system identifier, timeline 1.</summary>
+    internal CdcOrigin Origin { get; private set; }
+
     public string Database { get; private set; } = "";
 
     public string User { get; private set; } = "";
@@ -65,6 +68,12 @@ public sealed class PostgresCdcContainerFixture : IAsyncLifetime
         Password = csb.Password!;
 
         await SeedAsync().ConfigureAwait(false);
+
+        await using var conn = new NpgsqlConnection(ConnectionString);
+        await conn.OpenAsync().ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand("select system_identifier::text from pg_control_system()", conn);
+        var systemId = ulong.Parse((string)(await cmd.ExecuteScalarAsync().ConfigureAwait(false))!, System.Globalization.CultureInfo.InvariantCulture);
+        Origin = new CdcOrigin(systemId, CdcTimeline.Initial);
     }
 
     // "orders": PostgresSourceAcceptance's SmallDataset -- >= 100 rows (TestKit requires >= 100 and
