@@ -102,7 +102,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         // bound to its slot and marked as an end position.
         Assert.NotNull(newToken);
         var slotName = PostgresCdc.SlotName(Snapshot(table));
-        Assert.Matches("^[0-9A-F]{16}@" + slotName + "#end$", newToken);
+        Assert.Matches("^[0-9A-F]{16}@" + slotName + "#tl1\\.0{16}\\.[0-9]+$", newToken);
         Assert.True(PostgresCdc.ParseToken(newToken).Lsn > PostgresCdc.ParseLsn(rows[^1].Lsn.Split('-')[0]));
     }
 
@@ -149,7 +149,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         Assert.Equal(5, rows1[0].Id);
         // confirmed_flush_lsn pinned at the persisted token across the replay (never advanced by consume).
         Assert.Equal(flushAfter1, flushAfter2);
-        Assert.Equal(candidate, PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(flushAfter1), slot));
+        Assert.Equal(candidate, PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(flushAfter1), slot, fixture.Origin));
     }
 
     [SkippableFact]
@@ -170,7 +170,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         Assert.Single(rows1);
         Assert.NotNull(token2);
         // Consume did NOT advance the flush: after poll 1 it is still pinned at the persisted snapshot token.
-        var flushAfterPoll1 = PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)), slot);
+        var flushAfterPoll1 = PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)), slot, fixture.Origin);
         Assert.Equal(snapshotToken, flushAfterPoll1);
 
         // Poll 2 confirms the NEW token (token2) at start, so the flush position ADVANCES across the run boundary
@@ -179,7 +179,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         var (rows2, token3) = await PollAsync(source, table, token2!, idle: "3s");
         Assert.Empty(rows2);
         AssertNoPositionBack(token2!, token3);
-        var flushAfterPoll2 = PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)), slot);
+        var flushAfterPoll2 = PostgresCdc.FormatToken(NpgsqlLogSequenceNumber.Parse(await ConfirmedFlushAsync(slot)), slot, fixture.Origin);
         Assert.Equal(token2, flushAfterPoll2);
         Assert.NotEqual(snapshotToken, flushAfterPoll2);
     }
@@ -347,7 +347,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
         var token = await SnapshotAndTokenAsync(source, table);
         var flushBefore = await ConfirmedFlushAsync(slot);
-        var elsewhere = PostgresCdc.FormatToken(PostgresCdc.ParseToken(token).Lsn, "pz_elsewhere");
+        var elsewhere = PostgresCdc.FormatToken(PostgresCdc.ParseToken(token).Lsn, "pz_elsewhere", fixture.Origin);
 
         var refused = await Assert.ThrowsAsync<PzConnectorException>(() => PollAsync(source, table, elsewhere));
 
@@ -378,7 +378,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
 
         Assert.Equal(9, Assert.Single(rows).Id);
         Assert.NotNull(next);
-        Assert.EndsWith("@" + slot + PostgresCdc.EndMarker, next, StringComparison.Ordinal);
+        Assert.EndsWith("@" + slot + PostgresCdc.TimelineMarker + "1.0000000000000000." + fixture.Origin.SystemId, next, StringComparison.Ordinal);
     }
 
     /// <summary>Each run starts where the stored token says the last delivered transaction ended, so consecutive
@@ -449,7 +449,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         await ExecuteAsync($"insert into public.{table} (id, name) values (9, 'nine')");
         var (upgrade, t3) = await PollAsync(source, table, older, idle: "3s");
         Assert.Equal([8, 9], upgrade.Select(r => r.Id));
-        Assert.EndsWith(PostgresCdc.EndMarker, t3, StringComparison.Ordinal);
+        Assert.EndsWith("#tl1.0000000000000000." + fixture.Origin.SystemId, t3, StringComparison.Ordinal);
 
         await ExecuteAsync($"insert into public.{table} (id, name) values (10, 'ten')");
         var (next, _) = await PollAsync(source, table, t3!, idle: "3s");
@@ -470,7 +470,7 @@ public sealed class PostgresCdcPollTests(PostgresCdcContainerFixture fixture)
         await using var source = await connector.OpenAsync(ValidConfig, CancellationToken.None);
         await SnapshotAndTokenAsync(source, table);
         var flushBefore = await ConfirmedFlushAsync(slot);
-        var ahead = PostgresCdc.FormatToken((NpgsqlLogSequenceNumber)0x0000_00FF_0000_0000UL, slot);
+        var ahead = PostgresCdc.FormatToken((NpgsqlLogSequenceNumber)0x0000_00FF_0000_0000UL, slot, fixture.Origin);
 
         var refused = await Assert.ThrowsAsync<PzConnectorException>(() => PollAsync(source, table, ahead));
 

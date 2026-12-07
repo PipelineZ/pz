@@ -10,12 +10,15 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 ### Breaking
 
 - **Postgres CDC sync tokens have a new form, and an older pz refuses them.** A run now stores
-  `<lsn>@<slot>#end`, where the LSN is the end of the last delivered transaction. pz 0.23.0 and earlier read the
-  marker as part of the slot name and stop with "was read from replication slot '<slot>#end', but the dataset now
-  reads replication slot '<slot>'": that means a newer pz stored the dataset's position, not that `sync.slot`
-  changed. Migration: upgrade every pz that runs a Postgres CDC dataset together, and do not go back below this
-  version once a run has stored a token. Tokens from older pz still read: the first poll from one delivers its last
-  transaction once more, then every poll is exact.
+  `<lsn>@<slot>#tl<timeline>.<begin>.<system id>`: the LSN is the end of the last delivered transaction, and the
+  suffix names the server timeline whose WAL holds it, where that timeline began, and the cluster's system identifier. pz 0.23.0 and earlier read the suffix as part of the
+  slot name and stop with "was read from replication slot '<slot>#tl...', but the dataset now reads replication slot
+  '<slot>'": that means a newer pz stored the dataset's position, not that `sync.slot` changed. Migration: upgrade
+  every pz that runs a Postgres CDC dataset together, and do not go back below this version once a run has stored a
+  token. Tokens from older pz still read: the first poll from one delivers its last transaction once more, then every
+  poll is exact.
+- **Npgsql 11.** The Postgres connector moves from Npgsql 10.0.3 to 11.0.0 (Npgsql 10 cannot read a timeline
+  history file). Connection strings and options are unchanged.
 
 ### Fixed
 
@@ -24,8 +27,16 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   token by one run. A poll now starts at the stored position. Targets were right before (CDC feeds only merges), but
   row counts were doubled, a quiet table never read zero rows, and a soft delete's `_pz_deleted_at` moved on every
   replay. A run that fails before its token is stored still delivers its changes again next run. A stored position
-  past the server's WAL (a restored or failed-over source) is now refused with a `--full-refresh` hint, instead of
-  skipping the changes written up to it.
+  past the server's WAL (a restored or failed-over source) is now refused, instead of skipping the changes written
+  up to it.
+- **A Postgres CDC poll refuses a source whose history forked before its position.** After a failover to a replica
+  that had not received every change, a point-in-time restore, or a major upgrade, the server's WAL past the fork
+  holds other transactions, and starting at the stored position would skip some of them silently. The poll checks the
+  stored timeline against the server's (`IDENTIFY_SYSTEM`, `TIMELINE_HISTORY`, both allowed to a REPLICATION role)
+  before it streams, and refuses with what to do: empty the tables the dataset feeds (a merge never removes rows the
+  server no longer has), then run with `--full-refresh`. A failover that kept the position polls on, and the token
+  moves to the new timeline with its next change. A position read on another cluster (a rebuilt or replaced server,
+  a dump and restore) is refused the same way. A slot lost in a failover now says so.
 
 ## [0.23.0] - 2026-12-02
 

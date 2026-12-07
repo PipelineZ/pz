@@ -191,7 +191,7 @@ public sealed class PostgresCdcAdminTests(PostgresCdcContainerFixture fixture)
 
         var lsn = PostgresCdc.ParseToken(token!).Lsn;
         var elsewhere = await admin.GetChangeCaptureStatusAsync(
-            spec with { PriorSyncState = PostgresCdc.FormatToken(lsn, "pz_elsewhere") }, CancellationToken.None);
+            spec with { PriorSyncState = PostgresCdc.FormatToken(lsn, "pz_elsewhere", fixture.Origin) }, CancellationToken.None);
         Assert.Contains("replication slot 'pz_elsewhere'", elsewhere.OwnershipConflict, StringComparison.Ordinal);
 
         // another reader consumes the slot past a bare-LSN token (retried until the commit's WAL is readable)

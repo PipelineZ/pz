@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using Npgsql;
+using Npgsql.Replication;
 using NpgsqlTypes;
 using Pz.Connectors.Abstractions;
 
@@ -58,30 +59,182 @@ internal static class PostgresCdc
     public static NpgsqlLogSequenceNumber ParseLsn(string x16) =>
         (NpgsqlLogSequenceNumber)ulong.Parse(x16, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 
-    /// <summary>Marks a token whose LSN is where the next poll starts: the END of the last delivered transaction
-    /// (or the snapshot's consistent point), so streaming from it delivers each change once. Tokens written by pz
-    /// 0.23.0 and earlier have no marker and hold the START of the last delivered transaction's commit record,
-    /// which re-delivers that one transaction on the first poll after the upgrade. pz 0.23.0 reads the marker as
-    /// part of the slot name and refuses the token before reading anything, so an older pz never stores a
-    /// position behind one this pz confirmed. (A slot name allows only lower-case letters, digits and '_'.)</summary>
-    public const string EndMarker = "#end";
+    /// <summary>Starts the token's origin suffix, <c>#tl{id}.{begin}.{system id}</c>. The LSN before it is where the next poll
+    /// starts: the END of the last delivered transaction (or the snapshot's consistent point), so streaming from it
+    /// delivers each change once. Tokens written by pz 0.23.0 and earlier have no suffix and hold the START of the
+    /// last delivered transaction's commit record, which re-delivers that one transaction on the first poll after
+    /// the upgrade. pz 0.23.0 reads the suffix as part of the slot name and refuses the token before reading
+    /// anything, so an older pz never stores a position behind one this pz confirmed. (A slot name allows only
+    /// lower-case letters, digits and '_'.)</summary>
+    public const string TimelineMarker = "#tl";
 
-    /// <summary>The sync token pz stores for a cdc dataset: the LSN (<see cref="FormatLsn"/>), the replication
-    /// slot it was read from and <see cref="EndMarker"/>, <c>{lsn}@{slot}#end</c>. Binding the slot means a
-    /// token is never taken to own whatever slot <c>sync.slot</c> names later. (A slot name never contains '@'
-    /// or '#'.)</summary>
-    public static string FormatToken(NpgsqlLogSequenceNumber lsn, string slotName) =>
-        $"{FormatLsn(lsn)}@{slotName}{EndMarker}";
+    // Written by unreleased builds between pz#337 and the timeline suffix: an end position, timeline unknown.
+    private const string EndMarker = "#end";
 
-    /// <summary>Inverse of <see cref="FormatToken"/>; also reads the older forms. A token stored before tokens
-    /// named their slot is the bare LSN, and reads with a null slot ("slot unknown"); <c>{lsn}@{slot}</c> is
-    /// pz 0.23.0's form. Any other suffix (a newer pz's format) stays in the slot, so no slot matches it.</summary>
-    public static (NpgsqlLogSequenceNumber Lsn, string? Slot) ParseToken(string token)
+    /// <summary>The sync token pz stores for a cdc dataset: the LSN (<see cref="FormatLsn"/>), the replication slot
+    /// it was read from, and where on which server the LSN lies (<see cref="CdcOrigin"/>),
+    /// <c>{lsn}@{slot}#tl{id}.{begin}.{system id}</c>. Binding the slot means a token is never taken to own whatever
+    /// slot <c>sync.slot</c> names later; the origin lets the next poll refuse another server, or one whose history
+    /// forked before the position. (A slot name never contains '@' or '#'.)</summary>
+    public static string FormatToken(NpgsqlLogSequenceNumber lsn, string slotName, CdcOrigin origin) =>
+        $"{FormatLsn(lsn)}@{slotName}{TimelineMarker}{origin.Timeline.Id.ToString(CultureInfo.InvariantCulture)}." +
+        $"{FormatLsn(origin.Timeline.Begin)}.{origin.SystemId.ToString(CultureInfo.InvariantCulture)}";
+
+    /// <summary>Inverse of <see cref="FormatToken"/>; also reads the older forms, with no timeline: a bare LSN
+    /// (slot unknown), pz 0.23.0's <c>{lsn}@{slot}</c>, and <c>{lsn}@{slot}#end</c> from unreleased builds. Any other
+    /// suffix, a malformed timeline included, stays in the slot, so no slot matches it and the poll refuses.</summary>
+    public static (NpgsqlLogSequenceNumber Lsn, string? Slot, CdcOrigin? Origin) ParseToken(string token)
     {
         var at = token.IndexOf('@', StringComparison.Ordinal);
-        if (at < 0) return (ParseLsn(token), null);
+        if (at < 0) return (ParseLsn(token), null, null);
+        var lsn = ParseLsn(token[..at]);
         var slot = token[(at + 1)..];
-        return (ParseLsn(token[..at]), slot.EndsWith(EndMarker, StringComparison.Ordinal) ? slot[..^EndMarker.Length] : slot);
+        if (slot.EndsWith(EndMarker, StringComparison.Ordinal)) return (lsn, slot[..^EndMarker.Length], null);
+        var marker = slot.IndexOf(TimelineMarker, StringComparison.Ordinal);
+        if (marker > 0 && TryParseOrigin(slot[(marker + TimelineMarker.Length)..], out var origin))
+        {
+            return (lsn, slot[..marker], origin);
+        }
+
+        return (lsn, slot, null);
+    }
+
+    // `{id}.{16 hex}.{system id}`, digits and upper-case hex only, nothing else.
+    private static bool TryParseOrigin(string text, out CdcOrigin origin)
+    {
+        origin = default;
+        var parts = text.Split('.');
+        if (parts.Length != 3 || parts[1].Length != 16) return false;
+        if (!parts[0].All(char.IsAsciiDigit) || !parts[2].All(char.IsAsciiDigit) || !parts[1].All(char.IsAsciiHexDigitUpper))
+        {
+            return false;
+        }
+
+        if (!uint.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id == 0
+            || !ulong.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var systemId))
+        {
+            return false;
+        }
+
+        origin = new CdcOrigin(systemId, new CdcTimeline(id, ParseLsn(parts[1])));
+        return true;
+    }
+
+    /// <summary>One line of a Postgres timeline history file: <paramref name="Parent"/> was followed up to
+    /// <paramref name="SwitchPoint"/>, where the next timeline in the chain began.</summary>
+    public readonly record struct TimelineSwitch(uint Parent, NpgsqlLogSequenceNumber SwitchPoint);
+
+    /// <summary>Parses the text of a timeline history file (<c>TIMELINE_HISTORY</c>): one line per ancestor,
+    /// <c>{parent}\t{switch point X/X}\t{reason}</c>, oldest first. Blank and comment lines are skipped, as Postgres
+    /// does; a line that does not parse throws, so the poll fails closed.</summary>
+    public static IReadOnlyList<TimelineSwitch> ParseTimelineHistory(string content)
+    {
+        var switches = new List<TimelineSwitch>();
+        foreach (var raw in content.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line[0] == '#') continue;
+            var fields = line.Split('\t', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (fields.Length < 2
+                || !uint.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out var parent)
+                || !NpgsqlLogSequenceNumber.TryParse(fields[1], out var switchPoint))
+            {
+                throw new FormatException($"unreadable timeline history line '{line}'");
+            }
+
+            switches.Add(new TimelineSwitch(parent, switchPoint));
+        }
+
+        return switches;
+    }
+
+    /// <summary>The server's current timeline: its id and where it began (the last history line's switch point,
+    /// or 0 for timeline 1, which has no history).</summary>
+    public static CdcTimeline CurrentTimeline(uint id, IReadOnlyList<TimelineSwitch> history) =>
+        new(id, id == 1 || history.Count == 0 ? default : history[^1].SwitchPoint);
+
+    /// <summary>The server's current timeline and its history (empty on timeline 1), read over a replication
+    /// connection with <c>IDENTIFY_SYSTEM</c> and <c>TIMELINE_HISTORY</c>; both need only the REPLICATION
+    /// attribute. Must run before a slot is created with an exported snapshot: a command after the export would
+    /// end the snapshot.</summary>
+    public static async Task<(CdcOrigin Current, IReadOnlyList<TimelineSwitch> History)> ReadTimelineAsync(
+        ReplicationConnection replication, CancellationToken ct)
+    {
+        var system = await replication.IdentifySystem(ct).ConfigureAwait(false);
+        var systemId = ulong.Parse(system.SystemId, NumberStyles.None, CultureInfo.InvariantCulture);
+        if (system.Timeline <= 1) return (new CdcOrigin(systemId, CdcTimeline.Initial), []);
+        var file = await replication.TimelineHistory(system.Timeline, ct).ConfigureAwait(false);
+        var history = ParseTimelineHistory(Encoding.UTF8.GetString(file.Content));
+        return (new CdcOrigin(systemId, CurrentTimeline(system.Timeline, history)), history);
+    }
+
+    /// <summary>The timeline whose WAL holds <paramref name="lsn"/>: the oldest one in the server's history that ran
+    /// at least up to it (a switch point belongs to the timeline that ended there, as Postgres's own check accepts),
+    /// else the current one. Null when the history file starts above timeline 1 and the LSN lies before its first
+    /// switch point: that timeline's beginning is unknown. Stamping the LSN's own timeline, not the current one,
+    /// keeps a token valid on any later branch from that timeline (a failback, for one).</summary>
+    public static CdcOrigin? OriginOf(NpgsqlLogSequenceNumber lsn, CdcOrigin current, IReadOnlyList<TimelineSwitch> history)
+    {
+        for (var i = 0; i < history.Count; i++)
+        {
+            if (lsn > history[i].SwitchPoint) continue;
+            if (i == 0 && history[0].Parent != 1) return null;
+            var begin = i == 0 ? default : history[i - 1].SwitchPoint;
+            return current with { Timeline = new CdcTimeline(history[i].Parent, begin) };
+        }
+
+        return current;
+    }
+
+    /// <summary>Why a position read on <paramref name="stored"/> cannot be resumed on a server now on
+    /// <paramref name="current"/> with <paramref name="history"/>, or null when it can. The server's history must
+    /// contain the stored timeline, with the same beginning where the history shows it, followed at least up to the
+    /// stored position: otherwise the server's WAL after the fork holds other transactions, and a poll starting at
+    /// the stored position would skip the ones that commit before it. (Postgres applies the same test before it
+    /// streams WAL to a physical replica.)</summary>
+    public static string? TimelineConflict(
+        NpgsqlLogSequenceNumber position, CdcOrigin storedOrigin, CdcOrigin currentOrigin, IReadOnlyList<TimelineSwitch> history)
+    {
+        if (storedOrigin.SystemId != currentOrigin.SystemId)
+        {
+            return $"the position was read on the server with system identifier {storedOrigin.SystemId}, and this " +
+                $"server's is {currentOrigin.SystemId}: another cluster";
+        }
+
+        var (stored, current) = (storedOrigin.Timeline, currentOrigin.Timeline);
+        if (stored == current) return null;
+        if (stored.Id == current.Id)
+        {
+            return $"the server is on timeline {current.Id} but it began at {current.Begin}, not at {stored.Begin} " +
+                "where the stored position's timeline began: another history with the same number";
+        }
+
+        var index = -1;
+        for (var i = 0; i < history.Count; i++)
+        {
+            if (history[i].Parent == stored.Id) index = i;
+        }
+
+        if (index < 0)
+        {
+            return $"the position was read on timeline {stored.Id}, which is not in the history of the server's " +
+                $"timeline {current.Id}";
+        }
+
+        // A timeline's beginning is the previous line's switch point; timeline 1 begins at 0. When the history file
+        // starts above timeline 1 (an ancestor's file was missing), the first line's beginning is unknown.
+        NpgsqlLogSequenceNumber? begin = index > 0 ? history[index - 1].SwitchPoint
+            : stored.Id == 1 ? default(NpgsqlLogSequenceNumber) : null;
+        if (begin is { } known && known != stored.Begin)
+        {
+            return $"timeline {stored.Id} in the server's history began at {known}, not at {stored.Begin} where the " +
+                "stored position's timeline began: another history with the same number";
+        }
+
+        var switchPoint = history[index].SwitchPoint;
+        return switchPoint < position
+            ? $"the server's history left timeline {stored.Id} at {switchPoint}, before the stored position {position}"
+            : null;
     }
 
     /// <summary>The cdc entity's schema and table, from the dataset NAME -- schema defaults to
@@ -286,7 +439,7 @@ internal static class PostgresCdc
                     isTransient: false);
             }
 
-            var (stored, tokenSlot) = ParseToken(discarded);
+            var (stored, tokenSlot, _) = ParseToken(discarded);
             if (tokenSlot is not null && !string.Equals(tokenSlot, slotName, StringComparison.Ordinal))
             {
                 throw new PzConnectorException(
@@ -346,7 +499,7 @@ internal static class PostgresCdc
     public static async Task<string?> OwnershipConflictAsync(
         NpgsqlConnection conn, string slotName, string token, CancellationToken ct)
     {
-        var (stored, tokenSlot) = ParseToken(token);
+        var (stored, tokenSlot, _) = ParseToken(token);
         if (tokenSlot is not null && !string.Equals(tokenSlot, slotName, StringComparison.Ordinal))
         {
             return $"this state store's position was read from replication slot '{tokenSlot}', not from '{slotName}'";
@@ -446,3 +599,14 @@ internal sealed class CreatedSlots
 
     private static string Key(string connectionString, string slotName) => connectionString + "\n" + slotName;
 }
+
+/// <summary>A Postgres server timeline: its id and the WAL position where it began (0 for timeline 1). The begin
+/// position tells apart two histories that share an id, such as a restore redone from the same archive.</summary>
+internal readonly record struct CdcTimeline(uint Id, NpgsqlLogSequenceNumber Begin)
+{
+    public static readonly CdcTimeline Initial = new(1, default);
+}
+
+/// <summary>Where a CDC position was read: the cluster's system identifier (kept by its replicas and restores, new
+/// for another cluster) and the timeline whose WAL holds the position.</summary>
+internal readonly record struct CdcOrigin(ulong SystemId, CdcTimeline Timeline);
