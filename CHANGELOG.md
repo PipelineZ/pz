@@ -7,6 +7,8 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-07
+
 ### Breaking
 
 - **Postgres CDC sync tokens have a new form, and an older pz refuses them.** A run now stores
