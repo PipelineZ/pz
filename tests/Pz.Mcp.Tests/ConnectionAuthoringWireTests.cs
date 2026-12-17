@@ -26,6 +26,7 @@ public class ConnectionAuthoringWireTests
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed"),
         RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed"),
+        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed"),
     };
 
     private static async Task<McpClient> Connect(string projectDir)
@@ -157,6 +158,7 @@ public class ConnectionAuthoringWireTests
             InitProject = (_, _, _) => throw new InvalidOperationException("not needed"),
             RunAsync = (_, _) => throw new InvalidOperationException("not needed"),
             RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed"),
+            PreviewAsync = (_, _) => throw new InvalidOperationException("not needed"),
         };
         Pipe c2s = new(), s2c = new();
         var server = McpServer.Create(

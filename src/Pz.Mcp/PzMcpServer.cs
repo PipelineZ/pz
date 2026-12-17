@@ -59,11 +59,32 @@ public static class PzMcpServer
         },
     };
 
+    /// <summary>The same republishing as <see cref="OptionMapSchema"/> for the one JsonElement parameter that
+    /// is not an option map: <c>pz_run</c>'s and <c>pz_preview</c>'s <c>vars</c> (the <c>--vars</c> object).</summary>
+    private static readonly Microsoft.Extensions.AI.AIJsonSchemaCreateOptions VarsSchema = new()
+    {
+        TransformSchemaNode = static (context, node) =>
+        {
+            if (context.TypeInfo.Type != typeof(JsonElement) && context.TypeInfo.Type != typeof(JsonElement?))
+            {
+                return node;
+            }
+
+            var schema = node as System.Text.Json.Nodes.JsonObject ?? [];
+            schema["type"] = "object";
+            schema["description"] = "Overrides for the project's declared vars, as a JSON object (the same as " +
+                "`--vars` on the CLI), e.g. {\"since\": \"2026-01-01\"}.";
+            return schema;
+        },
+    };
+
     /// <param name="docsHttp">Overrides the HTTP client the documentation tools use. Production passes
     /// nothing; tests pass a client over a stub handler so the doc tools are exercised without a
     /// network.</param>
+    /// <param name="allowData">Registers pz_preview and pz_staging_query: tools whose results carry rows of the
+    /// project's data. Independent of <paramref name="allowRun"/>.</param>
     public static McpServerOptions CreateOptions(
-        string projectDir, CliServices services, bool allowRun, HttpClient? docsHttp = null)
+        string projectDir, CliServices services, bool allowRun, HttpClient? docsHttp = null, bool allowData = false)
     {
         var tools = new List<McpServerTool>
         {
@@ -106,6 +127,15 @@ public static class PzMcpServer
                     Name = "pz_connector_reference",
                     Description = "List every connector type this project uses, with its capability flags and " +
                         "raw JSON Schemas for the connection block and per-dataset options.",
+                }),
+            McpServerTool.Create(
+                (int limit = HistoryTools.DefaultLimit) => HistoryTools.Runs(projectDir, limit, services),
+                new McpServerToolCreateOptions
+                {
+                    Name = "pz_runs",
+                    Description = "List prior runs, newest first: run_id, command (run or test), status, started_at, " +
+                        "finished_at, duration_ms, and per-status node counts (succeeded, failed, skipped, reused, " +
+                        "carried_forward). Metadata only -- no rows, no error messages. limit: how many (default 20).",
                 }),
             McpServerTool.Create(
                 () => IntrospectTools.State(projectDir, services),
@@ -272,15 +302,19 @@ public static class PzMcpServer
         if (allowRun)
         {
             tools.Add(McpServerTool.Create(
-                (CancellationToken ct, string[]? flow_names = null, bool all = false, bool full_refresh = false) =>
-                    ExecutionTools.RunAsync(projectDir, flow_names ?? [], all, full_refresh, services, ct),
+                (CancellationToken ct, string[]? flow_names = null, bool all = false, bool full_refresh = false,
+                        string? select = null, JsonElement? vars = null) =>
+                    ExecutionTools.RunAsync(
+                        projectDir, flow_names ?? [], all, full_refresh, services, ct, select, ToVarsJson(vars)),
                 new McpServerToolCreateOptions
                 {
+                    SchemaCreateOptions = VarsSchema,
                     Name = "pz_run",
                     Description = "Execute a named flow. Moves real data and advances watermarks. " +
                         "flow_names: the flow(s) to run (each runs that node plus every ancestor/descendant); " +
                         "all: run the whole project; neither (in a 2+-flow project) is PZ0215 -- name a flow " +
-                        "or pass all=true.",
+                        "or pass all=true. select: a node selector (the `pz run --select` grammar) instead of " +
+                        "flow_names. vars: a JSON object of var overrides (`--vars`).",
                 }));
             tools.Add(McpServerTool.Create(
                 (CancellationToken ct, bool full_refresh = false) =>
@@ -298,6 +332,42 @@ public static class PzMcpServer
                     Description = "Full structured results for a run id (default: latest).",
                 }));
         }
+
+        // The data tools put rows of the project's data in the agent's context (and its model provider's),
+        // which a run does not: a capability of its own, so an operator can let an agent author, or even run,
+        // without letting it read the data.
+        if (allowData)
+        {
+            tools.Add(McpServerTool.Create(
+                (string node, CancellationToken ct, string? run_id = null, bool fresh = false, int? limit = null,
+                        int? slice = null, JsonElement? vars = null) =>
+                    DataTools.PreviewAsync(
+                        projectDir, node, run_id, fresh, limit, slice, ToVarsJson(vars), services, ct),
+                new McpServerToolCreateOptions
+                {
+                    SchemaCreateOptions = VarsSchema,
+                    Name = "pz_preview",
+                    Description = "A small redacted sample of one source or pipeline node (see pz_compile for names): " +
+                        "columns with types, rows, total_rows. By default reads a finished run's staging (run_id, " +
+                        "default the latest run); fresh=true computes the node now from a slice of each source " +
+                        "(never writes a sink or state). limit: rows, 1-500 (default 50). slice (fresh only): rows " +
+                        "read per source, 1-100000 (default 1000). vars (fresh only): var overrides. Rows enter " +
+                        "your context: ask for what you need.",
+                }));
+            tools.Add(McpServerTool.Create(
+                (string sql, CancellationToken ct, string? run_id = null, int? limit = null) =>
+                    DataTools.StagingQueryAsync(projectDir, sql, run_id, limit, services, ct),
+                new McpServerToolCreateOptions
+                {
+                    Name = "pz_staging_query",
+                    Description = "Run one read-only SELECT over a finished run's staged tables, named staging.<name> " +
+                        "(`select * from duckdb_tables()` lists them). run_id: the run (default the latest). " +
+                        "limit: rows, 1-500 (default 50); truncated says whether more existed. Anything but one " +
+                        "SELECT is refused. A query cannot mask redacted columns, so it is refused (PZ0612) for any " +
+                        "run in which a node has a `redact: true` column; use pz_preview for those nodes.",
+                }));
+        }
+
         return new McpServerOptions
         {
             ServerInfo = new() { Name = "pz", Version = typeof(PzMcpServer).Assembly.GetName().Version?.ToString() ?? "0.0.0" },
@@ -305,6 +375,23 @@ public static class PzMcpServer
             // the SDK binder's generic text — see ArgumentValidatingTool.
             ToolCollection = [.. tools.Select(tool => new ArgumentValidatingTool(tool))],
         };
+    }
+
+    /// <summary>The raw JSON text of an optional <c>vars</c> argument: null when absent or JSON null; anything
+    /// but an object is an argument error, answered like the other malformed-object arguments.</summary>
+    private static string? ToVarsJson(JsonElement? vars)
+    {
+        if (vars is not { } value || value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            throw new ArgumentException($"'vars' must be a JSON object, got {value.ValueKind}.", nameof(vars));
+        }
+
+        return value.GetRawText();
     }
 
     /// <summary>Converts the wire-level JSON object a client sends for a tool's <c>connection</c>
@@ -356,7 +443,7 @@ public static class PzMcpServer
         _ => throw new ArgumentException($"unsupported JSON value kind: {element.ValueKind}"),
     };
 
-    private static Dictionary<string, object?> ToDictionary(JsonElement element)
+    internal static Dictionary<string, object?> ToDictionary(JsonElement element)
     {
         var result = new Dictionary<string, object?>();
         foreach (var property in element.EnumerateObject())

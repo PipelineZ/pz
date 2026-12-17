@@ -343,6 +343,7 @@ public class ExecutionToolsTests
             InitProject = real.InitProject,
             RunAsync = real.RunAsync,
             RetryAsync = real.RetryAsync,
+            PreviewAsync = real.PreviewAsync,
             CreateStateStores = (project, dir) =>
             {
                 var stores = real.CreateStateStores(project, dir);

@@ -74,10 +74,10 @@ internal static class RunsCommand
 
         // The store is read lazily, so a remote one fails here, part-way through, rather than above.
         // Nothing is printed before every row is in hand: half a listing reads as the whole history.
-        List<RunRow> rows;
+        List<RunSummary> rows;
         try
         {
-            rows = runs.Select(Summarize).ToList();
+            rows = runs.Select(RunSummary.From).ToList();
         }
         catch (PzConfigException ex)
         {
@@ -113,39 +113,13 @@ internal static class RunsCommand
         return ExitCodes.Ok;
     }
 
-    /// <summary><see cref="Command"/> is "run" when the results carry no command (every run, and every file older
-    /// pz wrote), else the recorded verb ("test"); null when the store cannot tell (a SQL Server row recorded before
-    /// it kept the command), shown as "?" and as JSON null.</summary>
-    private sealed record RunRow(string RunId, string? Command, string Status, string? StartedAtIso, string? FinishedAtIso,
-        long? DurationMs, int Succeeded, int Failed, int Skipped, int Reused, int CarriedForward);
-
-    private static RunRow Summarize(PriorRun run)
-    {
-        long? durationMs = null;
-        if (run.StartedAtIso is not null && run.FinishedAtIso is not null &&
-            DateTimeOffset.TryParse(run.StartedAtIso, CultureInfo.InvariantCulture, DateTimeStyles.None, out var started) &&
-            DateTimeOffset.TryParse(run.FinishedAtIso, CultureInfo.InvariantCulture, DateTimeStyles.None, out var finished))
-        {
-            durationMs = Math.Max(0, (long)(finished - started).TotalMilliseconds);
-        }
-
-        var succeeded = run.Nodes.Count(node => node.Status == "success");
-        var failed = run.Nodes.Count(node => node.Status == "failed");
-        var skipped = run.Nodes.Count(node => node.Status == "skipped");
-        var reused = run.Nodes.Count(node => node.Provenance == "reused");
-        var carriedForward = run.Nodes.Count(node => node.Provenance == "carried_forward");
-
-        return new RunRow(run.RunId, run.DisplayCommand, run.Status, run.StartedAtIso, run.FinishedAtIso, durationMs,
-            succeeded, failed, skipped, reused, carriedForward);
-    }
-
     /// <summary>Mirrors <see cref="PlanCommand.FormatDuration"/>'s unit selection so a run's duration
     /// reads the same way `pz plan`'s retry-policy delays do — "-" only when the run has not finished
     /// (`FinishedAtIso` still null), never for a genuinely instant run.</summary>
     private static string FormatDuration(long? ms) =>
         ms is { } value ? PlanCommand.FormatDuration(TimeSpan.FromMilliseconds(value)) : "-";
 
-    private static string FormatProvenance(RunRow row) => (row.Reused, row.CarriedForward) switch
+    private static string FormatProvenance(RunSummary row) => (row.Reused, row.CarriedForward) switch
     {
         (0, 0) => "-",
         (var reused, 0) => $"{reused.ToString(CultureInfo.InvariantCulture)} reused",
@@ -158,7 +132,7 @@ internal static class RunsCommand
     /// is always invariant), UTC ISO-8601 timestamps exactly as persisted by <c>RunResultsWriter</c>/
     /// <c>SqlRunArtifactStore</c> — same discipline as <see cref="Pz.Cli.Rendering.JsonRenderer"/>. No
     /// reflection-based (de)serialization, so this stays Native-AOT clean.</summary>
-    private static string ToJson(RunRow row)
+    private static string ToJson(RunSummary row)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = false }))

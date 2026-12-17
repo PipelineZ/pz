@@ -20,6 +20,7 @@ public class PathGuardTests
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for path guard tests"),
         RunAsync = (_, _) => throw new InvalidOperationException("refusal must happen before any run"),
         RetryAsync = (_, _, _) => throw new InvalidOperationException("refusal must happen before any run"),
+        PreviewAsync = (_, _) => throw new InvalidOperationException("refusal must happen before any run"),
     };
 
     private static void RewriteOrdersPath(TempProject p, string path)

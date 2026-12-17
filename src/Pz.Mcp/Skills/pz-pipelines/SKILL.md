@@ -6,7 +6,7 @@ description: >-
   through the pz MCP tools -- adding or editing connections/entities/pipelines, fixing
   PZ#### validation errors, inspecting a project's compiled DAG or execution plan, and
   (only when the connected `pz mcp` server was started with --allow-run) running or
-  retrying a flow.
+  retrying a flow, or (only with --allow-data) previewing the rows a node produces.
   DO NOT USE FOR general SQL/data-engineering work unrelated to a pz project, hand-editing
   files under .pz/ (generated run/state artifacts, never authored by hand), or
   running/retrying a flow when the server was NOT started with --allow-run -- in that
@@ -45,7 +45,16 @@ over DuckDB.
    safe), and `pz_run_results` (full structured results for a run id). These three
    tools move real data and are absent from the tool list entirely when the server was
    started without `--allow-run` -- that is the operator's capability boundary, never
-   a per-call refusal.
+   a per-call refusal. `pz_run` also takes `select` (a node selector) and `vars` (a JSON
+   object of var overrides). `pz_runs` (always available) lists prior runs with their status
+   and node counts.
+6. **Inspect data -- only under `--allow-data`.** After a run, or with `fresh: true`,
+   `pz_preview` samples one node (redacted, `limit` up to 500) and `pz_staging_query` runs
+   one read-only `SELECT` over a run's `staging.<name>` tables (refused with PZ0612 when any
+   node in the run has a `redact: true` column: use `pz_preview` for those nodes). Use them to check that the
+   rows are what the pipeline was meant to produce; rows enter your context, so keep
+   `limit` small and select only the columns you need. Both are absent from the tool list
+   when the server was started without `--allow-data`; do not try to call them.
 
 ## The PZ-code fix-loop
 

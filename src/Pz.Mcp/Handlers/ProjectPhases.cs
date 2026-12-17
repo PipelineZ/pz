@@ -25,10 +25,10 @@ internal static class ProjectPhases
     /// carry their connection's config, so a handler that opens connectors from them needs the anchor in the DAG,
     /// not only in the returned project.</summary>
     internal static (PzProject Project, CompiledDag Dag, IReadOnlyList<string> Notices) LoadAndCompile(
-        string projectDir, bool anchor = false)
+        string projectDir, bool anchor = false, string? varsJson = null)
     {
         var env = SnapshotEnvironment();
-        var project = LoadWithMcpHints(projectDir, env);
+        var project = LoadWithMcpHints(projectDir, env, ParseVars(varsJson));
         ThrowOnPathEscapes(project, projectDir);
         if (anchor)
         {
@@ -39,6 +39,13 @@ internal static class ProjectPhases
         var notices = new List<string>();
         using var sqlAst = new Pz.DuckDb.DuckDbSqlAstReader();
         var dag = DagCompiler.Compile(project, ctx, notices, sqlAst);
+        // The compiled DAG is what executes: a pipeline's own source()/sink() options, and anything a vars
+        // override feeds into them, are only visible here.
+        if (PathGuard.FindEscapes(dag, projectDir) is { Count: > 0 } escapes)
+        {
+            throw new PzValidationException(escapes);
+        }
+
         return (project, dag, notices);
     }
 
@@ -58,16 +65,43 @@ internal static class ProjectPhases
     /// — it can only call a tool, or ask its human — so the hint has to say which. The rewrite is
     /// keyed on the hint text the loader writes; if that text ever changes the agent simply gets the
     /// CLI phrasing back, which is a worse hint rather than a wrong one.</summary>
-    private static PzProject LoadWithMcpHints(string projectDir, Dictionary<string, string> env)
+    private static PzProject LoadWithMcpHints(
+        string projectDir, Dictionary<string, string> env, IReadOnlyDictionary<string, object?>? varOverrides = null)
     {
         try
         {
-            return ProjectLoader.Load(projectDir, env);
+            return ProjectLoader.Load(projectDir, env, varOverrides);
         }
         catch (PzValidationException ex)
         {
             throw new PzValidationException([.. ex.Errors.Select(RewriteHint)]);
         }
+    }
+
+    /// <summary>The raw <c>vars</c> JSON object as the overrides <see cref="ProjectLoader.Load"/> takes; null
+    /// when absent. Anything but an object is PZ0102, as <c>--vars</c> is on the CLI.</summary>
+    internal static Dictionary<string, object?>? ParseVars(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                return PzMcpServer.ToDictionary(document.RootElement);
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // falls through to the one error below
+        }
+
+        throw new PzValidationException([new PzError(PzErrorCode.VarsInvalid,
+            "vars must be a JSON object.", null, null, "pass vars as an object, e.g. {\"key\": 1}")]);
     }
 
     private static PzError RewriteHint(PzError error)

@@ -40,7 +40,8 @@ namespace Pz.Mcp.Handlers;
 internal static class ExecutionTools
 {
     internal static async Task<string> RunAsync(
-        string projectDir, string[] flowNames, bool all, bool fullRefresh, CliServices services, CancellationToken ct)
+        string projectDir, string[] flowNames, bool all, bool fullRefresh, CliServices services, CancellationToken ct,
+        string? select = null, string? varsJson = null)
     {
         // The run delegates to the CLI machinery, which never routes back through
         // ProjectPhases -- so the path-escape guard (see PathGuard) must run here, before anything
@@ -48,7 +49,7 @@ internal static class ExecutionTools
         // through the same envelope shape just happens earlier.
         try
         {
-            ProjectPhases.Load(projectDir);
+            ProjectPhases.LoadAndCompile(projectDir, anchor: false, varsJson);
         }
         catch (PzValidationException ex)
         {
@@ -56,7 +57,7 @@ internal static class ExecutionTools
         }
 
         var outcome = await services.RunAsync(
-            new McpRunRequest(projectDir, flowNames, all, fullRefresh), ct).ConfigureAwait(false);
+            new McpRunRequest(projectDir, flowNames, all, fullRefresh, select, varsJson), ct).ConfigureAwait(false);
         return Render(outcome, projectDir, services);
     }
 
@@ -66,7 +67,7 @@ internal static class ExecutionTools
         // Same pre-run guard as RunAsync above.
         try
         {
-            ProjectPhases.Load(projectDir);
+            ProjectPhases.LoadAndCompile(projectDir);
         }
         catch (PzValidationException ex)
         {

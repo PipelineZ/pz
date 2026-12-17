@@ -28,6 +28,7 @@ public sealed class EntitySchemaTests
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for entity schema"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for entity schema"),
         RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for entity schema"),
+        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for entity schema"),
     };
 
     [Fact]

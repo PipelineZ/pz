@@ -108,6 +108,25 @@ public static class PreviewIndex
         return new PreviewLookup(null, kind.Length > 0 ? kind : null, IndexPresent: true);
     }
 
+    /// <summary>The nodes of the run that have at least one redacted column, in name order; null when the file
+    /// carries no index (an older pz), so the caller cannot tell.</summary>
+    public static async Task<IReadOnlyList<string>?> RedactedNodesAsync(IDuckSession duck, CancellationToken ct)
+    {
+        var present = await duck.ScalarAsync<long>(
+            "select count(*) from duckdb_tables() where database_name = current_database() " +
+            "and schema_name = 'pz_meta' and table_name = 'preview_nodes'", ct).ConfigureAwait(false);
+        if (present < 1)
+        {
+            return null;
+        }
+
+        var names = await duck.ScalarAsync<string>(
+            $"select coalesce(to_json(list(node order by node))::varchar, '[]') from {NodesTable} " +
+            "where len(redacted_columns) > 0", ct).ConfigureAwait(false);
+        using var json = JsonDocument.Parse(names);
+        return [.. json.RootElement.EnumerateArray().Select(n => n.GetString()!)];
+    }
+
     private static string NodeRow(string node, IReadOnlyList<string> marks)
     {
         var list = new StringBuilder("[");

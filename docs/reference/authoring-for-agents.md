@@ -419,7 +419,28 @@ be attempted.
    flow (or `all: true` for the whole project), `pz_run_results` to inspect a prior run's node
    outcomes, `pz_retry` to re-run the last failed run reusing staged data where safe. Execution
    tools are absent from the tool listing entirely when the server was not started with
-   `--allow-run` — there is nothing to call, not a runtime refusal.
+   `--allow-run` — there is nothing to call, not a runtime refusal. `pz_run` also takes `select` (the
+   `--select` grammar, instead of `flow_names`) and `vars` (a JSON object, the same as `--vars`).
+5. **Look back** — `pz_runs` (always available; `limit`, default 20) lists prior runs, newest first:
+   `run_id`, `command`, `status`, `started_at`, `finished_at`, `duration_ms`, and the node counts
+   `succeeded`/`failed`/`skipped`/`reused`/`carried_forward`. Metadata only: no rows, no error messages
+   (`pz_run_results` has the per-node errors).
+6. **Inspect data** (only if the server was started with `--allow-data`) — `pz_preview` returns a small,
+   redacted sample of one source or pipeline node: from a finished run's staging (`run_id`, default the
+   latest run) or, with `fresh: true`, computed now from a slice of each source (`slice`, `vars`; never
+   writes a sink or state). `limit` is 1-500 (default 50). `pz_staging_query` runs one read-only `SELECT`
+   over a finished run's `staging.<name>` tables (`select * from duckdb_tables()` lists them), `limit`
+   1-500, with `truncated` telling whether more rows existed; anything but one `SELECT` is refused
+   (PZ0545). Redaction marks (`redact: true`) are applied by `pz_preview`, but a query can rename and
+   combine columns, so `pz_staging_query` refuses (PZ0612) any run in which some node has a redacted column
+   (or whose preview index is missing, as in a run from an older pz) and names those nodes: use
+   `pz_preview` for them, or drop `redact: true` if the column is not sensitive. (`pz staging query` on the
+   CLI is unchanged.)
+
+   `--allow-data` is a capability of its own, independent of `--allow-run`: these tools put rows of your
+   data into the agent's context and so into its model provider, and an operator may want an agent that
+   authors (even runs) without ever seeing the data. Without the flag the two tools are absent from the
+   tool listing, not refused; `pz mcp init --allow-data` bakes the flag into the generated client entries.
 
 Every tool's error response carries a `code` (`PZ####`), a `message`, and a `next_step` — trust
 that over any generic advice above when they disagree.

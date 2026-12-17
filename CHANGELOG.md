@@ -7,6 +7,21 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Added
+
+- **`pz mcp --allow-data`: an agent can see rows.** It registers `pz_preview` (a redacted sample of one node, from a
+  finished run or `fresh`, with `pz preview`'s defaults and bounds) and `pz_staging_query` (one read-only `SELECT` over a
+  run's `staging.*`, the same as `pz staging query`). The flag is separate from `--allow-run` because these rows enter
+  the agent's context and its model provider; without it the tools are absent from the list. `pz mcp init --allow-data`
+  writes the flag into the generated client entries.
+- **`pz_staging_query` refuses a run that has redacted columns (PZ0612).** A query cannot carry a node's `redact: true`
+  mark to what it returns, so under `--allow-data` the agent gets the error, naming the nodes, instead of the values;
+  `pz_preview` masks them. A run without a preview index (written by an older pz) is refused too. `pz staging query`
+  on the CLI is unchanged.
+- **`pz_runs`**: the run history over MCP (`run_id`, `command`, `status`, `started_at`, `finished_at`, `duration_ms`,
+  node counts), the facts `pz runs --json` prints. Always registered; metadata only.
+- **`pz_run` takes `select` and `vars`**, the MCP counterparts of `--select` and `--vars`.
+
 ## [0.24.0] - 2026-12-07
 
 ### Breaking

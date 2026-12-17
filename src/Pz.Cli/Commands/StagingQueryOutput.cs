@@ -1,3 +1,4 @@
+using Pz.Engine.Preview;
 using Pz.Engine.Staging;
 
 namespace Pz.Cli.Commands;
@@ -28,7 +29,7 @@ internal static class StagingQueryOutput
         }
 
         json.WriteEndArray();
-        PreviewOutput.WriteRows(json, result.Rows);
+        PreviewJson.WriteRows(json, result.Rows);
         json.WriteNumber("limit", result.Limit);
         json.WriteBoolean("truncated", result.Truncated);
         json.WriteEndObject();

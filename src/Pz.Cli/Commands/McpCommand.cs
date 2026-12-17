@@ -29,12 +29,18 @@ internal static class McpCommand
         {
             Description = "Also expose pz_run/pz_retry/pz_run_results — lets a connected agent move real data",
         };
+        var allowDataOption = new Option<bool>("--allow-data")
+        {
+            Description = "Also expose pz_preview/pz_staging_query — lets a connected agent read rows of your data " +
+                "(they enter its context and its model provider); independent of --allow-run",
+        };
         var command = new Command("mcp", "Serve this project to AI agents over the Model Context Protocol (stdio)");
         command.Options.Add(projectOption);
         command.Options.Add(allowRunOption);
+        command.Options.Add(allowDataOption);
         command.SetAction((parseResult, ct) => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
-            parseResult.GetValue(allowRunOption), ct));
+            parseResult.GetValue(allowRunOption), ct, parseResult.GetValue(allowDataOption)));
         command.Subcommands.Add(CreateInit());
         return command;
     }
@@ -56,6 +62,11 @@ internal static class McpCommand
             Description = "Bake --allow-run into every generated pz server entry, so the connected " +
                 "client also gets pz_run/pz_retry/pz_run_results",
         };
+        var allowDataOption = new Option<bool>("--allow-data")
+        {
+            Description = "Bake --allow-data into every generated pz server entry, so the connected " +
+                "client also gets pz_preview/pz_staging_query (rows of your data enter its context)",
+        };
         var skillLocationsOption = new Option<string?>("--skill-locations")
         {
             Description = "Comma-separated skill install locations (standard|claudecode|github|opencode), " +
@@ -68,6 +79,7 @@ internal static class McpCommand
         command.Arguments.Add(clientsArgument);
         command.Options.Add(allOption);
         command.Options.Add(allowRunOption);
+        command.Options.Add(allowDataOption);
         command.Options.Add(skillLocationsOption);
         command.Options.Add(projectOption);
         command.SetAction(parseResult => Init(
@@ -75,7 +87,8 @@ internal static class McpCommand
             parseResult.GetValue(allOption),
             parseResult.GetValue(allowRunOption),
             parseResult.GetValue(skillLocationsOption),
-            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory()));
+            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
+            allowData: parseResult.GetValue(allowDataOption)));
         return command;
     }
 
@@ -95,7 +108,7 @@ internal static class McpCommand
     /// not just runtime errors.</summary>
     internal static int Init(
         IReadOnlyList<string> clients, bool all, bool allowRun, string? skillLocationsCsv,
-        string projectDir, string? homeOverride = null)
+        string projectDir, string? homeOverride = null, bool allowData = false)
     {
         if (!all && clients.Count == 0)
         {
@@ -146,16 +159,16 @@ internal static class McpCommand
                 {
                     "vscode" => ClientConfigWriter.Apply(
                         Path.Combine(projectDir, ".vscode", "mcp.json"), "servers", "pz",
-                        entry => WriteVsCodeEntry(entry, allowRun)),
+                        entry => WriteVsCodeEntry(entry, allowRun, allowData)),
                     "claude-code" => ClientConfigWriter.Apply(
                         Path.Combine(projectDir, ".mcp.json"), "mcpServers", "pz",
-                        entry => WriteClaudeCodeEntry(entry, allowRun)),
+                        entry => WriteClaudeCodeEntry(entry, allowRun, allowData)),
                     "copilot-cli" => ClientConfigWriter.Apply(
                         Path.Combine(home, ".copilot", "mcp-config.json"), "mcpServers", "pz",
-                        entry => WriteCopilotCliEntry(entry, allowRun)),
+                        entry => WriteCopilotCliEntry(entry, allowRun, allowData)),
                     "opencode" => ClientConfigWriter.Apply(
                         Path.Combine(projectDir, "opencode.json"), "mcp", "pz",
-                        entry => WriteOpenCodeEntry(entry, allowRun)),
+                        entry => WriteOpenCodeEntry(entry, allowRun, allowData)),
                     _ => throw new InvalidOperationException($"unreachable client '{client}'"),
                 };
                 Console.WriteLine(outcome.Replaced
@@ -216,28 +229,28 @@ internal static class McpCommand
         return true;
     }
 
-    private static void WriteVsCodeEntry(JsonObject entry, bool allowRun)
+    private static void WriteVsCodeEntry(JsonObject entry, bool allowRun, bool allowData)
     {
         entry["type"] = "stdio";
         entry["command"] = "pz";
-        entry["args"] = ArgsArray(allowRun);
+        entry["args"] = ArgsArray(allowRun, allowData);
     }
 
-    private static void WriteClaudeCodeEntry(JsonObject entry, bool allowRun)
+    private static void WriteClaudeCodeEntry(JsonObject entry, bool allowRun, bool allowData)
     {
         entry["command"] = "pz";
-        entry["args"] = ArgsArray(allowRun);
+        entry["args"] = ArgsArray(allowRun, allowData);
     }
 
-    private static void WriteCopilotCliEntry(JsonObject entry, bool allowRun)
+    private static void WriteCopilotCliEntry(JsonObject entry, bool allowRun, bool allowData)
     {
         entry["type"] = "local";
         entry["command"] = "pz";
-        entry["args"] = ArgsArray(allowRun);
+        entry["args"] = ArgsArray(allowRun, allowData);
         entry["tools"] = new JsonArray(JsonValue.Create("*"));
     }
 
-    private static void WriteOpenCodeEntry(JsonObject entry, bool allowRun)
+    private static void WriteOpenCodeEntry(JsonObject entry, bool allowRun, bool allowData)
     {
         var command = new JsonArray(JsonValue.Create("pz"), JsonValue.Create("mcp"));
         if (allowRun)
@@ -245,12 +258,17 @@ internal static class McpCommand
             command.Add((JsonNode)JsonValue.Create("--allow-run"));
         }
 
+        if (allowData)
+        {
+            command.Add((JsonNode)JsonValue.Create("--allow-data"));
+        }
+
         entry["type"] = "local";
         entry["command"] = command;
         entry["enabled"] = true;
     }
 
-    private static JsonArray ArgsArray(bool allowRun)
+    private static JsonArray ArgsArray(bool allowRun, bool allowData)
     {
         var args = new JsonArray(JsonValue.Create("mcp"));
         if (allowRun)
@@ -258,16 +276,21 @@ internal static class McpCommand
             args.Add((JsonNode)JsonValue.Create("--allow-run"));
         }
 
+        if (allowData)
+        {
+            args.Add((JsonNode)JsonValue.Create("--allow-data"));
+        }
+
         return args;
     }
 
-    internal static async Task<int> Execute(string projectDir, bool allowRun, CancellationToken ct)
+    internal static async Task<int> Execute(string projectDir, bool allowRun, CancellationToken ct, bool allowData = false)
     {
         Console.SetOut(Console.Error); // park stdout: the MCP transport owns the real stream
         var services = BuildServices();
         await using var server = McpServer.Create(
             new StdioServerTransport("pz"),
-            PzMcpServer.CreateOptions(projectDir, services, allowRun));
+            PzMcpServer.CreateOptions(projectDir, services, allowRun, allowData: allowData));
         await server.RunAsync(ct);
         return ExitCodes.Ok;
     }
@@ -287,7 +310,35 @@ internal static class McpCommand
         InitProject = InitProject,
         RunAsync = RunAsync,
         RetryAsync = RetryAsync,
+        PreviewAsync = PreviewAsync,
     };
+
+    /// <summary>The <see cref="CliServices.PreviewAsync"/> wiring: <see cref="PreviewFresh"/> with its notices
+    /// dropped (stdout is the protocol, and a note has no field in the result), every failure mapped to the
+    /// same PZ error `pz preview --fresh` prints.</summary>
+    private static async Task<McpPreviewOutcome> PreviewAsync(McpPreviewRequest request, CancellationToken ct)
+    {
+        try
+        {
+            var result = await PreviewFresh.RunAsync(
+                request.ProjectDir, request.VarsJson, request.Node, request.Limit, request.Slice, _ => { }, ct)
+                .ConfigureAwait(false);
+            return new McpPreviewOutcome(result, []);
+        }
+        catch (PzValidationException ex)
+        {
+            return new McpPreviewOutcome(null, ex.Errors);
+        }
+        catch (PreviewNodeFailedException ex)
+        {
+            return new McpPreviewOutcome(null, [ex.Error]);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new McpPreviewOutcome(null, [EngineFailureMapper.TryMap(ex) ?? new PzError(
+                PzErrorCode.UnexpectedEngineFailure, $"pz preview failed: {ex.Message}", null, null, null)]);
+        }
+    }
 
     /// <summary>The <see cref="CliServices.RunAsync"/> wiring: mirrors
     /// <see cref="RunCommand.Execute"/>'s composition -- load+compile (with the same localfiles
@@ -319,7 +370,7 @@ internal static class McpCommand
         var compileNotices = new List<string>();
         try
         {
-            (project, fullDag) = LoadAndCompile(projectDir, compileNotices);
+            (project, fullDag) = LoadAndCompile(projectDir, compileNotices, request.VarsJson);
         }
         catch (PzValidationException ex)
         {
@@ -338,7 +389,7 @@ internal static class McpCommand
         IReadOnlySet<NodeId>? selection;
         try
         {
-            selection = RunSelection.Resolve(fullDag, request.FlowNames, select: null, request.All, gateBareMultiFlow: true);
+            selection = RunSelection.Resolve(fullDag, request.FlowNames, request.Select, request.All, gateBareMultiFlow: true);
         }
         catch (PzValidationException ex)
         {
@@ -465,10 +516,12 @@ internal static class McpCommand
 
     /// <summary>Load, anchor and compile for the MCP run tools; compile notices are collected into
     /// <paramref name="compileNotices"/> rather than printed, since the result envelope carries them.</summary>
-    private static (PzProject Project, CompiledDag Dag) LoadAndCompile(string projectDir, List<string> compileNotices)
+    private static (PzProject Project, CompiledDag Dag) LoadAndCompile(
+        string projectDir, List<string> compileNotices, string? varsJson = null)
     {
         var env = SharedInputHelpers.SnapshotEnvironment();
-        var project = SharedInputHelpers.AnchorToProjectDir(ProjectLoader.Load(projectDir, env), projectDir);
+        var project = SharedInputHelpers.AnchorToProjectDir(
+            ProjectLoader.Load(projectDir, env, SharedInputHelpers.ParseVars(varsJson)), projectDir);
         var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow) { Env = env };
         using var sqlAst = new DuckDbSqlAstReader();
         return (project, DagCompiler.Compile(project, renderCtx, compileNotices, sqlAst));

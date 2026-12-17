@@ -14,10 +14,10 @@ internal sealed record PreviewArgs(string Node, string? RunId, string? RunDir, b
 /// stdout is exactly one JSON object, the contract PipelineX parses; everything else goes to stderr.</summary>
 internal static partial class PreviewCommand
 {
-    internal const int DefaultLimit = 50;
-    internal const int MaxLimit = 500;
-    internal const int DefaultSlice = 1000;
-    internal const int MaxSlice = 100_000;
+    internal const int DefaultLimit = PreviewLimits.DefaultLimit;
+    internal const int MaxLimit = PreviewLimits.MaxLimit;
+    internal const int DefaultSlice = PreviewLimits.DefaultSlice;
+    internal const int MaxSlice = PreviewLimits.MaxSlice;
 
     [GeneratedRegex("^[A-Za-z0-9._-]+$")]
     private static partial Regex PlainRunId();
