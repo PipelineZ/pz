@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using System.Text.Json;
 using Pz.Host;
 using Pz.Connectors.Abstractions;
@@ -163,89 +164,45 @@ internal static class IntrospectTools
             var latestRun = stores.Artifacts.ReadLatest();
             corrupt = watermarksCorrupt || syncStateCorrupt || schemasCorrupt;
 
-            return ToolEnvelope.Ok(json =>
+            var view = new StateView
             {
-                json.WriteStartObject("result");
-
-                json.WriteStartObject("watermarks");
-                json.WriteBoolean("corrupt", watermarksCorrupt);
-                json.WriteStartArray("entries");
-                foreach (var (key, wm) in watermarks ?? [])
+                Watermarks = new StateSection<WatermarkEntry>
                 {
-                    json.WriteStartObject();
-                    json.WriteString("key", key);
-                    json.WriteString("cursor", wm.Cursor);
-                    json.WriteString("type", wm.TypeName);
-                    json.WriteString("value", wm.Value);
-                    json.WriteString("run_id", wm.RunId);
-                    json.WriteEndObject();
-                }
-
-                json.WriteEndArray();
-                json.WriteEndObject();
-
-                json.WriteStartObject("sync_state");
-                json.WriteBoolean("corrupt", syncStateCorrupt);
-                json.WriteStartArray("entries");
-                foreach (var (key, sync) in syncState ?? [])
-                {
-                    json.WriteStartObject();
-                    json.WriteString("key", key);
-                    json.WriteString("token", sync.Token);
-                    json.WriteString("run_id", sync.RunId);
-                    json.WriteEndObject();
-                }
-
-                json.WriteEndArray();
-                json.WriteEndObject();
-
-                json.WriteStartObject("schema_baselines");
-                json.WriteBoolean("corrupt", schemasCorrupt);
-                json.WriteStartArray("entries");
-                foreach (var (key, baseline) in schemas ?? [])
-                {
-                    json.WriteStartObject();
-                    json.WriteString("key", key);
-                    json.WriteString("hints_hash", baseline.HintsHash);
-                    json.WriteString("run_id", baseline.RunId);
-                    json.WriteStartArray("columns");
-                    foreach (var col in baseline.Columns)
+                    Corrupt = watermarksCorrupt,
+                    Entries = [.. (watermarks ?? []).Select(e => new WatermarkEntry
                     {
-                        json.WriteStartObject();
-                        json.WriteString("name", col.Name);
-                        json.WriteString("type", col.Type);
-                        json.WriteEndObject();
-                    }
-
-                    json.WriteEndArray();
-                    json.WriteEndObject();
-                }
-
-                json.WriteEndArray();
-                json.WriteEndObject();
-
-                if (latestRun is { } run)
+                        Key = e.Key, Cursor = e.Value.Cursor, Type = e.Value.TypeName, Value = e.Value.Value,
+                        RunId = e.Value.RunId,
+                    })],
+                },
+                SyncState = new StateSection<SyncStateEntry>
                 {
-                    json.WriteStartObject("latest_run");
-                    json.WriteString("run_id", run.RunId);
-                    json.WriteString("status", run.Status);
-                    ExecutionTools.WriteCommand(json, run);
-                    json.WriteStartObject("node_counts");
-                    foreach (var group in run.Nodes.GroupBy(n => n.Status).OrderBy(g => g.Key, StringComparer.Ordinal))
+                    Corrupt = syncStateCorrupt,
+                    Entries = [.. (syncState ?? []).Select(e => new SyncStateEntry
                     {
-                        json.WriteNumber(group.Key, group.Count());
-                    }
-
-                    json.WriteEndObject();
-                    json.WriteEndObject();
-                }
-                else
+                        Key = e.Key, Token = e.Value.Token, RunId = e.Value.RunId,
+                    })],
+                },
+                SchemaBaselines = new StateSection<SchemaBaselineEntry>
                 {
-                    json.WriteNull("latest_run");
-                }
+                    Corrupt = schemasCorrupt,
+                    Entries = [.. (schemas ?? []).Select(e => new SchemaBaselineEntry
+                    {
+                        Key = e.Key, HintsHash = e.Value.HintsHash, RunId = e.Value.RunId,
+                        Columns = [.. e.Value.Columns.Select(c => new NodeColumn { Name = c.Name, Type = c.Type })],
+                    })],
+                },
+                LatestRun = latestRun is { } run
+                    ? new StateLatestRun
+                    {
+                        RunId = run.RunId, Status = run.Status, Command = run.DisplayCommand,
+                        NodeCounts = run.Nodes.GroupBy(n => n.Status).OrderBy(g => g.Key, StringComparer.Ordinal)
+                            .ToDictionary(g => g.Key, g => g.Count()),
+                    }
+                    : null,
+            };
 
-                json.WriteEndObject();
-            });
+            return ToolEnvelope.Ok(json => StateJson.WriteResult(json, view));
         }
     }
 
