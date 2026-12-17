@@ -16,6 +16,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The shipped sample project, runnable in place: the Exclude keeps a run's artifacts out of the copy. -->
+    <Content Include="..\..\templates\sample\**" LinkBase="TemplatesSample" CopyToOutputDirectory="PreserveNewest"
+             Exclude="..\..\templates\sample\.pz\**;..\..\templates\sample\out\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Pz.Host\Pz.Host.csproj" />
   </ItemGroup>
 
