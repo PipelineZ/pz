@@ -331,4 +331,37 @@ public class DataToolsTests
 
         Assert.True(result.GetProperty("ok").GetBoolean());
     }
+
+    [Fact]
+    public async Task StagingQuery_refuses_a_run_with_a_redacted_column_and_returns_nothing()
+    {
+        using var p = new TempProject();
+        Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
+        File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "stg_orders.yml"),
+            "pipeline: stg_orders\ncolumns:\n  - name: amount\n    redact: true\n");
+        await RunProjectAsync(p);
+
+        var json = await Query(p, "select amount from staging.stg_orders");
+
+        var error = SingleError(json, PzErrorCode.McpStagingQueryRedacted);
+        Assert.Contains("'stg_orders'", error.GetProperty("message").GetString());
+        Assert.Contains("pz_preview", error.GetProperty("next_step").GetString());
+        Assert.DoesNotContain("rows", json);
+        Assert.False(JsonDocument.Parse(json).RootElement.TryGetProperty("result", out _));
+    }
+
+    [Fact]
+    public async Task StagingQuery_refuses_a_run_whose_preview_index_is_missing()
+    {
+        using var p = new TempProject();
+        var runId = await RunProjectAsync(p);
+        var staging = Path.Combine(p.Dir, ".pz", "runs", runId, "staging.duckdb");
+        await using (var duck = Pz.DuckDb.DuckSession.Open(staging))
+        {
+            await duck.ExecuteAsync("drop table pz_meta.preview_nodes", CancellationToken.None);
+        }
+
+        var error = SingleError(await Query(p, "select 1"), PzErrorCode.McpStagingQueryRedacted);
+        Assert.Contains("older pz", error.GetProperty("message").GetString());
+    }
 }

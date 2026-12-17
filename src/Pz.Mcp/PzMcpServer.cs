@@ -363,8 +363,8 @@ public static class PzMcpServer
                     Description = "Run one read-only SELECT over a finished run's staged tables, named staging.<name> " +
                         "(`select * from duckdb_tables()` lists them). run_id: the run (default the latest). " +
                         "limit: rows, 1-500 (default 50); truncated says whether more existed. Anything but one " +
-                        "SELECT is refused. Redaction marks do not apply to a query, so rows can include columns " +
-                        "a pz_preview would mask.",
+                        "SELECT is refused. A query cannot mask redacted columns, so it is refused (PZ0612) for any " +
+                        "run in which a node has a `redact: true` column; use pz_preview for those nodes.",
                 }));
         }
 

@@ -50,7 +50,8 @@ over DuckDB.
    and node counts.
 6. **Inspect data -- only under `--allow-data`.** After a run, or with `fresh: true`,
    `pz_preview` samples one node (redacted, `limit` up to 500) and `pz_staging_query` runs
-   one read-only `SELECT` over a run's `staging.<name>` tables. Use them to check that the
+   one read-only `SELECT` over a run's `staging.<name>` tables (refused with PZ0612 when any
+   node in the run has a `redact: true` column: use `pz_preview` for those nodes). Use them to check that the
    rows are what the pipeline was meant to produce; rows enter your context, so keep
    `limit` small and select only the columns you need. Both are absent from the tool list
    when the server was started without `--allow-data`; do not try to call them.

@@ -136,7 +136,8 @@ internal static partial class DataTools
         try
         {
             var id = ResolveRunId(projectDir, runId, services, "pz_staging_query");
-            var result = await StagingQueryRunner.RunAsync(RunDir(projectDir, id), id, sql, effectiveLimit, ct)
+            var result = await StagingQueryRunner.RunAsync(
+                    RunDir(projectDir, id), id, sql, effectiveLimit, ct, refuseRedactedRuns: true)
                 .ConfigureAwait(false);
             return ToolEnvelope.Ok(json =>
             {

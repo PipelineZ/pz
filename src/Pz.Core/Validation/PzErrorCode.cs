@@ -871,4 +871,12 @@ public static class PzErrorCode
     /// serializing back through <c>System.Text.Json</c> would silently delete every comment, so pz
     /// refuses to rewrite it and instead hands back the exact entry to paste in by hand.</summary>
     public const string McpClientConfigHasComments = "PZ0611";
+
+    /// <summary>Under `pz mcp --allow-data`, <c>pz_staging_query</c> refused a run in which some node has a
+    /// <c>redact: true</c> column, or whose preview index is missing (a run written by an older pz, so redaction
+    /// cannot be ruled out). A query can join, rename and compute columns, so a node's mark cannot be attached to
+    /// anything it returns, and an operator who marked a column expects the agent never to see it. The message
+    /// names the nodes. Next step: use pz_preview for those nodes, which masks them, or drop
+    /// <c>redact: true</c> if the column is not sensitive.</summary>
+    public const string McpStagingQueryRedacted = "PZ0612";
 }

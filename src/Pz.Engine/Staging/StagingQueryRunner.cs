@@ -22,8 +22,11 @@ public static class StagingQueryRunner
 {
     public const int MaxLimit = 500;
 
+    /// <param name="refuseRedactedRuns">Refuses (PZ0612) a run in which any node has a redacted column, or whose
+    /// preview index cannot say: the MCP tool sets it, because a query cannot honour marks and an agent must never
+    /// see a column the operator marked. The CLI verb leaves it off, keeping its documented behaviour.</param>
     public static async Task<StagingQueryResult> RunAsync(string runDir, string? runId, string sql, int limit,
-        CancellationToken ct)
+        CancellationToken ct, bool refuseRedactedRuns = false)
     {
         if (!Directory.Exists(runDir))
         {
@@ -53,6 +56,22 @@ public static class StagingQueryRunner
 
         await using (duck)
         {
+            if (refuseRedactedRuns)
+            {
+                var redacted = await PreviewIndex.RedactedNodesAsync(duck, ct).ConfigureAwait(false);
+                if (redacted is null)
+                {
+                    throw Redacted("this run has no preview index (it was written by an older pz), so pz cannot " +
+                        "tell whether any column is redacted; refusing to be safe", "re-run the project with this pz");
+                }
+
+                if (redacted.Count > 0)
+                {
+                    throw Redacted($"node(s) {string.Join(", ", redacted.Select(n => $"'{n}'"))} have redacted columns, " +
+                        "and a query cannot mask them", null);
+                }
+            }
+
             IReadOnlyList<PreviewColumn> columns;
             IReadOnlyList<IReadOnlyList<PreviewCell>> rows;
             try
@@ -82,6 +101,11 @@ public static class StagingQueryRunner
     /// <summary>The query as the inside of a subquery: surrounding whitespace and trailing semicolons
     /// removed, since a terminated statement is still one statement to the person who wrote it.</summary>
     public static string Normalize(string sql) => sql.Trim().TrimEnd(';', ' ', '\t', '\r', '\n');
+
+    private static PzValidationException Redacted(string reason, string? extraStep) =>
+        new([new PzError(PzErrorCode.McpStagingQueryRedacted, $"pz_staging_query: {reason}.", null, null,
+            (extraStep is null ? "" : extraStep + ", or ") +
+            "use pz_preview for those nodes (it masks redacted columns), or drop `redact: true` if the column is not sensitive")]);
 
     private static string FirstLine(string message) => message.Split('\n')[0].Trim();
 

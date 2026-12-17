@@ -431,8 +431,11 @@ be attempted.
    writes a sink or state). `limit` is 1-500 (default 50). `pz_staging_query` runs one read-only `SELECT`
    over a finished run's `staging.<name>` tables (`select * from duckdb_tables()` lists them), `limit`
    1-500, with `truncated` telling whether more rows existed; anything but one `SELECT` is refused
-   (PZ0545). Redaction marks (`redact: true`) are applied by `pz_preview` but cannot be by
-   `pz_staging_query`, since a query can rename and combine columns.
+   (PZ0545). Redaction marks (`redact: true`) are applied by `pz_preview`, but a query can rename and
+   combine columns, so `pz_staging_query` refuses (PZ0612) any run in which some node has a redacted column
+   (or whose preview index is missing, as in a run from an older pz) and names those nodes: use
+   `pz_preview` for them, or drop `redact: true` if the column is not sensitive. (`pz staging query` on the
+   CLI is unchanged.)
 
    `--allow-data` is a capability of its own, independent of `--allow-run`: these tools put rows of your
    data into the agent's context and so into its model provider, and an operator may want an agent that
