@@ -7,6 +7,11 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Changed
+
+- **DuckDB.NET 2.0.1 stable.** pz now depends on the released DuckDB.NET 2.0.1 binding instead of 2.0.1-preview.1.
+  DuckDB itself stays 2.0.1, so storage files and query behaviour are unchanged.
+
 ### Added
 
 - **Builtin connector schemas mark credential options `writeOnly`.** Every password, token, secret, key id, account key
