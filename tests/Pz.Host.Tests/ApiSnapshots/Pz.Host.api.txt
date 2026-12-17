@@ -1,0 +1,378 @@
+[Experimental] sealed class Pz.Host.AnalyzeOptions : System.IEquatable<Pz.Host.AnalyzeOptions>
+  System.Boolean Equals(Pz.Host.AnalyzeOptions other)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment, ref Pz.Host.EnvPolicy Env, ref System.String RunId, ref System.DateTimeOffset? RenderTime)
+  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment = null, Pz.Host.EnvPolicy Env = Strict, System.String RunId = "analysis", System.DateTimeOffset? RenderTime = null)
+  property Pz.Host.EnvPolicy Env { get; init; }
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment { get; init; }
+  property System.DateTimeOffset? RenderTime { get; init; }
+  property System.String RunId { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] static class Pz.Host.BuiltinConnectors
+  static Pz.Engine.Execution.ConnectorRegistry CreateRegistry()
+  static field System.Collections.Generic.IReadOnlySet<System.String> PackageIds
+[Experimental] static class Pz.Host.ByteSizeFormat
+  static System.String Format(System.Int64 bytes)
+[Experimental] sealed class Pz.Host.CompileOptions : System.IEquatable<Pz.Host.CompileOptions>
+  System.Boolean Equals(Pz.Host.CompileOptions other)
+  System.Void Deconstruct(ref System.Boolean Anchor)
+  ctor(System.Boolean Anchor = false)
+  property System.Boolean Anchor { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.CompiledProject : System.IEquatable<Pz.Host.CompiledProject>
+  System.Boolean Equals(Pz.Host.CompiledProject other)
+  System.Void Deconstruct(ref Pz.Core.Model.PzProject Project, ref Pz.Core.Dag.CompiledDag Dag)
+  ctor(Pz.Core.Model.PzProject Project, Pz.Core.Dag.CompiledDag Dag)
+  property Pz.Core.Dag.CompiledDag Dag { get; init; }
+  property Pz.Core.Model.PzProject Project { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] static class Pz.Host.EngineFailureMapper
+  static Pz.Core.Validation.PzError Map(System.Exception ex)
+  static Pz.Core.Validation.PzError TryMap(System.Exception ex)
+[Experimental] enum Pz.Host.EnvPolicy : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  Permissive = 1
+  Strict = 0
+[Experimental] sealed class Pz.Host.ExplainResult : System.IEquatable<Pz.Host.ExplainResult>
+  System.Boolean Equals(Pz.Host.ExplainResult other)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzErrorCatalogEntry> Entries, ref Pz.Core.Validation.PzError Error)
+  ctor(System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzErrorCatalogEntry> Entries, Pz.Core.Validation.PzError Error)
+  property Pz.Core.Validation.PzError Error { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzErrorCatalogEntry> Entries { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.HostMessage : System.IEquatable<Pz.Host.HostMessage>
+  System.Boolean Equals(Pz.Host.HostMessage other)
+  System.Void Deconstruct(ref Pz.Host.HostMessageKind Kind, ref System.String Text, ref Pz.Core.Validation.PzWarning Warning)
+  ctor(Pz.Host.HostMessageKind Kind, System.String Text, Pz.Core.Validation.PzWarning Warning = null)
+  property Pz.Core.Validation.PzWarning Warning { get; init; }
+  property Pz.Host.HostMessageKind Kind { get; init; }
+  property System.String Text { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] enum Pz.Host.HostMessageKind : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  Advisory = 2
+  Notice = 0
+  Summary = 3
+  Warning = 1
+[Experimental] sealed class Pz.Host.HostOptions : System.IEquatable<Pz.Host.HostOptions>
+  System.Boolean Equals(Pz.Host.HostOptions other)
+  System.Void Deconstruct(ref System.TimeProvider Time)
+  ctor(System.TimeProvider Time = null)
+  property System.TimeProvider Time { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.HostResult<T> : IEquatable<Pz.Host.HostResult<T>>
+  System.Boolean Equals(Pz.Host.HostResult<T> other)
+  System.Void Deconstruct(ref T Value, ref System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> Errors, ref System.Collections.Generic.IReadOnlyList<Pz.Host.HostMessage> Messages, ref System.Boolean IsFatal, ref System.String Usage, ref System.Boolean NodeFailed)
+  ctor(T Value, System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> Errors, System.Collections.Generic.IReadOnlyList<Pz.Host.HostMessage> Messages, System.Boolean IsFatal = false, System.String Usage = null, System.Boolean NodeFailed = false)
+  property System.Boolean IsFatal { get; init; }
+  property System.Boolean NodeFailed { get; init; }
+  property System.Boolean Ok { get; }
+  property System.Collections.Generic.IEnumerable<System.String> Notices { get; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> Errors { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzWarning> Warnings { get; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Host.HostMessage> Messages { get; init; }
+  property System.String Usage { get; init; }
+  property T Value { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.OpenOptions : System.IEquatable<Pz.Host.OpenOptions>
+  System.Boolean Equals(Pz.Host.OpenOptions other)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides, ref System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError, ref System.Action<Pz.Host.HostMessage> OnMessage, ref System.String StateUrl, ref System.Boolean RecordPhases)
+  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides = null, System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError = null, System.Action<Pz.Host.HostMessage> OnMessage = null, System.String StateUrl = null, System.Boolean RecordPhases = false)
+  property System.Action<Pz.Host.HostMessage> OnMessage { get; init; }
+  property System.Boolean RecordPhases { get; init; }
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides { get; init; }
+  property System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError { get; init; }
+  property System.String StateUrl { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.PlanOptions : System.IEquatable<Pz.Host.PlanOptions>
+  System.Boolean Equals(Pz.Host.PlanOptions other)
+  System.Void Deconstruct(ref System.String[] Names, ref System.String Select, ref System.Boolean All, ref System.Boolean NoLockCheck)
+  ctor(System.String[] Names = null, System.String Select = null, System.Boolean All = false, System.Boolean NoLockCheck = false)
+  property System.Boolean All { get; init; }
+  property System.Boolean NoLockCheck { get; init; }
+  property System.String Select { get; init; }
+  property System.String[] Names { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.PlanReport : System.IEquatable<Pz.Host.PlanReport>
+  System.Boolean Equals(Pz.Host.PlanReport other)
+  System.Void Deconstruct(ref Pz.Core.Model.PzProject Project, ref Pz.Core.Dag.CompiledDag FullDag, ref Pz.Engine.Planning.ExecutionPlan Plan, ref System.Collections.Generic.IReadOnlyList<Pz.Engine.Planning.PlannedNode> Rows, ref System.Boolean FilteredBySelection)
+  ctor(Pz.Core.Model.PzProject Project, Pz.Core.Dag.CompiledDag FullDag, Pz.Engine.Planning.ExecutionPlan Plan, System.Collections.Generic.IReadOnlyList<Pz.Engine.Planning.PlannedNode> Rows, System.Boolean FilteredBySelection)
+  property Pz.Core.Dag.CompiledDag FullDag { get; init; }
+  property Pz.Core.Model.PzProject Project { get; init; }
+  property Pz.Engine.Planning.ExecutionPlan Plan { get; init; }
+  property System.Boolean FilteredBySelection { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Engine.Planning.PlannedNode> Rows { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.PreviewFreshRequest : System.IEquatable<Pz.Host.PreviewFreshRequest>
+  System.Boolean Equals(Pz.Host.PreviewFreshRequest other)
+  System.Void Deconstruct(ref System.String ProjectDir, ref System.String Node, ref System.Int32 Limit, ref System.Int32 Slice, ref System.String VarsJson, ref System.Action<System.String> OnNotice, ref System.Action<Pz.Host.HostMessage> OnMessage)
+  ctor(System.String ProjectDir, System.String Node, System.Int32 Limit, System.Int32 Slice, System.String VarsJson = null, System.Action<System.String> OnNotice = null, System.Action<Pz.Host.HostMessage> OnMessage = null)
+  property System.Action<Pz.Host.HostMessage> OnMessage { get; init; }
+  property System.Action<System.String> OnNotice { get; init; }
+  property System.Int32 Limit { get; init; }
+  property System.Int32 Slice { get; init; }
+  property System.String Node { get; init; }
+  property System.String ProjectDir { get; init; }
+  property System.String VarsJson { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] static class Pz.Host.ProcessSocketRoot
+  static System.ValueTuple<System.String, System.Boolean> Resolve(System.String projectDir, System.String runId)
+[Experimental] sealed class Pz.Host.ProjectSession : System.IAsyncDisposable
+  Pz.Core.Model.PzProject Anchored(Pz.Core.Model.PzProject project)
+  Pz.Host.HostResult<Pz.Host.CompiledProject> Compile(Pz.Host.CompileOptions options = null)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.PlanReport>> PlanAsync(Pz.Host.PlanOptions options, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RetryPlanResult>> PlanRetryAsync(Pz.Host.RetryOptions options, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RunOutcome>> RunAsync(Pz.Host.RunRequest request, Pz.Host.RunObserver observer, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.ValidationReport>> ValidateAsync(Pz.Host.ValidateOptions options, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.ValueTask DisposeAsync()
+  System.Void WriteManifest(Pz.Host.CompiledProject compiled, System.Collections.Generic.IReadOnlyList<Pz.Core.Dag.DagNode> nodes)
+  System.Void WritePlan(Pz.Host.PlanReport report)
+  property Pz.Core.Model.PzProject Project { get; }
+  property System.String ProjectDir { get; }
+  static Pz.Core.Model.PzProject AnchorTo(Pz.Core.Model.PzProject project, System.String projectDir)
+  static System.Collections.Generic.Dictionary<System.String, System.String> SnapshotEnvironment()
+[Experimental] sealed class Pz.Host.PzHost
+  Pz.Host.HostResult<Pz.Contracts.Manifest> Analyze(System.String projectDir, Pz.Host.AnalyzeOptions options = null)
+  Pz.Host.HostResult<Pz.Host.ProjectSession> Open(System.String projectDir, Pz.Host.OpenOptions options = null)
+  Pz.Host.HostResult<Pz.Host.ScaffoldOutcome> Scaffold(System.String name, System.String workingDir, System.String templateId)
+  Pz.Host.HostResult<System.Collections.Generic.IReadOnlyList<Pz.Contracts.RunSummary>> ListRuns(Pz.Engine.Artifacts.IRunArtifactStore store, System.Int32? limit)
+  Pz.Host.StateStores OpenReadyState(Pz.Core.Model.PzProject project, System.String projectDir)
+  Pz.Host.StateStores OpenState(Pz.Core.Model.PzProject project, System.String projectDir, System.String runId = null, System.Threading.CancellationToken ct = null)
+  Pz.Host.StateStores OpenState(Pz.Core.Model.StateConfig state, System.String projectName, System.Collections.Generic.IReadOnlyList<Pz.Core.Model.ConnectionDef> connections, System.String projectDir, System.String runId = null, System.Threading.CancellationToken ct = null)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewFreshAsync(Pz.Host.PreviewFreshRequest request, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Engine.Staging.StagingQueryResult>> QueryStagingAsync(System.String runDir, System.String runId, System.String sql, System.Int32 limit, System.Boolean refuseRedactedRuns, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RestoreOutcome>> RestoreAsync(System.String projectDir, System.Collections.Generic.IReadOnlyList<System.String> feeds, System.Boolean update, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<System.Collections.Generic.IReadOnlyList<Pz.Contracts.ConnectorListing>>> ListConnectorsAsync(System.String projectDir, System.String varsJson, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.RegistryLease> OpenRegistryAsync(Pz.Core.Model.PzProject project, System.String projectDir, Pz.Host.RegistryOptions options, System.Threading.CancellationToken ct)
+  ctor(Pz.Host.HostOptions options = null)
+  static Pz.Core.Validation.PzError UnknownCode(System.String code)
+  static Pz.Host.ExplainResult Explain(System.String code, System.Boolean all)
+  static System.String AmbientIdentityLine(System.String packageDir)
+  static System.String FindLiveRunDir(System.String projectDir)
+  static System.String SanitizeProjectName(System.String raw)
+[Experimental] sealed class Pz.Host.RegistryLease : System.IAsyncDisposable
+  System.Threading.Tasks.ValueTask DisposeAsync()
+  System.Void Deconstruct(ref Pz.Engine.Execution.ConnectorRegistry registry, ref Pz.PackageManagement.Hosting.ConnectorHosts hosts)
+  property Pz.Engine.Execution.ConnectorRegistry Registry { get; }
+  property Pz.PackageManagement.Hosting.ConnectorHosts Hosts { get; }
+[Experimental] sealed class Pz.Host.RegistryOptions : System.IEquatable<Pz.Host.RegistryOptions>
+  System.Boolean Equals(Pz.Host.RegistryOptions other)
+  System.Void Deconstruct(ref System.Boolean NoLockCheck, ref System.String RunId, ref Pz.PackageManagement.ProcessHosting.HostTelemetry Telemetry, ref System.Action<System.String, System.String, System.String> ConnectorLog, ref System.Action<Pz.Host.HostMessage> OnMessage)
+  ctor(System.Boolean NoLockCheck = false, System.String RunId = null, Pz.PackageManagement.ProcessHosting.HostTelemetry Telemetry = null, System.Action<System.String, System.String, System.String> ConnectorLog = null, System.Action<Pz.Host.HostMessage> OnMessage = null)
+  property Pz.PackageManagement.ProcessHosting.HostTelemetry Telemetry { get; init; }
+  property System.Action<Pz.Host.HostMessage> OnMessage { get; init; }
+  property System.Action<System.String, System.String, System.String> ConnectorLog { get; init; }
+  property System.Boolean NoLockCheck { get; init; }
+  property System.String RunId { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.RestoreOutcome : System.IEquatable<Pz.Host.RestoreOutcome>
+  System.Boolean Equals(Pz.Host.RestoreOutcome other)
+  System.Void Deconstruct(ref System.Int32 Restored)
+  ctor(System.Int32 Restored)
+  property System.Int32 Restored { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.RetryOptions : System.IEquatable<Pz.Host.RetryOptions>
+  System.Boolean Equals(Pz.Host.RetryOptions other)
+  System.Void Deconstruct(ref System.Boolean FullRefresh)
+  ctor(System.Boolean FullRefresh)
+  property System.Boolean FullRefresh { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.RetryPlan : System.IEquatable<Pz.Host.RetryPlan>
+  System.Boolean Equals(Pz.Host.RetryPlan other)
+  System.Void Deconstruct(ref Pz.Engine.Artifacts.PriorRun Prior, ref System.Collections.Generic.IReadOnlySet<Pz.Core.Dag.NodeId> Selection, ref Pz.Engine.Execution.ReuseManifest Reuse, ref System.Collections.Generic.IReadOnlyList<Pz.Engine.Execution.NodeResult> CarriedForward)
+  ctor(Pz.Engine.Artifacts.PriorRun Prior, System.Collections.Generic.IReadOnlySet<Pz.Core.Dag.NodeId> Selection, Pz.Engine.Execution.ReuseManifest Reuse, System.Collections.Generic.IReadOnlyList<Pz.Engine.Execution.NodeResult> CarriedForward)
+  property Pz.Engine.Artifacts.PriorRun Prior { get; init; }
+  property Pz.Engine.Execution.ReuseManifest Reuse { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Engine.Execution.NodeResult> CarriedForward { get; init; }
+  property System.Collections.Generic.IReadOnlySet<Pz.Core.Dag.NodeId> Selection { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.RetryPlanResult : System.IEquatable<Pz.Host.RetryPlanResult>
+  System.Boolean Equals(Pz.Host.RetryPlanResult other)
+  System.Void Deconstruct(ref Pz.Host.RetryPlan Plan, ref System.String NothingToRetry, ref System.Collections.Generic.IReadOnlyList<System.String> ChangedNodeNotices)
+  ctor(Pz.Host.RetryPlan Plan, System.String NothingToRetry, System.Collections.Generic.IReadOnlyList<System.String> ChangedNodeNotices)
+  property Pz.Host.RetryPlan Plan { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> ChangedNodeNotices { get; init; }
+  property System.String NothingToRetry { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] enum Pz.Host.RunExit : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  Fatal = 2
+  NodeFailures = 1
+  NothingToRun = 4
+  Refused = 3
+  Succeeded = 0
+[Experimental] enum Pz.Host.RunMode : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  Run = 0
+  Test = 1
+[Experimental] sealed class Pz.Host.RunObserver : System.IEquatable<Pz.Host.RunObserver>
+  System.Boolean Equals(Pz.Host.RunObserver other)
+  System.Void Deconstruct(ref System.Func<Pz.Diagnostics.Rendering.IEventRenderer> CreateRenderer)
+  ctor(System.Func<Pz.Diagnostics.Rendering.IEventRenderer> CreateRenderer)
+  property System.Func<Pz.Diagnostics.Rendering.IEventRenderer> CreateRenderer { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.RunOutcome : System.IEquatable<Pz.Host.RunOutcome>
+  System.Boolean Equals(Pz.Host.RunOutcome other)
+  System.Void Deconstruct(ref System.String RunId, ref Pz.Host.RunExit Exit, ref Pz.Engine.Dispatch.RunStatus? Status, ref System.Collections.Generic.IReadOnlyList<Pz.Engine.Execution.NodeResult> Nodes)
+  ctor(System.String RunId, Pz.Host.RunExit Exit, Pz.Engine.Dispatch.RunStatus? Status, System.Collections.Generic.IReadOnlyList<Pz.Engine.Execution.NodeResult> Nodes)
+  property Pz.Engine.Dispatch.RunStatus? Status { get; init; }
+  property Pz.Host.RunExit Exit { get; init; }
+  property System.Boolean Escaped { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzWarning> RunWarnings { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Engine.Execution.NodeResult> Nodes { get; init; }
+  property System.String Note { get; init; }
+  property System.String RunId { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.RunRequest : System.IEquatable<Pz.Host.RunRequest>
+  System.Boolean Equals(Pz.Host.RunRequest other)
+  ctor()
+  property Pz.Host.RetryPlan Retry { get; init; }
+  property Pz.Host.RunMode Mode { get; init; }
+  property Pz.Host.TelemetryOptions Telemetry { get; init; }
+  property System.Boolean All { get; init; }
+  property System.Boolean FailFast { get; init; }
+  property System.Boolean FullRefresh { get; init; }
+  property System.Boolean LogSql { get; init; }
+  property System.Boolean NoLockCheck { get; init; }
+  property System.String Select { get; init; }
+  property System.String TraceParent { get; init; }
+  property System.String TraceState { get; init; }
+  property System.String[] Names { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] static class Pz.Host.RunSelection
+  static System.Collections.Generic.IReadOnlySet<Pz.Core.Dag.NodeId> Resolve(Pz.Core.Dag.CompiledDag fullDag, System.Collections.Generic.IReadOnlyList<System.String> names, System.String select, System.Boolean all, System.Boolean gateBareMultiFlow)
+  static System.Collections.Generic.IReadOnlySet<Pz.Core.Dag.NodeId> Resolve(Pz.Core.Dag.CompiledDag fullDag, System.String select)
+[Experimental] sealed class Pz.Host.ScaffoldOutcome : System.IEquatable<Pz.Host.ScaffoldOutcome>
+  System.Boolean Equals(Pz.Host.ScaffoldOutcome other)
+  System.Void Deconstruct(ref System.String ProjectName, ref System.String TargetDir)
+  ctor(System.String ProjectName, System.String TargetDir)
+  property System.String ProjectName { get; init; }
+  property System.String TargetDir { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.SqlEventRenderer : Pz.Diagnostics.Rendering.IEventRenderer, System.IAsyncDisposable
+  System.Threading.Tasks.ValueTask DisposeAsync()
+  System.Void Render(Pz.Diagnostics.Events.RunEvent evt)
+  ctor(Pz.State.SqlServer.SqlEventSink sink)
+  property System.Int64 Dropped { get; }
+[Experimental] sealed class Pz.Host.StateReaders : System.IEquatable<Pz.Host.StateReaders>
+  System.Boolean Equals(Pz.Host.StateReaders other)
+  System.Void Deconstruct(ref Pz.Engine.State.WatermarkStore Watermarks, ref Pz.Engine.State.SyncStateStore SyncState, ref Pz.Engine.State.SchemaBaselineStore Schemas, ref Pz.Engine.Artifacts.IRunArtifactStore Artifacts)
+  ctor(Pz.Engine.State.WatermarkStore Watermarks, Pz.Engine.State.SyncStateStore SyncState, Pz.Engine.State.SchemaBaselineStore Schemas, Pz.Engine.Artifacts.IRunArtifactStore Artifacts)
+  property Pz.Engine.Artifacts.IRunArtifactStore Artifacts { get; init; }
+  property Pz.Engine.State.SchemaBaselineStore Schemas { get; init; }
+  property Pz.Engine.State.SyncStateStore SyncState { get; init; }
+  property Pz.Engine.State.WatermarkStore Watermarks { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.StateStores : System.IEquatable<Pz.Host.StateStores>
+  System.Boolean Equals(Pz.Host.StateStores other)
+  System.Void Deconstruct(ref Pz.Engine.State.WatermarkStore Watermarks, ref Pz.Engine.State.SchemaBaselineStore Schemas, ref Pz.Engine.State.SyncStateStore SyncState, ref Pz.Engine.Artifacts.IRunArtifactStore Artifacts, ref Pz.State.SqlServer.SqlEventSink Events, ref System.String Description, ref System.Action EnsureSchema, ref System.Action RequireCurrentSchema)
+  ctor(Pz.Engine.State.WatermarkStore Watermarks, Pz.Engine.State.SchemaBaselineStore Schemas, Pz.Engine.State.SyncStateStore SyncState, Pz.Engine.Artifacts.IRunArtifactStore Artifacts, Pz.State.SqlServer.SqlEventSink Events, System.String Description, System.Action EnsureSchema, System.Action RequireCurrentSchema)
+  property Pz.Engine.Artifacts.IRunArtifactStore Artifacts { get; init; }
+  property Pz.Engine.State.SchemaBaselineStore Schemas { get; init; }
+  property Pz.Engine.State.SyncStateStore SyncState { get; init; }
+  property Pz.Engine.State.WatermarkStore Watermarks { get; init; }
+  property Pz.Host.StateReaders Readers { get; }
+  property Pz.State.SqlServer.SqlEventSink Events { get; init; }
+  property System.Action EnsureSchema { get; init; }
+  property System.Action RequireCurrentSchema { get; init; }
+  property System.String Description { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.TelemetryOptions : System.IEquatable<Pz.Host.TelemetryOptions>
+  System.Boolean Equals(Pz.Host.TelemetryOptions other)
+  System.Void Deconstruct(ref Pz.Host.TelemetryProtocol Protocol, ref System.Uri Endpoint, ref System.Uri TracesEndpoint, ref System.Uri MetricsEndpoint, ref System.String HeadersFile)
+  ctor(Pz.Host.TelemetryProtocol Protocol, System.Uri Endpoint, System.Uri TracesEndpoint, System.Uri MetricsEndpoint, System.String HeadersFile)
+  property Pz.Host.TelemetryProtocol Protocol { get; init; }
+  property System.Boolean IsOn { get; }
+  property System.String HeadersFile { get; init; }
+  property System.Uri Endpoint { get; init; }
+  property System.Uri MetricsEndpoint { get; init; }
+  property System.Uri TracesEndpoint { get; init; }
+  static field Pz.Host.TelemetryOptions Off
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] enum Pz.Host.TelemetryProtocol : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  Grpc = 0
+  HttpProtobuf = 1
+[Experimental] static class Pz.Host.TemplateCatalog
+  static Pz.Host.TemplateInfo Find(System.String id)
+  static field System.Collections.Generic.IReadOnlyList<Pz.Host.TemplateInfo> All
+  static field System.String DefaultId
+[Experimental] sealed class Pz.Host.TemplateInfo : System.IEquatable<Pz.Host.TemplateInfo>
+  System.Boolean Equals(Pz.Host.TemplateInfo other)
+  System.Void Deconstruct(ref System.String Id, ref System.String Summary, ref Pz.Host.TemplateRunnability Runnability, ref System.String NextSteps)
+  ctor(System.String Id, System.String Summary, Pz.Host.TemplateRunnability Runnability, System.String NextSteps)
+  property Pz.Host.TemplateRunnability Runnability { get; init; }
+  property System.String Id { get; init; }
+  property System.String NextSteps { get; init; }
+  property System.String Summary { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] enum Pz.Host.TemplateRunnability : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  NeedsDatabase = 3
+  NeedsNetwork = 2
+  Nothing = 0
+  Offline = 1
+[Experimental] sealed class Pz.Host.ValidateOptions : System.IEquatable<Pz.Host.ValidateOptions>
+  System.Boolean Equals(Pz.Host.ValidateOptions other)
+  System.Void Deconstruct(ref System.Boolean Connect, ref System.Boolean NoLockCheck, ref System.Boolean WriteSchemaCache)
+  ctor(System.Boolean Connect, System.Boolean NoLockCheck = false, System.Boolean WriteSchemaCache = false)
+  property System.Boolean Connect { get; init; }
+  property System.Boolean NoLockCheck { get; init; }
+  property System.Boolean WriteSchemaCache { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.ValidationReport : System.IEquatable<Pz.Host.ValidationReport>
+  System.Boolean Equals(Pz.Host.ValidationReport other)
+  System.Void Deconstruct(ref System.Int32 Pipelines, ref System.Int32 ConnectionsChecked, ref System.Collections.Generic.IReadOnlyList<System.String> UndeclaredDatasets)
+  ctor(System.Int32 Pipelines, System.Int32 ConnectionsChecked, System.Collections.Generic.IReadOnlyList<System.String> UndeclaredDatasets)
+  property System.Collections.Generic.IReadOnlyList<System.String> UndeclaredDatasets { get; init; }
+  property System.Int32 ConnectionsChecked { get; init; }
+  property System.Int32 Pipelines { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] static class Pz.Host.VarOverrides
+  static System.Collections.Generic.Dictionary<System.String, System.Object> Parse(System.String json)
