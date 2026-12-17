@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Pz.Engine.Preview;
+namespace Pz.Contracts;
 
 /// <summary>The one writer of sampled cells, shared by <c>pz preview</c>, <c>pz staging query</c> and the MCP
 /// data tools, so every surface prints a value the same way.</summary>

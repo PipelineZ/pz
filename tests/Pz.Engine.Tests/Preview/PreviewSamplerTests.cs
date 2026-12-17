@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using Pz.DuckDb;
 using Pz.Engine.Preview;
 

@@ -112,6 +112,7 @@ DuckDB is the buffer manager — the .NET side only ever holds in-flight Arrow b
 | Project | Responsibility |
 |---|---|
 | `src/Pz.Cli` | verbs, console rendering, exit codes (0 ok, 1 node failures, 2 config/validation, 3 fatal) |
+| `src/Pz.Contracts` | the wire shapes every consumer reads (diagnostic, MCP envelope, preview rows, run summary) and their byte-stable writers; BCL only, no project references; the base of the published surface |
 | `src/Pz.Core` | project model, YAML/SQL parsing, Scriban templating, DAG compilation, validation |
 | `src/Pz.Engine` | dispatcher, node executors, retries, run artifacts, watermark state (`Pz.Engine/State`) |
 | `src/Pz.DuckDb` | DuckDB interop (Arrow ingest/export, query, EXPLAIN) behind an interface |

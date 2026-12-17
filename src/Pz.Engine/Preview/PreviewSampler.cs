@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using Apache.Arrow;
 using Pz.DuckDb;
 

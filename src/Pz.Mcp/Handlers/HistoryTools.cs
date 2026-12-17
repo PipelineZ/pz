@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using Pz.Core.Validation;
 using Pz.Engine.Artifacts;
 
@@ -25,7 +26,7 @@ internal static class HistoryTools
             var stores = services.CreateStateStores(project, projectDir);
             // The store is read lazily, so a remote one can fail part-way through: nothing is written
             // until every row is in hand, since half a history reads as the whole of it.
-            var runs = stores.Artifacts.ReadAllNewestFirst().Take(limit).Select(RunSummary.From).ToList();
+            var runs = stores.Artifacts.ReadAllNewestFirst().Take(limit).Select(RunSummaries.From).ToList();
             return ToolEnvelope.Ok(json =>
             {
                 json.WriteStartObject("result");

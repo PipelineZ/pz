@@ -24,6 +24,7 @@
     <Project Path="src/Pz.Connectors.TestKit/Pz.Connectors.TestKit.csproj" />
     <Project Path="src/Pz.Connectors.Toolkit/Pz.Connectors.Toolkit.csproj" />
     <Project Path="src/Pz.Core/Pz.Core.csproj" />
+    <Project Path="src/Pz.Contracts/Pz.Contracts.csproj" />
     <Project Path="src/Pz.Diagnostics/Pz.Diagnostics.csproj" />
     <Project Path="src/Pz.DuckDb/Pz.DuckDb.csproj" />
     <Project Path="src/Pz.Engine/Pz.Engine.csproj" />
@@ -56,6 +57,7 @@
     <Project Path="tests/Pz.Connectors.TestKit.Tests/Pz.Connectors.TestKit.Tests.csproj" />
     <Project Path="tests/Pz.Connectors.Toolkit.Tests/Pz.Connectors.Toolkit.Tests.csproj" />
     <Project Path="tests/Pz.Core.Tests/Pz.Core.Tests.csproj" />
+    <Project Path="tests/Pz.Contracts.Tests/Pz.Contracts.Tests.csproj" />
     <Project Path="tests/Pz.Diagnostics.Tests/Pz.Diagnostics.Tests.csproj" />
     <Project Path="tests/Pz.DuckDb.Tests/Pz.DuckDb.Tests.csproj" />
     <Project Path="tests/Pz.Engine.Tests/Pz.Engine.Tests.csproj" />

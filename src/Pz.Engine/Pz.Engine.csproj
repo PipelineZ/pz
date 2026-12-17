@@ -9,6 +9,7 @@
     <ProjectReference Include="..\Pz.Core\Pz.Core.csproj" />
     <ProjectReference Include="..\Pz.DuckDb\Pz.DuckDb.csproj" />
     <ProjectReference Include="..\Pz.Diagnostics\Pz.Diagnostics.csproj" />
+    <ProjectReference Include="..\Pz.Contracts\Pz.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
