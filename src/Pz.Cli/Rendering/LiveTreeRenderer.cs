@@ -107,7 +107,7 @@ public sealed class LiveTreeRenderer : IEventRenderer, IDisposable
                     {
                         driftRow.DriftWarning =
                             $"drift: {e.Connection}.{e.Entity} ({e.Policy}): " +
-                            $"{string.Join(", ", e.Changes.Select(ConsoleRenderer.FormatChange))}";
+                            $"{string.Join(", ", e.Changes.Select(DriftChangeFormat.Format))}";
                     }
 
                     break;
