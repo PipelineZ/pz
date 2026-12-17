@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using System.Text.Json;
 using Pz.Cli.Commands;
 using Pz.Core.Validation;

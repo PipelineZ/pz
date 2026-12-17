@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- The wire shapes every consumer reads: BCL only, no project or package references. Internal
+         for now (ships inside the Pz.Cli tool package); it becomes a published package when the
+         host contracts are released. -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Pz.Contracts.Tests" />
+  </ItemGroup>
+
+</Project>

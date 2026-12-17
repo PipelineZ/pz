@@ -1,4 +1,4 @@
-namespace Pz.Engine.Preview;
+namespace Pz.Contracts;
 
 /// <summary>How a preview cell is written to JSON: as a number, a boolean, null, or a string.</summary>
 public enum PreviewCellKind { Null, Number, Boolean, Text }

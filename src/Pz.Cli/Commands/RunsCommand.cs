@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using System.Buffers;
 using System.CommandLine;
 using System.Globalization;
@@ -77,7 +78,7 @@ internal static class RunsCommand
         List<RunSummary> rows;
         try
         {
-            rows = runs.Select(RunSummary.From).ToList();
+            rows = runs.Select(RunSummaries.From).ToList();
         }
         catch (PzConfigException ex)
         {

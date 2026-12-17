@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pz.Contracts;
 using Pz.Core.Dag;
 using Pz.Core.Model;
 using Pz.Core.Validation;
@@ -10,52 +11,16 @@ namespace Pz.Mcp;
 internal static class EnvelopeJson
 {
     /// <summary>The <c>errors</c> array: code/message/file?/line?/next_step.</summary>
-    internal static void WriteErrors(Utf8JsonWriter json, IReadOnlyList<PzError> errors)
-    {
-        json.WriteStartArray("errors");
-        foreach (var e in errors)
-        {
-            json.WriteStartObject();
-            json.WriteString("code", e.Code);
-            json.WriteString("message", e.Message);
-            if (e.File is { } file) { json.WriteString("file", file); }
-            if (e.Line is { } line) { json.WriteNumber("line", line); }
-            json.WriteString("next_step", e.Hint);
-            json.WriteEndObject();
-        }
-
-        json.WriteEndArray();
-    }
+    internal static void WriteErrors(Utf8JsonWriter json, IReadOnlyList<PzError> errors) =>
+        DiagnosticsJson.WriteErrors(json, [.. errors.Select(ToDiagnostic)]);
 
     /// <summary>The <c>warnings</c> array: code/message/file?/line?/hint?.</summary>
-    internal static void WriteWarnings(Utf8JsonWriter json, IReadOnlyList<PzWarning> warnings)
-    {
-        json.WriteStartArray("warnings");
-        foreach (var w in warnings)
-        {
-            json.WriteStartObject();
-            json.WriteString("code", w.Code);
-            json.WriteString("message", w.Message);
-            if (w.File is { } file)
-            {
-                json.WriteString("file", file);
-            }
+    internal static void WriteWarnings(Utf8JsonWriter json, IReadOnlyList<PzWarning> warnings) =>
+        DiagnosticsJson.WriteWarnings(json, [.. warnings.Select(ToDiagnostic)]);
 
-            if (w.Line is { } line)
-            {
-                json.WriteNumber("line", line);
-            }
+    internal static Diagnostic ToDiagnostic(PzError e) => new(e.Code, e.Message, e.File, e.Line, e.Hint);
 
-            if (w.Hint is { } hint)
-            {
-                json.WriteString("hint", hint);
-            }
-
-            json.WriteEndObject();
-        }
-
-        json.WriteEndArray();
-    }
+    internal static Diagnostic ToDiagnostic(PzWarning w) => new(w.Code, w.Message, w.File, w.Line, w.Hint);
 
     internal static void WriteStringArray(Utf8JsonWriter json, string propertyName, IReadOnlyList<string> values)
     {
