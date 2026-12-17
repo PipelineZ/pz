@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/diagnostic/v1.json",
+  "title": "pz diagnostic",
+  "description": "One entry of an envelope's errors or warnings array. An error carries next_step, a warning carries an optional hint.",
+  "type": "object",
+  "required": ["code", "message"],
+  "properties": {
+    "code": { "type": "string", "pattern": "^PZ[0-9]{4}$" },
+    "message": { "type": "string" },
+    "file": { "type": "string" },
+    "line": { "type": "integer" },
+    "next_step": { "type": "string" },
+    "hint": { "type": "string" }
+  }
+}
