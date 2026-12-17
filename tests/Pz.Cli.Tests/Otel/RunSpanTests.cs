@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Pz.Cli.Commands;
@@ -32,7 +33,7 @@ public sealed class RunSpanTests
             using (clock.Begin(RunPhaseClock.Compile)) { }
             var id = Guid.NewGuid().ToString("N");
 
-            using (var run = RunCommand.StartRunActivity(null, clock.StartedAt)!)
+            using (var run = RunTrace.StartRunActivity(null, clock.StartedAt)!)
             {
                 run.SetTag("pz.run.id", id);
                 clock.AttachRunSpan(run);
@@ -60,7 +61,7 @@ public sealed class RunSpanTests
         {
             var clock = new RunPhaseClock(TimeProvider.System);
             var id = Guid.NewGuid().ToString("N");
-            using (var run = RunCommand.StartRunActivity(null, clock.StartedAt)!)
+            using (var run = RunTrace.StartRunActivity(null, clock.StartedAt)!)
             {
                 run.SetTag("pz.run.id", id);
                 clock.AttachRunSpan(run);
@@ -86,7 +87,7 @@ public sealed class RunSpanTests
         {
             var clock = new RunPhaseClock(TimeProvider.System);
             var id = Guid.NewGuid().ToString("N");
-            using (var run = RunCommand.StartRunActivity(null, clock.StartedAt)!)
+            using (var run = RunTrace.StartRunActivity(null, clock.StartedAt)!)
             {
                 run.SetTag("pz.run.id", id);
                 using var guard = new RunSpanGuard(run, clock);
@@ -109,7 +110,7 @@ public sealed class RunSpanTests
         {
             var clock = new RunPhaseClock(TimeProvider.System);
             var id = Guid.NewGuid().ToString("N");
-            using (var run = RunCommand.StartRunActivity(null, clock.StartedAt)!)
+            using (var run = RunTrace.StartRunActivity(null, clock.StartedAt)!)
             {
                 run.SetTag("pz.run.id", id);
                 using var guard = new RunSpanGuard(run, clock);
@@ -129,7 +130,7 @@ public sealed class RunSpanTests
         {
             var clock = new RunPhaseClock(TimeProvider.System);
             var id = Guid.NewGuid().ToString("N");
-            using (var run = RunCommand.StartRunActivity(null, clock.StartedAt)!)
+            using (var run = RunTrace.StartRunActivity(null, clock.StartedAt)!)
             {
                 run.SetTag("pz.run.id", id);
                 using var guard = new RunSpanGuard(run, clock);

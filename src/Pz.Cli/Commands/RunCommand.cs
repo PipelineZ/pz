@@ -182,7 +182,7 @@ internal static class RunCommand
     /// <summary>One `pz run`: load, compile, dry-compile, select, then <see cref="ExecuteRun"/>.</summary>
     private static async Task<int> ExecutePass(
         string projectDir, string? varsJson, string[] names, string? select, bool all, bool failFast,
-        bool noLockCheck, string logFormat, OtelOptions otel, string? stateUrlRaw, bool fullRefresh,
+        bool noLockCheck, string logFormat, TelemetryOptions otel, string? stateUrlRaw, bool fullRefresh,
         Action<IReadOnlyList<NodeResult>>? onResults, CancellationToken ct, bool logSql)
     {
         var phases = new RunPhaseClock(TimeProvider.System);
@@ -292,7 +292,7 @@ internal static class RunCommand
     internal static async Task<int> ExecuteRun(
         PzProject project, CompiledDag fullDag, string projectDir, IReadOnlySet<NodeId>? selection, bool failFast,
         bool noLockCheck, string logFormat, CancellationToken ct,
-        TimeSpan? drainTimeout = null, Func<IEventRenderer>? rendererFactory = null, OtelOptions? otel = null,
+        TimeSpan? drainTimeout = null, Func<IEventRenderer>? rendererFactory = null, TelemetryOptions? otel = null,
         bool fullRefresh = false, ReuseManifest? reuse = null, IReadOnlyList<NodeResult>? carriedForward = null,
         ICollection<string>? runtimeNotices = null, Action<string>? onRunId = null,
         Action<IReadOnlyList<NodeResult>>? onResults = null, RunPhaseClock? phases = null, bool logSql = false,
@@ -309,7 +309,7 @@ internal static class RunCommand
         {
             return await ExecuteRunCore(
                 project, fullDag, projectDir, selection, failFast, noLockCheck, logFormat, stop.Token, drainTimeout,
-                rendererFactory, otel ?? OtelOptions.Off, fullRefresh, reuse, carriedForward, runtimeNotices, onRunId,
+                rendererFactory, otel ?? TelemetryOptions.Off, fullRefresh, reuse, carriedForward, runtimeNotices, onRunId,
                 onResults, phases, logSql, readOnly);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -323,7 +323,7 @@ internal static class RunCommand
     private static async Task<int> ExecuteRunCore(
         PzProject project, CompiledDag fullDag, string projectDir, IReadOnlySet<NodeId>? selection, bool failFast,
         bool noLockCheck, string logFormat, CancellationToken ct,
-        TimeSpan? drainTimeout, Func<IEventRenderer>? rendererFactory, OtelOptions otelOptions,
+        TimeSpan? drainTimeout, Func<IEventRenderer>? rendererFactory, TelemetryOptions otelOptions,
         bool fullRefresh, ReuseManifest? reuse, IReadOnlyList<NodeResult>? carriedForward,
         ICollection<string>? runtimeNotices, Action<string>? onRunId = null,
         Action<IReadOnlyList<NodeResult>>? onResults = null, RunPhaseClock? phases = null, bool logSql = false,
@@ -395,11 +395,11 @@ internal static class RunCommand
         // spawn so every RPC the plan phase issues (handshake, configure, plan) joins this trace rather
         // than starting one of its own; RunOrchestrator parents each node span on it. A caller's
         // TRACEPARENT makes this span a child in the caller's trace (see ResolveTraceParent).
-        var traceParent = ResolveTraceParent(
+        var traceParent = RunTrace.ResolveTraceParent(
             Environment.GetEnvironmentVariable("TRACEPARENT"), Environment.GetEnvironmentVariable("TRACESTATE"),
             out var traceParentNote);
         phases ??= new RunPhaseClock(TimeProvider.System);
-        using var runActivity = StartRunActivity(traceParent, phases.StartedAt);
+        using var runActivity = RunTrace.StartRunActivity(traceParent, phases.StartedAt);
         // Declared after the run span so it disposes first, while the span is still open.
         using var runSpan = new RunSpanGuard(runActivity, phases);
         phases.AttachRunSpan(runActivity);
@@ -516,7 +516,8 @@ internal static class RunCommand
         // callbacks onto the bus for whichever renderer --log-format selected. Writes go through
         // backends.Artifacts (Local or SQL).
         var startedAtIso = ArtifactTimestamp.Render(startedAt.UtcDateTime);
-        var snapshotEvents = new SnapshotRunEvents(backends.Artifacts, runId, startedAtIso, readOnly ? "test" : null);
+        var snapshotEvents = new SnapshotRunEvents(backends.Artifacts, runId, startedAtIso, readOnly ? "test" : null,
+            onWarning: warning => Console.Error.WriteLine($"warning: {warning}"));
         var bus = new RunEventBus();
         var publisher = new RunEventPublisher(bus, runId, TimeProvider.System, phases);
         var events = new CompositeRunEvents(snapshotEvents, publisher);
@@ -920,9 +921,9 @@ internal static class RunCommand
     /// into a usage error; with no flag, the variables are read instead. Ambient OTEL_EXPORTER_OTLP_* protocol/endpoint
     /// variables are never read (every exporter option is set in code). Mixed settings are usage errors, never
     /// silently ignored. A relative headers file is made absolute, since connectors run in their own directories.</summary>
-    internal static bool TryResolveOtel(OtelRaw flags, Func<string, string?> env, out OtelOptions options, out string? error)
+    internal static bool TryResolveOtel(OtelRaw flags, Func<string, string?> env, out TelemetryOptions options, out string? error)
     {
-        options = OtelOptions.Off;
+        options = TelemetryOptions.Off;
         static string? Blank(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
         var anyFlag = new[] { flags.Protocol, flags.Endpoint, flags.TracesEndpoint, flags.MetricsEndpoint, flags.HeadersFile }
             .Any(v => !string.IsNullOrWhiteSpace(v));
@@ -934,11 +935,11 @@ internal static class RunCommand
         var metricsRaw = Pick(flags.MetricsEndpoint, "PZ_OTEL_METRICS_ENDPOINT");
         var headersFile = Pick(flags.HeadersFile, "PZ_OTEL_HEADERS_FILE") is { } h ? Path.GetFullPath(h) : null;
 
-        OtelProtocol protocol;
+        TelemetryProtocol protocol;
         switch (protocolRaw)
         {
-            case null or "grpc": protocol = OtelProtocol.Grpc; break;
-            case "http/protobuf": protocol = OtelProtocol.HttpProtobuf; break;
+            case null or "grpc": protocol = TelemetryProtocol.Grpc; break;
+            case "http/protobuf": protocol = TelemetryProtocol.HttpProtobuf; break;
             default: error = $"invalid --otel-protocol value '{protocolRaw}' (expected 'grpc' or 'http/protobuf')"; return false;
         }
 
@@ -946,19 +947,19 @@ internal static class RunCommand
             || !TryUrl("--otel-traces-endpoint", tracesRaw, out var traces, out error)
             || !TryUrl("--otel-metrics-endpoint", metricsRaw, out var metrics, out error)) return false;
 
-        if (protocol == OtelProtocol.HttpProtobuf && endpoint is not null)
+        if (protocol == TelemetryProtocol.HttpProtobuf && endpoint is not null)
         {
             error = "--otel-endpoint is for grpc; with --otel-protocol http/protobuf set --otel-traces-endpoint and/or --otel-metrics-endpoint";
             return false;
         }
-        if (protocol == OtelProtocol.Grpc)
+        if (protocol == TelemetryProtocol.Grpc)
         {
             if (traces is not null) { error = "--otel-traces-endpoint needs --otel-protocol http/protobuf"; return false; }
             if (metrics is not null) { error = "--otel-metrics-endpoint needs --otel-protocol http/protobuf"; return false; }
             if (headersFile is not null) { error = "--otel-headers-file needs --otel-protocol http/protobuf"; return false; }
         }
 
-        options = new OtelOptions(protocol, endpoint, traces, metrics, headersFile);
+        options = new TelemetryOptions(protocol, endpoint, traces, metrics, headersFile);
         error = null;
         return true;
     }
@@ -976,30 +977,4 @@ internal static class RunCommand
         error = $"invalid {flag} value '{raw}' (expected an absolute http(s) URL)";
         return false;
     }
-
-    /// <summary>The caller's trace context from <c>TRACEPARENT</c> / <c>TRACESTATE</c> (the OpenTelemetry
-    /// environment-carrier convention), so a run started by an orchestrator joins that orchestrator's trace
-    /// instead of opening one of its own. The caller's sampling decision is honored: an unsampled parent (flags
-    /// <c>00</c>) means pz exports no spans for the run, metrics still flow. Null when unset. An unparseable value comes back through
-    /// <paramref name="invalidNote"/> and is ignored: a malformed header must never fail a run.</summary>
-    internal static ActivityContext? ResolveTraceParent(string? traceparent, string? tracestate, out string? invalidNote)
-    {
-        invalidNote = null;
-        if (string.IsNullOrWhiteSpace(traceparent)) return null;
-        var state = string.IsNullOrWhiteSpace(tracestate) ? null : tracestate.Trim();
-        if (ActivityContext.TryParse(traceparent.Trim(), state, isRemote: true, out var context))
-            return context;
-        invalidNote = $"ignoring TRACEPARENT '{traceparent}': not a W3C traceparent, so this run starts its own trace";
-        return null;
-    }
-
-    /// <summary>The run's root span, parented on the caller's context when there is one. A no-op null when no
-    /// listener is registered (OTel not configured), like every other span in the engine. Back-dated to the run's
-    /// first phase when a start time is given.</summary>
-    internal static Activity? StartRunActivity(ActivityContext? parent, DateTimeOffset startTime = default) =>
-        parent is { } context
-            ? PzActivitySource.Instance.StartActivity("run", ActivityKind.Internal, context, startTime: startTime)
-            : PzActivitySource.Instance.StartActivity("run", ActivityKind.Internal, default(ActivityContext),
-                startTime: startTime);
-
 }

@@ -6,7 +6,7 @@ using Pz.Engine.Execution;
 using Pz.Engine.Dispatch;
 using Pz.State.SqlServer;
 
-namespace Pz.Cli.Commands;
+namespace Pz.Host;
 
 /// <summary>The crash-safe incremental run-artifact snapshot path: a first-class
 /// <see cref="IRunEvents"/> target registered directly on <see cref="CompositeRunEvents"/> alongside
@@ -14,8 +14,8 @@ namespace Pz.Cli.Commands;
 /// depends on the bus/renderer machinery being alive or healthy.
 ///
 /// Console/NDJSON line printing belongs to the bus renderers
-/// (<c>ConsoleRenderer</c>/<c>JsonRenderer</c>/<c>LiveTreeRenderer</c>) — this class touches
-/// <see cref="Console"/> only for the write-failure warning, never for progress output.
+/// (<c>ConsoleRenderer</c>/<c>JsonRenderer</c>/<c>LiveTreeRenderer</c>) — this class says nothing itself:
+/// the write-failure warning goes to <c>onWarning</c>, which the run turns into an advisory message.
 ///
 /// Writes go through <see cref="IRunArtifactStore"/> (Local or SQL, whichever <c>StateBackendFactory</c>
 /// resolved); <paramref name="runId"/>/<paramref name="startedAtIso"/> live here rather than in the
@@ -24,14 +24,14 @@ namespace Pz.Cli.Commands;
 ///
 /// A snapshot write failure (e.g. disk full, or an unreachable SQL store) must
 /// not silently disable crash-safety, but it also must not kill the run — <see cref="TryWriteSnapshot"/>
-/// swallows the write failure and prints a one-time latched warning to stderr instead.
-/// <c>RunCommand.ExecuteRun</c> also calls <see cref="TryWriteSnapshot"/> directly for the final
+/// swallows the write failure and reports a one-time latched warning instead.
+/// The run's finalisation also calls <see cref="TryWriteSnapshot"/> directly for the final
 /// terminal-status snapshot, sharing the same latch so a persistently broken writer only warns once
 /// across the whole run. Internal (rather than private-nested) and visible to Pz.Cli.Tests so the failure
 /// path can be exercised directly without depending on the random per-run directory name.
 /// <paramref name="command"/> rides every snapshot, so even a test interrupted mid-run reads back as a test.</summary>
 internal sealed class SnapshotRunEvents(IRunArtifactStore artifacts, string runId, string startedAtIso,
-    string? command = null) : IRunEvents
+    string? command = null, Action<string>? onWarning = null) : IRunEvents
 {
     private readonly List<NodeResult> _completed = [];
     private readonly Lock _gate = new();
@@ -88,8 +88,8 @@ internal sealed class SnapshotRunEvents(IRunArtifactStore artifacts, string runI
     }
 
     /// <summary>Writes a run-artifact snapshot, swallowing any failure so the run itself is never
-    /// affected. On failure, prints a warning to stderr exactly once for the lifetime of this instance
-    /// (latched) — repeated failures (e.g. one per remaining node) do not spam stderr again.
+    /// affected. On failure, reports a warning exactly once for the lifetime of this instance
+    /// (latched) — repeated failures (e.g. one per remaining node) do not repeat it.
     /// <paramref name="eventsDropped"/> is null for every call except the composition site's
     /// one deliberate post-dispose call — see <see cref="IRunArtifactStore.WriteSnapshot"/>.</summary>
     public void TryWriteSnapshot(IReadOnlyList<NodeResult> completed, string status, long? eventsDropped = null,
@@ -119,8 +119,7 @@ internal sealed class SnapshotRunEvents(IRunArtifactStore artifacts, string runI
                     SqlRunArtifactStore => "the SQL state store",
                     _ => "the configured run-artifact store",
                 };
-                Console.Error.WriteLine(
-                    $"warning: could not write {target} ({ex.Message}) — resume/retry data may be stale");
+                onWarning?.Invoke($"could not write {target} ({ex.Message}) — resume/retry data may be stale");
             }
         }
     }

@@ -2,7 +2,7 @@ using Pz.Diagnostics.Rendering;
 using Pz.Diagnostics.Events;
 using Pz.State.SqlServer;
 
-namespace Pz.Cli.Rendering;
+namespace Pz.Host;
 
 /// <summary><see cref="SqlEventSink"/> cannot implement <see cref="IEventRenderer"/> itself (layering:
 /// <c>Pz.State.SqlServer</c> may not reference <c>Pz.Cli</c>), so this wraps it on the <c>Pz.Cli</c>

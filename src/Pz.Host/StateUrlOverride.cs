@@ -1,6 +1,6 @@
 using Pz.Core.Model;
 
-namespace Pz.Cli.Commands;
+namespace Pz.Host;
 
 /// <summary>A system dispatching pz never deletes or rewrites
 /// the host's environment; it states its intent explicitly, and an explicit CLI argument outranks both

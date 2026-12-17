@@ -5,12 +5,15 @@ namespace Pz.Host;
 /// <summary>What a <see cref="HostMessage"/> is. <see cref="Notice"/> is a compile or validation
 /// <c>note:</c>; <see cref="Warning"/> a non-blocking <see cref="PzWarning"/> (carried in
 /// <see cref="HostMessage.Warning"/>); <see cref="Advisory"/> a note about how the host was set up
-/// (<c>--no-lock-check</c>, a connector package's own <c>warn</c>) that no result envelope carries.</summary>
+/// (<c>--no-lock-check</c>, a connector package's own <c>warn</c>) that no result envelope carries;
+/// <see cref="Summary"/> a verbatim line (the run's own result line, the retention line) a front end prints
+/// as it is, without a prefix.</summary>
 public enum HostMessageKind
 {
     Notice,
     Warning,
     Advisory,
+    Summary,
 }
 
 /// <summary>One thing the host has to say besides errors. <see cref="Text"/> is the bare message: no

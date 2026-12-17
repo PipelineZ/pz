@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.CommandLine;
 using System.Globalization;
 using Pz.Cli;
@@ -168,22 +169,6 @@ internal static class CleanCommand
         return outcome.Failures.Count > 0 ? ExitCodes.NodeFailures : ExitCodes.Ok;
     }
 
-    /// <summary>Human-readable sizes for the report. Deliberately not culture-sensitive: pz's console
-    /// output is invariant everywhere else too. Internal rather than private because `pz run`'s automatic
-    /// retention line prints the same shape -- one formatter, one spelling of "1.2 GB".</summary>
-    internal static string FormatBytes(long bytes)
-    {
-        string[] units = ["B", "KB", "MB", "GB", "TB"];
-        double value = bytes;
-        var unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
-        {
-            value /= 1024;
-            unit++;
-        }
-
-        return unit == 0
-            ? $"{bytes.ToString(CultureInfo.InvariantCulture)} B"
-            : value.ToString("0.#", CultureInfo.InvariantCulture) + " " + units[unit];
-    }
+    /// <summary>Human-readable sizes for the report; `pz run`'s automatic retention line prints the same shape.</summary>
+    internal static string FormatBytes(long bytes) => ByteSizeFormat.Format(bytes);
 }

@@ -180,7 +180,8 @@ public class RunCommandTests : IDisposable
 
         var artifacts = new LocalRunArtifactStore(_work);
         var events = new SnapshotRunEvents(artifacts, "fixed-run-id",
-            DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
+            DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            onWarning: warning => Console.Error.WriteLine($"warning: {warning}"));
 
         var stderr = new StringWriter();
         var originalErr = Console.Error;
@@ -222,7 +223,8 @@ public class RunCommandTests : IDisposable
             "pz");
         var artifacts = new SqlRunArtifactStore(connection, "test-project");
         var events = new SnapshotRunEvents(artifacts, "fixed-run-id",
-            DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
+            DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            onWarning: warning => Console.Error.WriteLine($"warning: {warning}"));
 
         var stderr = new StringWriter();
         var originalErr = Console.Error;

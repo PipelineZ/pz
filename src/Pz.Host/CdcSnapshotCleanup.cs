@@ -4,7 +4,7 @@ using Pz.Core.Model;
 using Pz.Engine.Execution;
 using Pz.Engine.State;
 
-namespace Pz.Cli.Commands;
+namespace Pz.Host;
 
 /// <summary>After sync-state advancement: drops the change-capture state (a Postgres replication slot) that a
 /// cdc snapshot created in this run when the store did not end up holding that snapshot's token, because a sink

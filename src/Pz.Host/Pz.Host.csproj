@@ -41,6 +41,10 @@
     <!-- Pz.Cli.Tests and Pz.Mcp.Tests exercise the real registry factory end to end rather than a fake. -->
     <InternalsVisibleTo Include="Pz.Cli.Tests" />
     <InternalsVisibleTo Include="Pz.Mcp.Tests" />
+    <!-- Temporary: `pz retry`/`pz test`/`pz mcp` still reach the run core through RunCommand.ExecuteRun, which
+         hands the host an already-resolved selection through internal request members; the follow-up that
+         moves their selection into the host deletes this. -->
+    <InternalsVisibleTo Include="Pz.Cli" />
   </ItemGroup>
 
 </Project>

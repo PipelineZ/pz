@@ -1,7 +1,7 @@
 using Pz.Core.Dag;
 using Pz.Core.Model;
 
-namespace Pz.Cli.Commands;
+namespace Pz.Host;
 
 /// <summary>What a run that must change nothing outside itself (`pz test`, `pz preview --fresh`) does to the
 /// DAG before it executes.</summary>

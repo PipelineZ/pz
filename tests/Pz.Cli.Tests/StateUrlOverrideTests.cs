@@ -1,3 +1,4 @@
+using Pz.Host;
 using Pz.Cli.Commands;
 using Pz.Core.Model;
 

@@ -1,3 +1,4 @@
+using Pz.Host;
 using Pz.Cli.Otel;
 using Pz.Diagnostics.Otel;
 
@@ -24,8 +25,8 @@ public sealed class OtlpHttpExportTests : IAsyncLifetime
         File.Delete(_headers);
     }
 
-    private OtelOptions Options(bool traces = true, bool metrics = true) => new(
-        OtelProtocol.HttpProtobuf, null, traces ? _receiver.TracesUrl : null, metrics ? _receiver.MetricsUrl : null, _headers);
+    private TelemetryOptions Options(bool traces = true, bool metrics = true) => new(
+        TelemetryProtocol.HttpProtobuf, null, traces ? _receiver.TracesUrl : null, metrics ? _receiver.MetricsUrl : null, _headers);
 
     [Fact]
     public async Task Traces_and_metrics_go_to_their_own_urls_with_the_files_header()
@@ -138,8 +139,8 @@ public sealed class OtlpHttpExportTests : IAsyncLifetime
     public async Task Grpc_keeps_the_sdk_default_span_batch()
     {
         // The 256 cap is for Azure Monitor's 1 MB HTTP limit; gRPC stays as before 0.9.1.
-        Assert.Equal(512, OtelProviders.SpanBatchSize(OtelProtocol.Grpc));
-        Assert.Equal(OtelProviders.MaxSpanBatch, OtelProviders.SpanBatchSize(OtelProtocol.HttpProtobuf));
+        Assert.Equal(512, OtelProviders.SpanBatchSize(TelemetryProtocol.Grpc));
+        Assert.Equal(OtelProviders.MaxSpanBatch, OtelProviders.SpanBatchSize(TelemetryProtocol.HttpProtobuf));
         await Task.CompletedTask;
     }
 }

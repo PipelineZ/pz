@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using Pz.Engine.Execution;
 
-namespace Pz.Cli;
+namespace Pz.Host;
 
 /// <summary>Where a process-hosted connector's log lines go. Every line becomes a <c>connector_log</c>
 /// run event. Warn and above is also said to the person watching, through the run's own notice line
