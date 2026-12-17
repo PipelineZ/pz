@@ -9,6 +9,14 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **Every failed node carries a failure class and fingerprint.** `run_results.json` `nodes[].error` gains `class`
+  and `fingerprint`, the NDJSON `node_completed` event gains `errorClass` and `errorFingerprint`, and `pz_run` and
+  `pz_run_results` `nodes[].error` carry both, so a consumer can group failures without parsing message text. The class
+  is `<kind>` or `<kind>:<detail>` from a closed vocabulary (`config`, `connector:<code>`, `connector_host`,
+  `duckdb:<type>`, `io`, `network`, `timeout`, `cancelled`, `check`, `breaker_open`, `engine`); the fingerprint is
+  `fp1:` plus 16 hex characters of a hash of the error code, class, node kind and connector type, independent of node
+  name and project. Successful nodes are unchanged. The SQL Server run-artifact store keeps them in the payload column
+  (no migration) and now also reads a node's error back.
 - **`pz mcp --allow-data`: an agent can see rows.** It registers `pz_preview` (a redacted sample of one node, from a
   finished run or `fresh`, with `pz preview`'s defaults and bounds) and `pz_staging_query` (one read-only `SELECT` over a
   run's `staging.*`, the same as `pz staging query`). The flag is separate from `--allow-run` because these rows enter

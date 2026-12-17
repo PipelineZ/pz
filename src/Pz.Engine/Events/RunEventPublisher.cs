@@ -79,7 +79,8 @@ public sealed class RunEventPublisher(RunEventBus bus, string runId, TimeProvide
             Connector: result.Facts?.Connector, Connection: result.Facts?.Connection,
             Strategy: result.Facts?.Strategy, Stages: ToStagesPayload(result.Facts?.Stages),
             Attempts: result.Facts is { Attempts: > 0 } f ? f.Attempts : null,
-            Remote: ToRemotePayload(result.Facts?.Remote)));
+            Remote: ToRemotePayload(result.Facts?.Remote),
+            ErrorClass: result.ErrorClass, ErrorFingerprint: result.ErrorFingerprint));
 
     /// <summary>Maps the connector's <see cref="Pz.Connectors.Abstractions.RemoteStats"/> onto the BCL-only
     /// <see cref="RemotePayload"/>; zero counts become null, and a snapshot with nothing to show maps to

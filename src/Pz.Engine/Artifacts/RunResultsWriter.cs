@@ -139,6 +139,17 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
             writer.WriteStartObject("error");
             writer.WriteString("code", node.Error.Code);
             writer.WriteString("message", node.Error.Message);
+            // Additive: a failed node always has both; a successful node has no error object at all.
+            if (node.ErrorClass is { } errorClass)
+            {
+                writer.WriteString("class", errorClass);
+            }
+
+            if (node.ErrorFingerprint is { } fingerprint)
+            {
+                writer.WriteString("fingerprint", fingerprint);
+            }
+
             writer.WriteEndObject();
         }
 

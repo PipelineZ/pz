@@ -37,6 +37,27 @@ public sealed class SqlRunArtifactPayloadTests
     }
 
     [Fact]
+    public void Failure_class_and_fingerprint_round_trip_through_the_payload_with_the_code_and_message_columns()
+    {
+        var failed = new NodeResult(new NodeId("n2"), NodeKind.SinkWrite, "lake.out", NodeStatus.Failed, 0,
+            TimeSpan.Zero, new Pz.Core.Validation.PzError("PZ0501", "boom", null, null, null),
+            ErrorClass: "connector:unspecified", ErrorFingerprint: "fp1:0123456789abcdef");
+
+        var payload = SqlRunArtifactStore.SerializePayload(failed);
+        var error = SqlRunArtifactStore.ParseError(payload, "PZ0501", "boom");
+
+        Assert.Equal(
+            "{\"error\":{\"class\":\"connector:unspecified\",\"fingerprint\":\"fp1:0123456789abcdef\"}}", payload);
+        Assert.Equal(new Pz.Engine.Artifacts.PriorError("PZ0501", "boom", "connector:unspecified",
+            "fp1:0123456789abcdef"), error);
+        Assert.Null(SqlRunArtifactStore.ParseError(null, "", ""));
+        Assert.Null(SqlRunArtifactStore.ParseError(null, null, null));
+        // A run stored before the class existed still reads its code and message.
+        Assert.Equal(new Pz.Engine.Artifacts.PriorError("PZ0501", "boom"),
+            SqlRunArtifactStore.ParseError(null, "PZ0501", "boom"));
+    }
+
+    [Fact]
     public void SerializePayload_then_ParseObservedSchema_round_trips_columns_and_hints_hash()
     {
         var observed = new ObservedSchema(

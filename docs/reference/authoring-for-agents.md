@@ -427,7 +427,7 @@ be attempted.
 5. **Look back** — `pz_runs` (always available; `limit`, default 20) lists prior runs, newest first:
    `run_id`, `command`, `status`, `started_at`, `finished_at`, `duration_ms`, and the node counts
    `succeeded`/`failed`/`skipped`/`reused`/`carried_forward`. Metadata only: no rows, no error messages
-   (`pz_run_results` has the per-node errors).
+   (`pz_run_results` has the per-node errors: `code`, `message`, and a stable `class` and `fingerprint` for grouping failures, such as `duckdb:binder` or `connector:rate_limited`).
 6. **Inspect data** (only if the server was started with `--allow-data`) — `pz_preview` returns a small,
    redacted sample of one source or pipeline node: from a finished run's staging (`run_id`, default the
    latest run) or, with `fresh: true`, computed now from a slice of each source (`slice`, `vars`; never
