@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.CommandLine;
 using Pz.Core.Dag;
 using Pz.Core.Loading;
@@ -102,7 +103,8 @@ internal static class ValidateCommand
         ConnectorHosts? host;
         try
         {
-            (registry, host) = await ConnectorRegistryFactory.CreateAsync(project, projectDir, noLockCheck, ct);
+            (registry, host) = await new PzHost().OpenRegistryAsync(
+                project, projectDir, new RegistryOptions(NoLockCheck: noLockCheck), ct);
         }
         catch (PzValidationException ex)
         {

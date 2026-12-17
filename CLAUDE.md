@@ -115,6 +115,7 @@ DuckDB is the buffer manager — the .NET side only ever holds in-flight Arrow b
 | `src/Pz.Contracts` | the wire shapes every consumer reads (diagnostic, MCP envelope, preview rows, run summary) and their byte-stable writers; BCL only, no project references; the base of the published surface |
 | `src/Pz.Core` | project model, YAML/SQL parsing, Scriban templating, DAG compilation, validation |
 | `src/Pz.Engine` | dispatcher, node executors, retries, run artifacts, watermark state (`Pz.Engine/State`) |
+| `src/Pz.Host` | the composition root the CLI and MCP share: owns connector-registry construction (`PzHost.OpenRegistryAsync`, builtins + restored PCP hosts) and state-backend resolution (`StateStores`) so far; references the builtin connectors; never references Pz.Cli or Pz.Mcp; never writes to the console except the byte-preserved `warning:` advisory lines |
 | `src/Pz.DuckDb` | DuckDB interop (Arrow ingest/export, query, EXPLAIN) behind an interface |
 | `src/Pz.PackageManagement` | in-proc NuGet resolution, `pz.lock.json`, the out-of-process connector host (PCP) |
 | `src/Pz.Connectors.Abstractions` | **the connector ABI — the contract of the ecosystem**; may reference Apache.Arrow only |

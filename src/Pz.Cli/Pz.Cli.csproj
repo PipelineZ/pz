@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Pz.Engine\Pz.Engine.csproj" />
+    <ProjectReference Include="..\Pz.Host\Pz.Host.csproj" />
     <ProjectReference Include="..\Pz.Mcp\Pz.Mcp.csproj" />
     <ProjectReference Include="..\Pz.PackageManagement\Pz.PackageManagement.csproj" />
     <!-- StateBackendFactory composes the SQL Server state backend directly, not through the connector
@@ -32,9 +33,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Pz.Cli.Tests" />
-    <!-- Pz.Mcp.Tests exercises the real Pz.Cli.ConnectorRegistryFactory (internal — same seam Pz.Cli's
-         own McpCommand uses) end to end rather than a fake, so the verify tools are covered against
-         the registry the shipping CLI actually builds. -->
+    <!-- Pz.Mcp.Tests drives the real services McpCommand wires (internal) end to end rather than a
+         fake, so the MCP tools are covered against the composition the shipping CLI actually builds. -->
     <InternalsVisibleTo Include="Pz.Mcp.Tests" />
   </ItemGroup>
 

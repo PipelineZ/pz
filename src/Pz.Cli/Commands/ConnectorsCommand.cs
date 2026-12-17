@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.CommandLine;
 using System.Reflection;
 using Pz.Connectors.Abstractions;
@@ -11,7 +12,7 @@ using Pz.PackageManagement.Hosting;
 namespace Pz.Cli.Commands;
 
 /// <summary>`pz connectors`: builds the registry exactly like `run`/`plan`
-/// (<see cref="ConnectorRegistryFactory.CreateAsync"/> -- builtins + restored per lock, drift rules
+/// (<see cref="PzHost.OpenRegistryAsync"/> -- builtins + restored per lock, drift rules
 /// honored; a drifted lock is refused with the same PZ0321 remediation, since this is a read-only
 /// reporting verb, not a bypass) and prints one row per registered connector: `name package version
 /// tiers capabilities`.</summary>
@@ -45,7 +46,7 @@ internal static class ConnectorsCommand
             var overrides = SharedInputHelpers.ParseVars(varsJson);
             var project = ProjectLoader.Load(projectDir, env, overrides);
 
-            var (registry, host) = await ConnectorRegistryFactory.CreateAsync(project, projectDir, noLockCheck: false, ct);
+            var (registry, host) = await new PzHost().OpenRegistryAsync(project, projectDir, null, ct);
             await using var connectorHost = host;
 
             var hostedVersions = host?.Installed.ToDictionary(i => i.Name, i => i.Version, StringComparer.Ordinal)

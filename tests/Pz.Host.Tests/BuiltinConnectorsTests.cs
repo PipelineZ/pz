@@ -1,6 +1,6 @@
 using Pz.Engine.Execution;
 
-namespace Pz.Cli.Tests;
+namespace Pz.Host.Tests;
 
 public class BuiltinConnectorsTests
 {

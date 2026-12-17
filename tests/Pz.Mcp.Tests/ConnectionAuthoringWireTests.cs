@@ -20,8 +20,7 @@ public class ConnectionAuthoringWireTests
 {
     private static CliServices RealServices() => new()
     {
-        CreateRegistryAsync = (project, dir, ct) =>
-            Pz.Cli.ConnectorRegistryFactory.CreateAsync(project, dir, noLockCheck: false, ct),
+        Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed"),
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed"),
@@ -153,7 +152,7 @@ public class ConnectionAuthoringWireTests
         using var p = new TempProject();
         var exploding = new CliServices
         {
-            CreateRegistryAsync = (_, _, _) => throw new NotSupportedException("boom from the registry"),
+            Host = new ExplodingHost(),
             CreateStateStores = (_, _) => throw new InvalidOperationException("not needed"),
             InitProject = (_, _, _) => throw new InvalidOperationException("not needed"),
             RunAsync = (_, _) => throw new InvalidOperationException("not needed"),
@@ -181,5 +180,12 @@ public class ConnectionAuthoringWireTests
         Assert.Contains("pz_add_connection", error.GetProperty("message").GetString()!, StringComparison.Ordinal);
         Assert.Contains("boom from the registry", error.GetProperty("message").GetString()!, StringComparison.Ordinal);
         Assert.False(envelope.GetProperty("applied").GetBoolean());
+    }
+
+    private sealed class ExplodingHost : Pz.Host.PzHost
+    {
+        public override Task<Pz.Host.RegistryLease> OpenRegistryAsync(
+            Pz.Core.Model.PzProject project, string projectDir, Pz.Host.RegistryOptions? options, CancellationToken ct) =>
+            throw new NotSupportedException("boom from the registry");
     }
 }

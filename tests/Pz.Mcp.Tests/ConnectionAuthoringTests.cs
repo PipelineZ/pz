@@ -13,8 +13,7 @@ public class ConnectionAuthoringTests
 {
     private static CliServices RealServices() => new()
     {
-        CreateRegistryAsync = (project, dir, ct) =>
-            Pz.Cli.ConnectorRegistryFactory.CreateAsync(project, dir, noLockCheck: false, ct),
+        Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for authoring tools"),
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for connection authoring"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for connection authoring"),

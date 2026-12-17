@@ -18,8 +18,7 @@ public class EntityPipelineAuthoringTests
 {
     private static CliServices RealServices() => new()
     {
-        CreateRegistryAsync = (project, dir, ct) =>
-            Pz.Cli.ConnectorRegistryFactory.CreateAsync(project, dir, noLockCheck: false, ct),
+        Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),
         InitProject = RealInitProject,
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),

@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.CommandLine;
 using System.Diagnostics;
 using System.Globalization;
@@ -469,8 +470,9 @@ internal static class RunCommand
         {
             using (phases.Begin(RunPhaseClock.RestoreCheck))
             {
-                (registry, host) = await ConnectorRegistryFactory.CreateAsync(
-                    project, projectDir, noLockCheck, ct, runId, otelOptions, connectorLog.Log);
+                (registry, host) = await new PzHost().OpenRegistryAsync(
+                    project, projectDir,
+                    new RegistryOptions(noLockCheck, runId, otelOptions.ToHostTelemetry(runId), connectorLog.Log), ct);
             }
         }
         catch (PzValidationException ex)

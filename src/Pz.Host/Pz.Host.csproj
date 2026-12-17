@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- The composition root the CLI and the MCP server share: it builds the connector registry and
+         resolves the state backend, and never writes to the console beyond the advisory lines its
+         callers have always seen. Internal assembly for now (ships inside the Pz.Cli tool package). -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pz.Core\Pz.Core.csproj" />
+    <ProjectReference Include="..\Pz.Engine\Pz.Engine.csproj" />
+    <ProjectReference Include="..\Pz.DuckDb\Pz.DuckDb.csproj" />
+    <ProjectReference Include="..\Pz.Diagnostics\Pz.Diagnostics.csproj" />
+    <ProjectReference Include="..\Pz.Contracts\Pz.Contracts.csproj" />
+    <ProjectReference Include="..\Pz.Connectors.Abstractions\Pz.Connectors.Abstractions.csproj" />
+    <ProjectReference Include="..\Pz.PackageManagement\Pz.PackageManagement.csproj" />
+    <!-- The state backends are composed directly, not through the connector ABI: management verbs
+         (`pz state show`) must work without package restore. -->
+    <ProjectReference Include="..\Pz.State.Http\Pz.State.Http.csproj" />
+    <ProjectReference Include="..\Pz.State.SqlServer\Pz.State.SqlServer.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.LocalFiles\Pz.Connector.LocalFiles.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.MySql\Pz.Connector.MySql.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.S3\Pz.Connector.S3.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Postgres\Pz.Connector.Postgres.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Sqlite\Pz.Connector.Sqlite.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.DuckDb\Pz.Connector.DuckDb.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.DuckLake\Pz.Connector.DuckLake.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Quack\Pz.Connector.Quack.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.MotherDuck\Pz.Connector.MotherDuck.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Iceberg\Pz.Connector.Iceberg.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.SqlServer\Pz.Connector.SqlServer.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.AzureBlob\Pz.Connector.AzureBlob.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Gcs\Pz.Connector.Gcs.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Http\Pz.Connector.Http.csproj" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Sftp\Pz.Connector.Sftp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Pz.Host.Tests" />
+    <!-- Pz.Cli.Tests and Pz.Mcp.Tests exercise the real registry factory end to end rather than a fake. -->
+    <InternalsVisibleTo Include="Pz.Cli.Tests" />
+    <InternalsVisibleTo Include="Pz.Mcp.Tests" />
+  </ItemGroup>
+
+</Project>

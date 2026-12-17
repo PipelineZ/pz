@@ -11,6 +11,7 @@
     <ProjectReference Include="..\Pz.Engine\Pz.Engine.csproj" />
     <ProjectReference Include="..\Pz.DuckDb\Pz.DuckDb.csproj" />
     <ProjectReference Include="..\Pz.Connectors.Abstractions\Pz.Connectors.Abstractions.csproj" />
+    <ProjectReference Include="..\Pz.Host\Pz.Host.csproj" />
     <ProjectReference Include="..\Pz.PackageManagement\Pz.PackageManagement.csproj" />
   </ItemGroup>
 

@@ -355,7 +355,7 @@ public class ExecutionToolsTests
         const string seededFutureRunId = "99999999T999999999Z-ffff";
         var services = new CliServices
         {
-            CreateRegistryAsync = real.CreateRegistryAsync,
+            Host = real.Host,
             InitProject = real.InitProject,
             RunAsync = real.RunAsync,
             RetryAsync = real.RetryAsync,

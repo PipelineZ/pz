@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.CommandLine;
 using Pz.Core.Dag;
 using Pz.Core.Loading;
@@ -81,7 +82,8 @@ internal static class PlanCommand
             // `pz plan <flow>` shows exactly the plan `pz run <flow>` will use.
             var selection = RunSelection.Resolve(fullDag, names, select, all, gateBareMultiFlow: false);
 
-            var (registry, host) = await ConnectorRegistryFactory.CreateAsync(project, projectDir, noLockCheck, ct);
+            var (registry, host) = await new PzHost().OpenRegistryAsync(
+                project, projectDir, new RegistryOptions(NoLockCheck: noLockCheck), ct);
             await using var connectorHost = host;
             var plan = await new ExecutionPlanner(registry)
                 .PlanAsync(runDag, project.Engine.ForceUniversal, ct, project.Engine,
