@@ -470,7 +470,7 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
             var nodes = new List<PriorNode>();
             using (var command = new SqlCommand(
                 "DECLARE @sql NVARCHAR(MAX) = N'SELECT node_id, name, status, kind, rows_moved, " +
-                "watermark_cursor, watermark_type, watermark_value, payload, provenance FROM ' + " +
+                "watermark_cursor, watermark_type, watermark_value, payload, provenance, error_code, error_message FROM ' + " +
                 "QUOTENAME(@schema) + N'.run_nodes WHERE run_id = @run_id'; " +
                 "EXEC sp_executesql @sql, N'@run_id NVARCHAR(64)', @run_id = @run_id;",
                 sqlConnection))
@@ -496,7 +496,8 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
                         reader.GetInt64(4),
                         cursor is null || type is null || value is null ? null : new PriorWatermark(cursor, type, value),
                         ParseObservedSchema(payload),
-                        Error: null,
+                        Error: ParseError(payload, reader.IsDBNull(10) ? null : reader.GetString(10),
+                            reader.IsDBNull(11) ? null : reader.GetString(11)),
                         Provenance: provenance));
                 }
             }
@@ -561,6 +562,30 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
         return NodeResultJson.ReadObservedSchema(obsElement);
     }
 
+    /// <summary>The failed node's error: the code and message from their columns, the class and fingerprint
+    /// from the payload. Null when the node has no error code (a success stores an empty one).</summary>
+    internal static PriorError? ParseError(string? payload, string? code, string? message)
+    {
+        if (string.IsNullOrEmpty(code))
+        {
+            return null;
+        }
+
+        string? errorClass = null;
+        string? fingerprint = null;
+        if (payload is not null)
+        {
+            using var document = JsonDocument.Parse(payload);
+            if (document.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+            {
+                errorClass = error.TryGetProperty("class", out var c) ? c.GetString() : null;
+                fingerprint = error.TryGetProperty("fingerprint", out var f) ? f.GetString() : null;
+            }
+        }
+
+        return new PriorError(code, message ?? "", errorClass, fingerprint);
+    }
+
     private static void ValidatePayload(string? payload)
     {
         if (payload is null)
@@ -585,7 +610,8 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
     internal static string? SerializePayload(NodeResult node)
     {
         if (node.Timings is null && node.Ops is null && node.Partitions is null &&
-            node.Delivery is null && node.Cdc is null && node.Observed is null && node.Facts is null)
+            node.Delivery is null && node.Cdc is null && node.Observed is null && node.Facts is null &&
+            node.ErrorClass is null)
         {
             return null;
         }
@@ -597,6 +623,20 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
 
             NodeResultJson.WriteStatsBlocks(writer, node);
             NodeFactsJson.Write(writer, node.Facts);
+
+            // The failure class and fingerprint ride in the payload, so no column is added; the error's
+            // code and message already have their own columns.
+            if (node.ErrorClass is { } errorClass)
+            {
+                writer.WriteStartObject("error");
+                writer.WriteString("class", errorClass);
+                if (node.ErrorFingerprint is { } fingerprint)
+                {
+                    writer.WriteString("fingerprint", fingerprint);
+                }
+
+                writer.WriteEndObject();
+            }
 
             writer.WriteEndObject();
         }

@@ -86,6 +86,17 @@ public static class RunEventFields
                 json.WriteNumber("durationMs", e.DurationMs);
                 json.WriteString("errorCode", e.ErrorCode);
                 json.WriteString("errorMessage", e.ErrorMessage);
+                // Additive-optional, omitted when null: only a failed node carries them.
+                if (e.ErrorClass is { } errorClass)
+                {
+                    json.WriteString("errorClass", errorClass);
+                }
+
+                if (e.ErrorFingerprint is { } errorFingerprint)
+                {
+                    json.WriteString("errorFingerprint", errorFingerprint);
+                }
+
                 if (e.Timings is { } timings)
                 {
                     json.WriteStartObject("timings");

@@ -317,7 +317,7 @@ public sealed class KindDispatchingExecutor(
         ctx.DeliveryFailures.TryRemove(node.Id, out var delivery);
         if (ex is CursorTypeMismatchException mismatch)
         {
-            return NodeResult.Failed(node, mismatch.Error, stopwatch.Elapsed, delivery);
+            return NodeResult.Failed(node, mismatch.Error, stopwatch.Elapsed, delivery) with { ErrorClass = FailureClass.Engine };
         }
 
         // Guidance is derived from the REDACTED message, never the raw
@@ -330,7 +330,7 @@ public sealed class KindDispatchingExecutor(
         }
 
         var error = new PzError(PzErrorCode.NodeFailed, message, null, null, null);
-        return NodeResult.Failed(node, error, stopwatch.Elapsed, delivery);
+        return NodeResult.Failed(node, error, stopwatch.Elapsed, delivery) with { ErrorClass = FailureClass.Classify(ex) };
     }
 
     /// <summary>The bounded give-up path (PZ0506): the breaker for <paramref name="node"/>'s owning

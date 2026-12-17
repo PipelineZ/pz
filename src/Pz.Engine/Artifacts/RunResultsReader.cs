@@ -10,7 +10,7 @@ public sealed record PriorWatermark(string Cursor, string Type, string Value);
 
 /// <summary>The persisted <c>error</c> object of a prior run's failed node, read back so the MCP result
 /// envelope can say WHY a node failed instead of a bare "failed" status.</summary>
-public sealed record PriorError(string Code, string Message);
+public sealed record PriorError(string Code, string Message, string? Class = null, string? Fingerprint = null);
 
 /// <summary>One node from a prior run's <c>run_results.json</c>, trimmed to exactly what
 /// <c>pz retry</c>'s selection needs: <see cref="Id"/> is the content-hash node id
@@ -142,7 +142,9 @@ public static class RunResultsReader
                     var message = errElement.TryGetProperty("message", out var m) ? m.GetString() : null;
                     if (code is not null && message is not null)
                     {
-                        error = new PriorError(code, message);
+                        error = new PriorError(code, message,
+                            errElement.TryGetProperty("class", out var cls) ? cls.GetString() : null,
+                            errElement.TryGetProperty("fingerprint", out var fp) ? fp.GetString() : null);
                     }
                 }
 

@@ -77,13 +77,17 @@ public sealed record DeliveryStats(string AbortSemantics, long RowsVisible, long
 ///
 /// <paramref name="Facts"/>: see <see cref="NodeFacts"/>; null for nodes that never reached the executor
 /// (skipped, carried forward, refused by the breaker). A SourceLoad reused from a prior run went through the
-/// executor, so it carries connector, connection and attempts but no strategy or stages.</summary>
+/// executor, so it carries connector, connection and attempts but no strategy or stages.
+///
+/// <paramref name="ErrorClass"/>/<paramref name="ErrorFingerprint"/>: see <see cref="FailureClass"/>; set on every
+/// failed node (the dispatcher stamps them) and null otherwise.</summary>
 public sealed record NodeResult(NodeId Id, NodeKind Kind, string Name, NodeStatus Status,
     long RowsMoved, TimeSpan Duration, PzError? Error, NodeTimings? Timings = null,
     Watermark? WatermarkCandidate = null, NodeProvenance? Provenance = null,
     SyncState? SyncStateCandidate = null, OpStats? Ops = null, PartitionStats? Partitions = null,
     DeliveryStats? Delivery = null, CdcStats? Cdc = null, ObservedSchema? Observed = null,
-    bool? CaughtUp = null, NodeFacts? Facts = null)
+    bool? CaughtUp = null, NodeFacts? Facts = null, string? ErrorClass = null,
+    string? ErrorFingerprint = null)
 {
     public static NodeResult Skipped(DagNode node) =>
         new(node.Id, node.Kind, node.Name, NodeStatus.Skipped, 0, TimeSpan.Zero, null);

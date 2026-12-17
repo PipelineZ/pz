@@ -54,6 +54,8 @@ public sealed record BreakerStateChangedEvent(DateTimeOffset At, string RunId, s
 /// <see cref="Connector"/>, <see cref="Connection"/>, <see cref="Strategy"/> (<c>native_scan</c>,
 /// <c>native_copy</c> or <c>arrow</c>), <see cref="Stages"/> and <see cref="Attempts"/> are additive (also
 /// defaulted): the node's connector facts, null when the node never ran through the executor.
+/// <see cref="ErrorClass"/> and <see cref="ErrorFingerprint"/> are additive (also defaulted): the failure class
+/// and its fingerprint, present on every failed node and absent otherwise.
 /// <see cref="Remote"/> is additive (also defaulted): what the connector reported about its own remote
 /// system, summed across attempts and partitions; null when it reported nothing.</summary>
 public sealed record NodeCompletedEvent(DateTimeOffset At, string RunId, string NodeId, string Kind,
@@ -62,7 +64,7 @@ public sealed record NodeCompletedEvent(DateTimeOffset At, string RunId, string 
     PartitionStatsPayload? Partitions = null, DeliveryPayload? Delivery = null,
     CdcPayload? Cdc = null, bool? CaughtUp = null, string? Connector = null, string? Connection = null,
     string? Strategy = null, StageTimingsPayload? Stages = null, int? Attempts = null,
-    RemotePayload? Remote = null) : RunEvent(At, RunId);
+    RemotePayload? Remote = null, string? ErrorClass = null, string? ErrorFingerprint = null) : RunEvent(At, RunId);
 
 /// <summary>A connector's remote stats for one node. Each member is null when the connector reported none
 /// of it; the same shape as <c>run_results.json</c>'s <c>nodes[].remote</c>.</summary>

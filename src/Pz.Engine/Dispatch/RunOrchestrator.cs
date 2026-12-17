@@ -280,10 +280,11 @@ public sealed class RunOrchestrator(INodeExecutor executor, RunContext ctx)
                                 // unredacted (see MessageRedaction.Redact(Exception)'s trust boundary doc).
                                 result = new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Failed, 0,
                                     TimeSpan.Zero,
-                                    new PzError(PzErrorCode.NodeFailed, MessageRedaction.Redact(ex), null, null, null));
+                                    new PzError(PzErrorCode.NodeFailed, MessageRedaction.Redact(ex), null, null, null),
+                                    ErrorClass: FailureClass.Classify(ex));
                             }
 
-                            result = NodeFailureGuidance.FoldHint(result);
+                            result = FailureClass.Stamp(node, NodeFailureGuidance.FoldHint(result));
                             nodeActivity?.SetTag("pz.node.status", NodeResultJson.StatusName(result.Status));
                             NodeSpanTags.Apply(nodeActivity, result);
                             RemoteMetrics.Record(node, result);

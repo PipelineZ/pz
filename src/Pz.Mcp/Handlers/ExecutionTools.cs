@@ -194,6 +194,16 @@ internal static class ExecutionTools
                 json.WriteStartObject("error");
                 json.WriteString("code", error.Code);
                 json.WriteString("message", error.Message);
+                if (error.Class is { } errorClass)
+                {
+                    json.WriteString("class", errorClass);
+                }
+
+                if (error.Fingerprint is { } fingerprint)
+                {
+                    json.WriteString("fingerprint", fingerprint);
+                }
+
                 json.WriteEndObject();
             }
 

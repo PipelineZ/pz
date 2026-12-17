@@ -179,6 +179,22 @@ public class ExecutionToolsTests
         var error = failed.GetProperty("error");
         Assert.StartsWith("PZ", error.GetProperty("code").GetString(), StringComparison.Ordinal);
         Assert.False(string.IsNullOrEmpty(error.GetProperty("message").GetString()));
+
+        // The class and fingerprint ride the same object, and a successful node has no error at all.
+        var errorClass = error.GetProperty("class").GetString()!;
+        var fingerprint = error.GetProperty("fingerprint").GetString()!;
+        Assert.False(string.IsNullOrEmpty(errorClass));
+        Assert.Matches("^fp1:[0-9a-f]{16}$", fingerprint);
+        Assert.All(doc.RootElement.GetProperty("result").GetProperty("nodes").EnumerateArray()
+            .Where(n => n.GetProperty("status").GetString() == "success"),
+            n => Assert.False(n.TryGetProperty("error", out _)));
+
+        // pz_run_results reads the same fields back from the run_results.json the run wrote.
+        var again = JsonDocument.Parse(ExecutionTools.RunResults(p.Dir, null, RealServices()));
+        var readBack = again.RootElement.GetProperty("result").GetProperty("nodes").EnumerateArray()
+            .Single(n => n.GetProperty("status").GetString() == "failed").GetProperty("error");
+        Assert.Equal(errorClass, readBack.GetProperty("class").GetString());
+        Assert.Equal(fingerprint, readBack.GetProperty("fingerprint").GetString());
     }
 
     [Fact]
