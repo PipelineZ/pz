@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pz.Host;
 using Pz.Core.Dag;
 using Pz.Core.Validation;
 using Pz.Engine.Planning;
@@ -121,7 +122,7 @@ internal static class VerifyTools
             // exactly as ValidateCommand does.
             project = project with { Connections = dag.Connections };
 
-            var (registry, host) = await services.CreateRegistryAsync(project, projectDir, ct).ConfigureAwait(false);
+            var (registry, host) = await services.Host.OpenRegistryAsync(project, projectDir, null, ct).ConfigureAwait(false);
             await using var connectorHost = host;
 
             var tier3Errors = await ConnectorConfigValidator.ValidateAsync(project, registry, ct,
@@ -172,7 +173,7 @@ internal static class VerifyTools
             var (project, dag, _) = ProjectPhases.LoadAndCompile(projectDir, anchor: true);
             var runDag = new CompiledDag([.. dag.Nodes.Where(n => n.Kind != NodeKind.Check)]);
 
-            var (registry, host) = await services.CreateRegistryAsync(project, projectDir, ct).ConfigureAwait(false);
+            var (registry, host) = await services.Host.OpenRegistryAsync(project, projectDir, null, ct).ConfigureAwait(false);
             await using var connectorHost = host;
 
             var plan = await new ExecutionPlanner(registry)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pz.Host;
 using Pz.Core.Artifacts;
 using Pz.Core.Model;
 using Pz.Core.Validation;
@@ -514,10 +515,10 @@ internal static class AuthoringTools
         // connector package still resolves) but scopes validation to exactly the proposed connection.
         var probeProject = project with { Connections = [probeConnection] };
 
-        (ConnectorRegistry Registry, ConnectorHosts? Hosts) resolved;
+        RegistryLease resolved;
         try
         {
-            resolved = await services.CreateRegistryAsync(probeProject, projectDir, ct).ConfigureAwait(false);
+            resolved = await services.Host.OpenRegistryAsync(probeProject, projectDir, null, ct).ConfigureAwait(false);
         }
         catch (PzValidationException ex)
         {
@@ -683,7 +684,7 @@ internal static class AuthoringTools
             var (project, dag, _) = ProjectPhases.LoadAndCompile(projectDir);
             project = project with { Connections = dag.Connections };
 
-            var (registry, host) = await services.CreateRegistryAsync(project, projectDir, ct).ConfigureAwait(false);
+            var (registry, host) = await services.Host.OpenRegistryAsync(project, projectDir, null, ct).ConfigureAwait(false);
             await using var connectorHost = host;
 
             var tier3Errors = await ConnectorConfigValidator.ValidateAsync(project, registry, ct,

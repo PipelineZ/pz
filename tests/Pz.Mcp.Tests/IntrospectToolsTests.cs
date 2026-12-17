@@ -8,11 +8,10 @@ public class IntrospectToolsTests
 {
     private static CliServices RealServices() => new()
     {
-        CreateRegistryAsync = (project, dir, ct) =>
-            Pz.Cli.ConnectorRegistryFactory.CreateAsync(project, dir, noLockCheck: false, ct),
+        Host = new Pz.Host.PzHost(),
         CreateStateStores = (project, dir) =>
         {
-            var backends = Pz.Cli.StateBackendFactory.Create(project, dir, TimeProvider.System);
+            var backends = new Pz.Host.PzHost().OpenState(project, dir);
             backends.EnsureSchema();
             return new McpStateStores(backends.Watermarks, backends.SyncState, backends.Schemas, backends.Artifacts);
         },

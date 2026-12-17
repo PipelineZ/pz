@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.CommandLine;
 using System.Text.Json.Nodes;
 using ModelContextProtocol.Server;
@@ -299,13 +300,12 @@ internal static class McpCommand
     /// tests/Pz.Mcp.Tests's execution-tool tests share exactly one construction.</summary>
     internal static CliServices BuildServices() => new()
     {
-        CreateRegistryAsync = (project, dir, token) =>
-            ConnectorRegistryFactory.CreateAsync(project, dir, noLockCheck: false, token),
+        Host = new PzHost(),
         CreateStateStores = (project, dir) =>
         {
-            var backends = StateBackendFactory.Create(project, dir, TimeProvider.System);
-            backends.EnsureSchema();
-            return new McpStateStores(backends.Watermarks, backends.SyncState, backends.Schemas, backends.Artifacts);
+            var stores = new PzHost().OpenState(project, dir);
+            stores.EnsureSchema();
+            return new McpStateStores(stores.Watermarks, stores.SyncState, stores.Schemas, stores.Artifacts);
         },
         InitProject = InitProject,
         RunAsync = RunAsync,

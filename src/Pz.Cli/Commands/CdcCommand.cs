@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.CommandLine;
 using Pz.Connectors.Abstractions;
 using Pz.Core.Dag;
@@ -190,7 +191,7 @@ internal static class CdcCommand
                 return (ExitCodes.ConfigError, null!, null!, null, null!);
             }
 
-            var (registry, host) = await ConnectorRegistryFactory.CreateAsync(project, projectDir, noLockCheck: false, ct);
+            var (registry, host) = await new PzHost().OpenRegistryAsync(project, projectDir, null, ct);
             var backends = StateBackendFactory.Create(project, projectDir, TimeProvider.System, ct: ct);
             return (null, project, registry, host, backends);
         }

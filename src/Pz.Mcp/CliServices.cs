@@ -5,6 +5,7 @@ using Pz.Engine.Artifacts;
 using Pz.Engine.Execution;
 using Pz.Engine.Preview;
 using Pz.Engine.State;
+using Pz.Host;
 using Pz.PackageManagement.Hosting;
 
 namespace Pz.Mcp;
@@ -14,12 +15,13 @@ namespace Pz.Mcp;
 /// the real Pz.Cli implementations — tests/Pz.Mcp.Tests references Pz.Cli for exactly this.</summary>
 public sealed class CliServices
 {
-    public required Func<PzProject, string, CancellationToken, Task<(ConnectorRegistry Registry, ConnectorHosts? Hosts)>>
-        CreateRegistryAsync { get; init; }
+    /// <summary>The composition root handlers open the connector registry through. Temporary: it goes away
+    /// with this class once the handlers take the host directly.</summary>
+    public required PzHost Host { get; init; }
 
     /// <summary>Resolves this project's state backend (local/HTTP/SQL Server per project.yml's
     /// <c>state:</c>) and hands back the three keyed-state façades plus the run-artifact store —
-    /// wired by McpCommand via <c>Pz.Cli.StateBackendFactory.Create</c>, which the caller must run
+    /// wired by McpCommand via <see cref="PzHost.OpenState(PzProject, string, string?, CancellationToken)"/>, which the caller must run
     /// <c>EnsureSchema()</c> on first. May throw <c>PzConfigException</c> (bad state config) —
     /// pz_state is the one handler that catches it.</summary>
     public required Func<PzProject, string, McpStateStores> CreateStateStores { get; init; }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pz.Host;
 using Pz.Connectors.Abstractions;
 using Pz.Core.Dag;
 using Pz.Core.Model;
@@ -66,7 +67,7 @@ internal static class IntrospectTools
         try
         {
             var project = ProjectPhases.Load(projectDir);
-            var (registry, host) = await services.CreateRegistryAsync(project, projectDir, ct).ConfigureAwait(false);
+            var (registry, host) = await services.Host.OpenRegistryAsync(project, projectDir, null, ct).ConfigureAwait(false);
             await using var connectorHost = host;
 
             var names = project.Connections.Select(c => c.Connector)
@@ -84,7 +85,7 @@ internal static class IntrospectTools
                     if (connector is null)
                     {
                         // Named by a connections.yml entry but never registered — shouldn't happen
-                        // once CreateRegistryAsync itself succeeded; skip defensively.
+                        // once OpenRegistryAsync itself succeeded; skip defensively.
                         continue;
                     }
 
@@ -332,7 +333,7 @@ internal static class IntrospectTools
             };
             filteredProject = ProjectPhases.InjectProjectDirectoryAnchor(filteredProject, projectDir);
 
-            var (registry, host) = await services.CreateRegistryAsync(filteredProject, projectDir, ct)
+            var (registry, host) = await services.Host.OpenRegistryAsync(filteredProject, projectDir, null, ct)
                 .ConfigureAwait(false);
             await using var connectorHost = host;
 

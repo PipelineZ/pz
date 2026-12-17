@@ -16,7 +16,7 @@ using Pz.Connector.SqlServer;
 using Pz.Connectors.Abstractions;
 using Pz.Engine.Execution;
 
-namespace Pz.Cli;
+namespace Pz.Host;
 
 /// <summary>
 /// Builtin connector registry: the CLI wires the first-party connectors directly, project-referencing
@@ -33,7 +33,7 @@ namespace Pz.Cli;
 /// <see cref="Pz.Core.Loading.ProjectDirectoryAnchor"/>, which every verb applies before compiling,
 /// since only the host knows the project directory.
 /// </summary>
-internal static class BuiltinConnectors
+public static class BuiltinConnectors
 {
     /// <summary>Package ids satisfied in-process by <see cref="CreateRegistry"/>: a connector requirement
     /// naming one of these never needs <c>pz restore</c> and is excluded from NuGet resolution, the lock

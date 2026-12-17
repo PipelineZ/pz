@@ -1,3 +1,4 @@
+using Pz.Host;
 using Pz.Contracts;
 using Pz.Connectors.Abstractions;
 using Pz.Core.Dag;
@@ -83,8 +84,8 @@ internal static class PreviewFresh
             var runId = $"preview-{Guid.NewGuid():N}";
             // No run id: a process connector's socket root then goes under the temp directory, owned and
             // deleted, rather than under <project>/.pz/runs/<id>, which would leave a trace.
-            var (registry, host) = await ConnectorRegistryFactory.CreateAsync(
-                project, projectDir, noLockCheck: false, ct, runId: null, connectorLog: (_, _, message) => notice(message));
+            var (registry, host) = await new PzHost().OpenRegistryAsync(
+                project, projectDir, new RegistryOptions(ConnectorLog: (_, _, message) => notice(message)), ct);
             await using var connectorHost = host;
 
             var selection = new HashSet<NodeId> { target.Id };

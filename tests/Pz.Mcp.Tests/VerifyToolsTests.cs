@@ -8,8 +8,7 @@ public class VerifyToolsTests
 {
     private static CliServices RealServices() => new()
     {
-        CreateRegistryAsync = (project, dir, ct) =>
-            Pz.Cli.ConnectorRegistryFactory.CreateAsync(project, dir, noLockCheck: false, ct),
+        Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for verify tools"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for verify tools"),

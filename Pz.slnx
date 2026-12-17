@@ -28,6 +28,7 @@
     <Project Path="src/Pz.Diagnostics/Pz.Diagnostics.csproj" />
     <Project Path="src/Pz.DuckDb/Pz.DuckDb.csproj" />
     <Project Path="src/Pz.Engine/Pz.Engine.csproj" />
+    <Project Path="src/Pz.Host/Pz.Host.csproj" />
     <Project Path="src/Pz.Mcp/Pz.Mcp.csproj" />
     <Project Path="src/Pz.PackageManagement/Pz.PackageManagement.csproj" />
     <Project Path="src/Pz.State.Http/Pz.State.Http.csproj" />
@@ -36,6 +37,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Pz.Benchmarks/Pz.Benchmarks.csproj" />
     <Project Path="tests/Pz.Cli.Tests/Pz.Cli.Tests.csproj" />
+    <Project Path="tests/Pz.Host.Tests/Pz.Host.Tests.csproj" />
     <Project Path="tests/Pz.Connector.AzureBlob.Tests/Pz.Connector.AzureBlob.Tests.csproj" />
     <Project Path="tests/Pz.Connector.DuckDb.Tests/Pz.Connector.DuckDb.Tests.csproj" />
     <Project Path="tests/Pz.Connector.DuckLake.Tests/Pz.Connector.DuckLake.Tests.csproj" />

@@ -14,8 +14,7 @@ public class PathGuardTests
 {
     private static CliServices RealServices() => new()
     {
-        CreateRegistryAsync = (project, dir, ct) =>
-            Pz.Cli.ConnectorRegistryFactory.CreateAsync(project, dir, noLockCheck: false, ct),
+        Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for path guard tests"),
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for path guard tests"),
         RunAsync = (_, _) => throw new InvalidOperationException("refusal must happen before any run"),

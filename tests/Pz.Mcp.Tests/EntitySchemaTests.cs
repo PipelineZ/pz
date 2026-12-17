@@ -22,8 +22,7 @@ public sealed class EntitySchemaTests
 {
     private static CliServices RealServices() => new()
     {
-        CreateRegistryAsync = (project, dir, ct) =>
-            Pz.Cli.ConnectorRegistryFactory.CreateAsync(project, dir, noLockCheck: false, ct),
+        Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for entity schema"),
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for entity schema"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for entity schema"),
