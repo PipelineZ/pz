@@ -1,0 +1,337 @@
+using System.Collections;
+using Pz.Core.Artifacts;
+using Pz.Core.Dag;
+using Pz.Core.Loading;
+using Pz.Core.Model;
+using Pz.Core.Templating;
+using Pz.Core.Validation;
+using Pz.DuckDb;
+using Pz.Engine.Artifacts;
+using Pz.Engine.Dispatch;
+using Pz.Engine.Planning;
+using Pz.Engine.Validation;
+using Pz.PackageManagement.Hosting;
+
+namespace Pz.Host;
+
+/// <summary>How <see cref="PzHost.Open"/> loads. <see cref="VarOverrides"/> are already parsed (the CLI and
+/// the MCP server word a bad <c>vars</c> differently, so each parses its own). <see cref="RewriteLoadError"/>
+/// lets a front end rephrase a load error's hint for its audience. <see cref="OnMessage"/> receives every
+/// message the session produces, at the moment it is produced.</summary>
+public sealed record OpenOptions(
+    IReadOnlyDictionary<string, object?>? VarOverrides = null,
+    Func<PzError, PzError>? RewriteLoadError = null,
+    Action<HostMessage>? OnMessage = null);
+
+/// <summary><see cref="Anchor"/> applies the project-directory anchor before compiling (what `pz plan` does):
+/// every node carries its connection's config, so a caller that opens connectors from the DAG needs the anchor
+/// in the DAG, not only in the project.</summary>
+public sealed record CompileOptions(bool Anchor = false);
+
+/// <summary>A compiled project. <see cref="Project"/> is anchored exactly when
+/// <see cref="CompileOptions.Anchor"/> was set.</summary>
+public sealed record CompiledProject(PzProject Project, CompiledDag Dag);
+
+/// <summary>Tiers 3-5 of `pz validate`: <see cref="Connect"/> adds tier 5 (live connectivity and schema
+/// drift); <see cref="WriteSchemaCache"/> persists what tier 5 fetched to <c>.pz/target/schemas.json</c>.</summary>
+public sealed record ValidateOptions(bool Connect, bool NoLockCheck = false, bool WriteSchemaCache = false);
+
+public sealed record ValidationReport(
+    int Pipelines, int ConnectionsChecked, IReadOnlyList<string> UndeclaredDatasets);
+
+/// <summary>`pz plan`'s input. <see cref="Names"/>, <see cref="Select"/> and <see cref="All"/> choose the
+/// effective set exactly as `pz run` would (see <see cref="RunSelection"/>), without gating a bare
+/// multi-flow project.</summary>
+public sealed record PlanOptions(string[]? Names = null, string? Select = null, bool All = false, bool NoLockCheck = false);
+
+/// <summary><see cref="Plan"/> always covers the full project; <see cref="Rows"/> is the part a selection
+/// narrows it to, and <see cref="FilteredBySelection"/> says whether one did. <see cref="Project"/> is the
+/// anchored project the plan was made over.</summary>
+public sealed record PlanReport(
+    PzProject Project, CompiledDag FullDag, ExecutionPlan Plan, IReadOnlyList<PlannedNode> Rows,
+    bool FilteredBySelection);
+
+/// <summary>One loaded project and everything derived from it. Holds no unmanaged resource yet:
+/// <see cref="DisposeAsync"/> is a no-op, there so callers already <c>await using</c> a session.</summary>
+public sealed class ProjectSession : IAsyncDisposable
+{
+    private readonly PzHost _host;
+    private readonly IReadOnlyDictionary<string, string> _env;
+    private readonly Action<HostMessage>? _onMessage;
+    private readonly Dictionary<bool, (CompiledProject Compiled, IReadOnlyList<HostMessage> Messages)> _compiled = [];
+
+    internal ProjectSession(
+        PzHost host, PzProject project, string projectDir, IReadOnlyDictionary<string, string> env,
+        Action<HostMessage>? onMessage)
+    {
+        _host = host;
+        Project = project;
+        ProjectDir = projectDir;
+        _env = env;
+        _onMessage = onMessage;
+    }
+
+    /// <summary>The project as loaded, NOT anchored.</summary>
+    public PzProject Project { get; }
+
+    public string ProjectDir { get; }
+
+    /// <summary>Snapshots every environment variable visible to this process into a string-to-string map: a
+    /// plain foreach, last value wins per key (not a LINQ <c>ToDictionary</c>, which throws on the duplicate
+    /// keys a Windows environment can yield).</summary>
+    public static Dictionary<string, string> SnapshotEnvironment()
+    {
+        var env = new Dictionary<string, string>();
+        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            if (entry.Key is string key)
+            {
+                env[key] = entry.Value?.ToString() ?? string.Empty;
+            }
+        }
+
+        return env;
+    }
+
+    /// <summary>The project-directory anchor every verb applies before compiling, with the package-manifest
+    /// half looked up from the project's own <c>.pz/packages</c> (see <see cref="ProjectDirectoryAnchor"/>).</summary>
+    public static PzProject AnchorTo(PzProject project, string projectDir) =>
+        ProjectDirectoryAnchor.Inject(
+            project, projectDir,
+            PackageManifests.AnchoredConnectorNames(Path.Combine(projectDir, ".pz", "packages")));
+
+    /// <summary><paramref name="project"/> anchored to this session's project directory.</summary>
+    public PzProject Anchored(PzProject project) => AnchorTo(project, ProjectDir);
+
+    /// <summary>Renders the pipelines and builds the DAG; memoized per <see cref="CompileOptions.Anchor"/>.
+    /// The compile messages (warnings, then notices) are delivered to <see cref="OpenOptions.OnMessage"/>
+    /// once, by the call that compiles.</summary>
+    public HostResult<CompiledProject> Compile(CompileOptions? options = null)
+    {
+        var (compiled, messages, errors, fatal) = CompileCore(options?.Anchor ?? false);
+        return new HostResult<CompiledProject>(compiled, errors, messages, fatal);
+    }
+
+    private (CompiledProject? Compiled, IReadOnlyList<HostMessage> Messages, IReadOnlyList<PzError> Errors, bool Fatal)
+        CompileCore(bool anchor)
+    {
+        if (_compiled.TryGetValue(anchor, out var memo))
+        {
+            return (memo.Compiled, memo.Messages, [], false);
+        }
+
+        try
+        {
+            var project = anchor ? Anchored(Project) : Project;
+            var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), _host.Time.GetUtcNow())
+            {
+                Env = _env,
+            };
+            var notices = new List<string>();
+            using var sqlAst = new DuckDbSqlAstReader();
+            var dag = DagCompiler.Compile(project, renderCtx, notices, sqlAst);
+
+            var messages = new List<HostMessage>();
+            DeliverWarnings(messages, dag.Warnings);
+            foreach (var notice in notices)
+            {
+                Deliver(messages, new HostMessage(HostMessageKind.Notice, notice));
+            }
+
+            var compiled = new CompiledProject(project, dag);
+            _compiled[anchor] = (compiled, messages);
+            return (compiled, messages, [], false);
+        }
+        catch (PzValidationException ex)
+        {
+            return (null, [], ex.Errors, ex.IsFatal);
+        }
+    }
+
+    private void Deliver(List<HostMessage> messages, HostMessage message)
+    {
+        messages.Add(message);
+        _onMessage?.Invoke(message);
+    }
+
+    private void DeliverWarnings(List<HostMessage> messages, IReadOnlyList<PzWarning> warnings)
+    {
+        foreach (var warning in warnings)
+        {
+            Deliver(messages, new HostMessage(HostMessageKind.Warning, warning.Message, warning));
+        }
+    }
+
+    /// <summary>Tiers 2-5 of `pz validate` (tier 1 was <see cref="PzHost.Open"/>): compile, connector
+    /// registry, connector config schemas, SQL dry-compile, and with <see cref="ValidateOptions.Connect"/> live
+    /// connectivity. Cheapest first: a broken project never reaches a network probe. Every tier reports all
+    /// its findings before the next tier runs. Tiers 3 and 4 validate the project as the user wrote it; the
+    /// anchor applies only to the instance tier 5 opens connectors with.</summary>
+    public async Task<HostResult<ValidationReport>> ValidateAsync(ValidateOptions options, CancellationToken ct)
+    {
+        var messages = new List<HostMessage>();
+        try
+        {
+            var (compiled, compileMessages, errors, fatal) = CompileCore(anchor: false);
+            messages.AddRange(compileMessages);
+            if (compiled is null)
+            {
+                return Failed<ValidationReport>(errors, messages, fatal);
+            }
+
+            var dag = compiled.Dag;
+            // Tiers 3-5 validate the EFFECTIVE connections, not the loaded ones: an entity may be declared
+            // entirely at its source()/sink() call site, and a validator reading the loaded project would skip
+            // it -- silently, which is exactly how drift detection would be lost on a call-site contract.
+            var project = compiled.Project with { Connections = dag.Connections };
+
+            await using var lease = await _host.OpenRegistryAsync(
+                project, ProjectDir,
+                new RegistryOptions(NoLockCheck: options.NoLockCheck, OnMessage: m => Deliver(messages, m)), ct)
+                .ConfigureAwait(false);
+            var registry = lease.Registry;
+
+            // Tier 3: connector connection/dataset config schemas + cross-field ValidateAsync, as the user
+            // wrote them (pre-base_dir-injection).
+            var tier3Warnings = new List<PzWarning>();
+            var tier3Errors = await ConnectorConfigValidator.ValidateAsync(
+                project, registry, ct, tier3Warnings, Anchored(project)).ConfigureAwait(false);
+            DeliverWarnings(messages, tier3Warnings);
+            if (tier3Errors.Count > 0)
+            {
+                return Failed<ValidationReport>(tier3Errors, messages);
+            }
+
+            // Tier 4: SQL dry-compile against contract-derived empty tables (throwaway DuckDB session).
+            var dry = await SqlDryCompiler.RunAsync(dag, project.Extensions, ct).ConfigureAwait(false);
+            if (dry.Errors.Count > 0)
+            {
+                return Failed<ValidationReport>(dry.Errors, messages);
+            }
+
+            DeliverWarnings(messages, dry.Warnings);
+            foreach (var dataset in dry.UndeclaredDatasets)
+            {
+                var affected = CountSkippedDependents(dag, dataset, dry.SkippedPipelines);
+                Deliver(messages, new HostMessage(
+                    HostMessageKind.Notice,
+                    $"dataset '{dataset}' has no columns: contract — {affected} pipeline(s) not dry-compiled"));
+            }
+
+            if (options.Connect)
+            {
+                var connectivity = await ConnectivityValidator.RunAsync(Anchored(project), registry, ct)
+                    .ConfigureAwait(false);
+                if (options.WriteSchemaCache)
+                {
+                    SchemaCacheWriter.Write(connectivity.FetchedSchemas, TargetDir);
+                }
+
+                foreach (var note in connectivity.Notes)
+                {
+                    Deliver(messages, new HostMessage(HostMessageKind.Notice, note));
+                }
+
+                if (connectivity.Errors.Count > 0)
+                {
+                    return Failed<ValidationReport>(connectivity.Errors, messages);
+                }
+            }
+
+            // One count per CONNECTION, not per direction: a connector that reads and writes (postgres,
+            // localfiles) would otherwise report every connection twice.
+            var connectionsChecked = project.Connections.Count(
+                c => registry.TryGetSource(c.Connector, out _) || registry.TryGetSink(c.Connector, out _));
+            return new HostResult<ValidationReport>(
+                new ValidationReport(project.Pipelines.Count, connectionsChecked, dry.UndeclaredDatasets), [], messages);
+        }
+        catch (PzValidationException ex)
+        {
+            return Failed<ValidationReport>(ex.Errors, messages, ex.IsFatal);
+        }
+    }
+
+    /// <summary>What `pz plan` shows: the per-node edge strategy the engine would use, planned over the
+    /// anchored project and the same effective set `pz run` with this selection would execute. Writes
+    /// nothing; <see cref="WritePlan"/> persists it.</summary>
+    public async Task<HostResult<PlanReport>> PlanAsync(PlanOptions options, CancellationToken ct)
+    {
+        var messages = new List<HostMessage>();
+        try
+        {
+            var (compiled, compileMessages, errors, fatal) = CompileCore(anchor: true);
+            messages.AddRange(compileMessages);
+            if (compiled is null)
+            {
+                return Failed<PlanReport>(errors, messages, fatal);
+            }
+
+            var project = compiled.Project;
+            var fullDag = compiled.Dag;
+            var runDag = new CompiledDag([.. fullDag.Nodes.Where(n => n.Kind != NodeKind.Check)]);
+
+            // Resolved before planning: the planner takes the same effective set `pz run` with this selection
+            // would execute, so a refusal on a node outside it is recorded, not raised -- `pz plan <flow>`
+            // shows exactly the plan `pz run <flow>` will use.
+            var selection = RunSelection.Resolve(
+                fullDag, options.Names ?? [], options.Select, options.All, gateBareMultiFlow: false);
+
+            await using var lease = await _host.OpenRegistryAsync(
+                project, ProjectDir,
+                new RegistryOptions(NoLockCheck: options.NoLockCheck, OnMessage: m => Deliver(messages, m)), ct)
+                .ConfigureAwait(false);
+            var plan = await new ExecutionPlanner(lease.Registry)
+                .PlanAsync(runDag, project.Engine.ForceUniversal, ct, project.Engine,
+                    RunOrchestrator.EffectiveNodeIds(runDag, selection))
+                .ConfigureAwait(false);
+            var rows = selection is null ? plan.Nodes : [.. plan.Nodes.Where(n => selection.Contains(n.Id))];
+            return new HostResult<PlanReport>(
+                new PlanReport(project, fullDag, plan, rows, selection is not null), [], messages);
+        }
+        catch (PzValidationException ex)
+        {
+            return Failed<PlanReport>(ex.Errors, messages, ex.IsFatal);
+        }
+    }
+
+    /// <summary>Writes <c>.pz/target/manifest.json</c> for <paramref name="nodes"/> of <paramref name="compiled"/>.</summary>
+    public void WriteManifest(CompiledProject compiled, IReadOnlyList<DagNode> nodes) =>
+        ManifestWriter.Write(compiled.Dag, nodes, compiled.Project, TargetDir);
+
+    /// <summary>Writes <c>.pz/target/plan.json</c>: always the full-project plan.</summary>
+    public void WritePlan(PlanReport report) => PlanWriter.Write(report.Plan, TargetDir);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    private string TargetDir => Path.Combine(ProjectDir, ".pz", "target");
+
+    private static HostResult<T> Failed<T>(
+        IReadOnlyList<PzError> errors, IReadOnlyList<HostMessage> messages, bool fatal = false) =>
+        new(default, errors, messages, fatal);
+
+    /// <summary>Approximates how many pipelines a given undeclared "source.dataset" notice covers: every
+    /// pipeline reachable downstream (direct or transitive) from that source's SourceLoad node that ended up
+    /// in <paramref name="skippedPipelines"/>. A dry-compile result carries no per-dataset attribution, so a
+    /// pipeline depending on more than one undeclared dataset is counted once per such notice, which is fine
+    /// for an informational count.</summary>
+    private static int CountSkippedDependents(CompiledDag dag, string datasetKey, IReadOnlyList<string> skippedPipelines)
+    {
+        var dotIndex = datasetKey.IndexOf('.');
+        if (dotIndex < 0)
+        {
+            return 0;
+        }
+
+        var sourceName = datasetKey[..dotIndex];
+        var datasetName = datasetKey[(dotIndex + 1)..];
+        var sourceNodeName = $"src_{sourceName}__{datasetName}";
+        var sourceNode = dag.Nodes.FirstOrDefault(n => n.Kind == NodeKind.SourceLoad && n.Name == sourceNodeName);
+        if (sourceNode is null)
+        {
+            return 0;
+        }
+
+        var skippedSet = skippedPipelines.ToHashSet();
+        return dag.Descendants(sourceNode.Id).Count(n => n.Kind == NodeKind.Pipeline && skippedSet.Contains(n.Name));
+    }
+}

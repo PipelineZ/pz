@@ -472,7 +472,9 @@ internal static class RunCommand
             {
                 (registry, host) = await new PzHost().OpenRegistryAsync(
                     project, projectDir,
-                    new RegistryOptions(noLockCheck, runId, otelOptions.ToHostTelemetry(runId), connectorLog.Log), ct);
+                    new RegistryOptions(
+                        noLockCheck, runId, otelOptions.ToHostTelemetry(runId), connectorLog.Log,
+                        SharedInputHelpers.PrintAdvisory), ct);
             }
         }
         catch (PzValidationException ex)

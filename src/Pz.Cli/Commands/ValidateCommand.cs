@@ -55,122 +55,58 @@ internal static class ValidateCommand
     internal static async Task<int> Execute(
         string projectDir, string? varsJson, bool connect, bool noLockCheck, CancellationToken ct, bool json = false)
     {
-        // With --json nothing is printed but the one envelope: notes and warnings are held for it.
-        var notices = new List<string>();
-        var warnings = new List<PzWarning>();
-        void Warn(IReadOnlyList<PzWarning> found)
+        // With --json nothing is printed but the one envelope: notes and warnings ride it, and only the
+        // registry's advisories go to stderr as they happen.
+        void Print(HostMessage message)
         {
-            if (json) { warnings.AddRange(found); } else { SharedInputHelpers.WriteWarnings(found); }
+            switch (message.Kind)
+            {
+                case HostMessageKind.Advisory:
+                    SharedInputHelpers.PrintAdvisory(message);
+                    break;
+                case HostMessageKind.Warning when !json:
+                    SharedInputHelpers.WriteWarnings([message.Warning!]);
+                    break;
+                case HostMessageKind.Notice when !json:
+                    Console.WriteLine($"note: {message.Text}");
+                    break;
+            }
         }
 
-        void Note(string note)
-        {
-            if (json) { notices.Add(note); } else { Console.WriteLine($"note: {note}"); }
-        }
-
-        PzProject project;
-        CompiledDag dag;
-        var compileNotices = new List<string>();
+        Dictionary<string, object?>? overrides;
         try
         {
-            var env = SharedInputHelpers.SnapshotEnvironment();
-            var overrides = SharedInputHelpers.ParseVars(varsJson);
-            project = ProjectLoader.Load(projectDir, env, overrides);
-            var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow) { Env = env };
-            // Tier 2: DAG compile catches PZ0201-0210 semantic errors. The DAG is kept for tier 4's
-            // SQL dry-compile below.
-            using var sqlAst = new Pz.DuckDb.DuckDbSqlAstReader();
-            dag = DagCompiler.Compile(project, renderCtx, compileNotices, sqlAst);
-            // Tiers 3-5 validate the EFFECTIVE connections, not the loaded ones: an entity may be
-            // declared entirely at its source()/sink() call site, and a validator reading the loaded
-            // project would skip it -- silently, which is exactly how drift detection would be lost on
-            // a call-site contract.
-            project = project with { Connections = dag.Connections };
+            overrides = SharedInputHelpers.ParseVars(varsJson);
         }
         catch (PzValidationException ex)
         {
             return Fail(json, ex.Errors);
         }
 
-        Warn(dag.Warnings);
-
-        foreach (var notice in compileNotices)
+        var opened = new PzHost().Open(projectDir, new OpenOptions(overrides, OnMessage: Print));
+        if (!opened.Ok)
         {
-            Note(notice);
+            return Fail(json, opened.Errors);
         }
 
-        ConnectorRegistry registry;
-        ConnectorHosts? host;
-        try
+        await using var session = opened.Value!;
+        var result = await session.ValidateAsync(
+            new ValidateOptions(connect, noLockCheck, WriteSchemaCache: true), ct);
+        if (!result.Ok)
         {
-            (registry, host) = await new PzHost().OpenRegistryAsync(
-                project, projectDir, new RegistryOptions(NoLockCheck: noLockCheck), ct);
-        }
-        catch (PzValidationException ex)
-        {
-            return Fail(json, ex.Errors);
+            return Fail(json, result.Errors);
         }
 
-        await using var connectorHost = host;
-
-        // Tier 3: connector connection/dataset config schemas + cross-field ValidateAsync. Validated
-        // as the user wrote it (pre-base_dir-injection) -- see ConnectorConfigValidator's doc comment.
-        var tier3Warnings = new List<PzWarning>();
-        var tier3Errors = await ConnectorConfigValidator.ValidateAsync(project, registry, ct, tier3Warnings,
-            SharedInputHelpers.AnchorToProjectDir(project, projectDir));
-        Warn(tier3Warnings);
-        if (tier3Errors.Count > 0)
-        {
-            return Fail(json, tier3Errors);
-        }
-
-        // Tier 4: SQL dry-compile against contract-derived empty tables (throwaway DuckDB session).
-        var dry = await SqlDryCompiler.RunAsync(dag, project.Extensions, ct);
-        if (dry.Errors.Count > 0)
-        {
-            return Fail(json, dry.Errors);
-        }
-
-        Warn(dry.Warnings);
-
-        foreach (var dataset in dry.UndeclaredDatasets)
-        {
-            var affected = CountSkippedDependents(dag, dataset, dry.SkippedPipelines);
-            Note($"dataset '{dataset}' has no columns: contract — {affected} pipeline(s) not dry-compiled");
-        }
-
-        if (connect)
-        {
-            // Tier 5: the project-directory anchor applies ONLY to the project instance used to open
-            // connectors here -- tier 3 above already validated `project.Connections`/`project.Connections` exactly
-            // as the user wrote them.
-            var connectProject = SharedInputHelpers.AnchorToProjectDir(project, projectDir);
-            var connectivity = await ConnectivityValidator.RunAsync(connectProject, registry, ct);
-            SchemaCacheWriter.Write(connectivity.FetchedSchemas, Path.Combine(projectDir, ".pz", "target"));
-
-            foreach (var note in connectivity.Notes)
-            {
-                Note(note);
-            }
-
-            if (connectivity.Errors.Count > 0)
-            {
-                return Fail(json, connectivity.Errors);
-            }
-        }
-
-        // One count per CONNECTION, not per direction: a connector that reads and writes (postgres,
-        // localfiles) would otherwise report every connection twice.
-        var connectionsChecked = project.Connections.Count(
-            c => registry.TryGetSource(c.Connector, out _) || registry.TryGetSink(c.Connector, out _));
+        var report = result.Value!;
         if (json)
         {
             SharedInputHelpers.WriteJson(CliJson.Validate(
-                project.Pipelines.Count, connectionsChecked, dry.UndeclaredDatasets, notices, warnings));
+                report.Pipelines, report.ConnectionsChecked, report.UndeclaredDatasets,
+                [.. result.Notices], result.Warnings));
             return ExitCodes.Ok;
         }
 
-        Console.WriteLine($"validation passed ({project.Pipelines.Count} pipelines, {connectionsChecked} connections checked)");
+        Console.WriteLine($"validation passed ({report.Pipelines} pipelines, {report.ConnectionsChecked} connections checked)");
         return ExitCodes.Ok;
     }
 
@@ -191,31 +127,4 @@ internal static class ValidateCommand
 
         return ExitCodes.ConfigError;
     }
-
-    /// <summary>Approximates how many pipelines a given undeclared "source.dataset" notice covers: every
-    /// pipeline reachable downstream (direct or transitive) from that source's SourceLoad node that ended
-    /// up in <paramref name="skippedPipelines"/>. `DryCompileResult` deliberately carries no per-dataset
-    /// attribution, so a pipeline depending on more than one undeclared
-    /// dataset is counted once per such notice -- acceptable for an informational count.</summary>
-    private static int CountSkippedDependents(CompiledDag dag, string datasetKey, IReadOnlyList<string> skippedPipelines)
-    {
-        var dotIndex = datasetKey.IndexOf('.');
-        if (dotIndex < 0)
-        {
-            return 0;
-        }
-
-        var sourceName = datasetKey[..dotIndex];
-        var datasetName = datasetKey[(dotIndex + 1)..];
-        var sourceNodeName = $"src_{sourceName}__{datasetName}";
-        var sourceNode = dag.Nodes.FirstOrDefault(n => n.Kind == NodeKind.SourceLoad && n.Name == sourceNodeName);
-        if (sourceNode is null)
-        {
-            return 0;
-        }
-
-        var skippedSet = skippedPipelines.ToHashSet();
-        return dag.Descendants(sourceNode.Id).Count(n => n.Kind == NodeKind.Pipeline && skippedSet.Contains(n.Name));
-    }
-
 }

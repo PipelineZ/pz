@@ -152,7 +152,7 @@ public class ConnectionAuthoringWireTests
         using var p = new TempProject();
         var exploding = new CliServices
         {
-            Host = new ExplodingHost(),
+            Host = ExplodingHost(),
             CreateStateStores = (_, _) => throw new InvalidOperationException("not needed"),
             InitProject = (_, _, _) => throw new InvalidOperationException("not needed"),
             RunAsync = (_, _) => throw new InvalidOperationException("not needed"),
@@ -182,10 +182,8 @@ public class ConnectionAuthoringWireTests
         Assert.False(envelope.GetProperty("applied").GetBoolean());
     }
 
-    private sealed class ExplodingHost : Pz.Host.PzHost
+    private static Pz.Host.PzHost ExplodingHost() => new(new Pz.Host.HostOptions
     {
-        public override Task<Pz.Host.RegistryLease> OpenRegistryAsync(
-            Pz.Core.Model.PzProject project, string projectDir, Pz.Host.RegistryOptions? options, CancellationToken ct) =>
-            throw new NotSupportedException("boom from the registry");
-    }
+        RegistryFactory = (_, _, _, _) => throw new NotSupportedException("boom from the registry"),
+    });
 }

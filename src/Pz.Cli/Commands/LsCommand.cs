@@ -2,6 +2,7 @@ using System.CommandLine;
 using Pz.Core.Dag;
 using Pz.Core.Model;
 using Pz.Core.Validation;
+using Pz.Host;
 using Pz.Mcp;
 
 namespace Pz.Cli.Commands;
@@ -32,8 +33,20 @@ internal static class LsCommand
     {
         try
         {
-            var notices = json ? new List<string>() : null;
-            var (_, dag) = SharedInputHelpers.LoadAndCompile(projectDir, varsJson, notices);
+            var opened = new PzHost().Open(projectDir, new OpenOptions(
+                SharedInputHelpers.ParseVars(varsJson), OnMessage: json ? null : SharedInputHelpers.PrintNotice));
+            if (!opened.Ok)
+            {
+                return SharedInputHelpers.FailLoad(json, opened.Errors);
+            }
+
+            var compile = opened.Value!.Compile();
+            if (!compile.Ok)
+            {
+                return SharedInputHelpers.FailLoad(json, compile.Errors);
+            }
+
+            var dag = compile.Value!.Dag;
 
             IEnumerable<DagNode> rows = dag.TopologicalOrder();
             if (!string.IsNullOrWhiteSpace(select))
@@ -44,7 +57,7 @@ internal static class LsCommand
 
             if (json)
             {
-                SharedInputHelpers.WriteJson(CliJson.Ls([.. rows], notices!, dag.Warnings));
+                SharedInputHelpers.WriteJson(CliJson.Ls([.. rows], [.. compile.Notices], dag.Warnings));
                 return ExitCodes.Ok;
             }
 
@@ -58,14 +71,7 @@ internal static class LsCommand
         }
         catch (PzValidationException ex)
         {
-            if (json)
-            {
-                SharedInputHelpers.WriteJson(CliJson.Errors(ex.Errors));
-                return ExitCodes.ConfigError;
-            }
-
-            SharedInputHelpers.WriteErrors(ex.Errors);
-            return ExitCodes.ConfigError;
+            return SharedInputHelpers.FailLoad(json, ex.Errors);
         }
     }
 

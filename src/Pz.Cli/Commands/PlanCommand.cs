@@ -56,45 +56,67 @@ internal static class PlanCommand
         string projectDir, string? varsJson, string[] names, string? select, bool all,
         bool noLockCheck, CancellationToken ct, bool json = false)
     {
-        try
+        // Under --json nothing is printed but the one envelope: warnings and notes ride it, and only the
+        // registry's advisories go to stderr as they happen.
+        void Print(HostMessage message)
         {
-            var env = SharedInputHelpers.SnapshotEnvironment();
-            var overrides = SharedInputHelpers.ParseVars(varsJson);
-            var project = ProjectLoader.Load(projectDir, env, overrides);
-            project = SharedInputHelpers.AnchorToProjectDir(project, projectDir);
-            var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow) { Env = env };
-            var compileNotices = new List<string>();
-            using var sqlAst = new Pz.DuckDb.DuckDbSqlAstReader();
-            var fullDag = DagCompiler.Compile(project, renderCtx, compileNotices, sqlAst);
-            if (!json)
+            switch (message.Kind)
             {
-                SharedInputHelpers.WriteWarnings(fullDag.Warnings);
-                foreach (var notice in compileNotices)
-                {
-                    Console.WriteLine($"note: {notice}");
-                }
+                case HostMessageKind.Advisory:
+                    SharedInputHelpers.PrintAdvisory(message);
+                    break;
+                case HostMessageKind.Warning when !json:
+                    SharedInputHelpers.WriteWarnings([message.Warning!]);
+                    break;
+                case HostMessageKind.Notice when !json:
+                    Console.WriteLine($"note: {message.Text}");
+                    break;
+            }
+        }
+
+        int Fail(IEnumerable<PzError> errors, bool fatal)
+        {
+            if (json)
+            {
+                SharedInputHelpers.WriteJson(CliJson.Errors([.. errors]));
+            }
+            else
+            {
+                SharedInputHelpers.WriteErrors(errors);
             }
 
-            var runDag = new CompiledDag([.. fullDag.Nodes.Where(n => n.Kind != NodeKind.Check)]);
+            return fatal ? ExitCodes.Fatal : ExitCodes.ConfigError;
+        }
 
-            // Resolved before planning: the planner takes the same effective set `pz run` with this
-            // selection would execute, so a refusal on a node outside it is recorded, not raised --
-            // `pz plan <flow>` shows exactly the plan `pz run <flow>` will use.
-            var selection = RunSelection.Resolve(fullDag, names, select, all, gateBareMultiFlow: false);
+        try
+        {
+            var opened = new PzHost().Open(projectDir, new OpenOptions(
+                SharedInputHelpers.ParseVars(varsJson), OnMessage: Print));
+            if (!opened.Ok)
+            {
+                return Fail(opened.Errors, opened.IsFatal);
+            }
 
-            var (registry, host) = await new PzHost().OpenRegistryAsync(
-                project, projectDir, new RegistryOptions(NoLockCheck: noLockCheck), ct);
-            await using var connectorHost = host;
-            var plan = await new ExecutionPlanner(registry)
-                .PlanAsync(runDag, project.Engine.ForceUniversal, ct, project.Engine,
-                    RunOrchestrator.EffectiveNodeIds(runDag, selection));
-            var rows = selection is null ? plan.Nodes : [.. plan.Nodes.Where(n => selection.Contains(n.Id))];
+            await using var session = opened.Value!;
+            var planned = await session.PlanAsync(new PlanOptions(names, select, all, noLockCheck), ct);
+            if (!planned.Ok)
+            {
+                return Fail(planned.Errors, planned.IsFatal);
+            }
+
+            var report = planned.Value!;
+            var project = report.Project;
+            var fullDag = report.FullDag;
+            var plan = report.Plan;
+            var rows = report.Rows;
+            var selection = report.FilteredBySelection;
+            var compileNotices = new List<string>(planned.Notices);
 
             // --json: the envelope carries the same rows the table would (retry/max_concurrency lines are
             // text-only), with the notes and warnings inside it. plan.json is still written.
             if (json)
             {
-                if (selection is not null)
+                if (selection)
                 {
                     compileNotices.Add("table filtered by selection; plan.json covers the full project");
                 }
@@ -104,7 +126,7 @@ internal static class PlanCommand
                     compileNotices.Add(disclaimer);
                 }
 
-                PlanWriter.Write(plan, Path.Combine(projectDir, ".pz", "target"));
+                session.WritePlan(report);
                 SharedInputHelpers.WriteJson(CliJson.Plan(rows, plan, compileNotices, fullDag.Warnings));
                 return ExitCodes.Ok;
             }
@@ -113,7 +135,7 @@ internal static class PlanCommand
             // this table prints; plan.json (written below regardless) always covers the full project,
             // so make that explicit whenever a selection is active to avoid readers assuming plan.json
             // was itself filtered.
-            if (selection is not null)
+            if (selection)
             {
                 Console.WriteLine("note: table filtered by selection; plan.json covers the full project");
             }
@@ -188,21 +210,12 @@ internal static class PlanCommand
                 }
             }
 
-            PlanWriter.Write(plan, Path.Combine(projectDir, ".pz", "target"));
+            session.WritePlan(report);
             return ExitCodes.Ok;
         }
         catch (PzValidationException ex)
         {
-            if (json)
-            {
-                SharedInputHelpers.WriteJson(CliJson.Errors(ex.Errors));
-            }
-            else
-            {
-                SharedInputHelpers.WriteErrors(ex.Errors);
-            }
-
-            return ExitCodes.ForPlanFailure(ex);
+            return Fail(ex.Errors, ex.IsFatal);
         }
     }
 

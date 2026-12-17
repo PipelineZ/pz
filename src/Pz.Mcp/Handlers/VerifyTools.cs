@@ -3,7 +3,6 @@ using Pz.Host;
 using Pz.Core.Dag;
 using Pz.Core.Validation;
 using Pz.Engine.Planning;
-using Pz.Engine.Validation;
 
 namespace Pz.Mcp.Handlers;
 
@@ -30,8 +29,9 @@ internal static class VerifyTools
     {
         try
         {
-            var (_, dag, notices) = ProjectPhases.LoadAndCompile(projectDir);
-            return Task.FromResult(CompileEnvelope(dag.Nodes, notices, dag.Warnings));
+            var session = ProjectPhases.Open(services.Host, projectDir);
+            var (compiled, notices) = ProjectPhases.Compile(session, anchor: false);
+            return Task.FromResult(CompileEnvelope(compiled.Dag.Nodes, notices, compiled.Dag.Warnings));
         }
         catch (PzValidationException ex)
         {
@@ -109,50 +109,25 @@ internal static class VerifyTools
     /// broken project never reaches a network probe. Result on success:
     /// {pipelines: N, connections_checked: N, undeclared_datasets:[…]}.
     ///
-    /// Unlike `pz validate --connect`, tier 5 here never calls SchemaCacheWriter — no
-    /// <c>.pz/target/schemas.json</c> is written (class doc: read-only). A caller that
-    /// wants the schema-drift cache warmed runs `pz validate --connect` itself.</summary>
+    /// Unlike `pz validate --connect`, tier 5 here never writes the schema cache — no
+    /// <c>.pz/target/schemas.json</c> (class doc: read-only). A caller that wants the schema-drift cache
+    /// warmed runs `pz validate --connect` itself.</summary>
     internal static async Task<string> ValidateAsync(
         string projectDir, bool connect, CliServices services, CancellationToken ct)
     {
         try
         {
-            var (project, dag, _) = ProjectPhases.LoadAndCompile(projectDir);
-            // Tiers 3-5 validate the EFFECTIVE connections (project's + any call-site-declared entity),
-            // exactly as ValidateCommand does.
-            project = project with { Connections = dag.Connections };
-
-            var (registry, host) = await services.Host.OpenRegistryAsync(project, projectDir, null, ct).ConfigureAwait(false);
-            await using var connectorHost = host;
-
-            var tier3Errors = await ConnectorConfigValidator.ValidateAsync(project, registry, ct,
-                anchored: ProjectPhases.InjectProjectDirectoryAnchor(project, projectDir)).ConfigureAwait(false);
-            if (tier3Errors.Count > 0)
+            await using var session = ProjectPhases.Open(services.Host, projectDir);
+            // Compiled here, with the DAG path guard, so the session's validate reuses this exact compile.
+            ProjectPhases.Compile(session, anchor: false);
+            var result = await session.ValidateAsync(new ValidateOptions(connect), ct).ConfigureAwait(false);
+            if (!result.Ok)
             {
-                return ToolEnvelope.Errors(tier3Errors);
+                return ToolEnvelope.Errors(result.Errors);
             }
 
-            var dry = await SqlDryCompiler.RunAsync(dag, project.Extensions, ct).ConfigureAwait(false);
-            if (dry.Errors.Count > 0)
-            {
-                return ToolEnvelope.Errors(dry.Errors);
-            }
-
-            if (connect)
-            {
-                var connectProject = ProjectPhases.InjectProjectDirectoryAnchor(project, projectDir);
-                var connectivity = await ConnectivityValidator.RunAsync(connectProject, registry, ct).ConfigureAwait(false);
-                if (connectivity.Errors.Count > 0)
-                {
-                    return ToolEnvelope.Errors(connectivity.Errors);
-                }
-            }
-
-            // One count per CONNECTION, not per direction — mirrors ValidateCommand exactly.
-            var connectionsChecked = project.Connections.Count(
-                c => registry.TryGetSource(c.Connector, out _) || registry.TryGetSink(c.Connector, out _));
-
-            return ValidateEnvelope(project.Pipelines.Count, connectionsChecked, dry.UndeclaredDatasets);
+            var report = result.Value!;
+            return ValidateEnvelope(report.Pipelines, report.ConnectionsChecked, report.UndeclaredDatasets);
         }
         catch (PzValidationException ex)
         {
@@ -167,19 +142,18 @@ internal static class VerifyTools
     {
         try
         {
-            // Anchored before compiling, as PlanCommand does: every node carries its connection's config, so
+            await using var session = ProjectPhases.Open(services.Host, projectDir);
+            // Anchored before compiling, as `pz plan` does: every node carries its connection's config, so
             // the anchor must be in the DAG for a relative path to resolve against the project when the planner
             // opens the connector.
-            var (project, dag, _) = ProjectPhases.LoadAndCompile(projectDir, anchor: true);
-            var runDag = new CompiledDag([.. dag.Nodes.Where(n => n.Kind != NodeKind.Check)]);
+            ProjectPhases.Compile(session, anchor: true);
+            var result = await session.PlanAsync(new PlanOptions(), ct).ConfigureAwait(false);
+            if (!result.Ok)
+            {
+                return ToolEnvelope.Errors(result.Errors);
+            }
 
-            var (registry, host) = await services.Host.OpenRegistryAsync(project, projectDir, null, ct).ConfigureAwait(false);
-            await using var connectorHost = host;
-
-            var plan = await new ExecutionPlanner(registry)
-                .PlanAsync(runDag, project.Engine.ForceUniversal, ct, project.Engine).ConfigureAwait(false);
-
-            return PlanEnvelope(plan.Nodes, plan.MemoryBudget.TotalBytes);
+            return PlanEnvelope(result.Value!.Plan.Nodes, result.Value.Plan.MemoryBudget.TotalBytes);
         }
         catch (PzValidationException ex)
         {

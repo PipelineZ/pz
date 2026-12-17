@@ -67,7 +67,7 @@ internal static class IntrospectTools
         try
         {
             var project = ProjectPhases.Load(projectDir);
-            var (registry, host) = await services.Host.OpenRegistryAsync(project, projectDir, null, ct).ConfigureAwait(false);
+            var (registry, host) = await services.Host.OpenRegistryAsync(project, projectDir, ProjectPhases.RegistryOptions, ct).ConfigureAwait(false);
             await using var connectorHost = host;
 
             var names = project.Connections.Select(c => c.Connector)
@@ -333,7 +333,7 @@ internal static class IntrospectTools
             };
             filteredProject = ProjectPhases.InjectProjectDirectoryAnchor(filteredProject, projectDir);
 
-            var (registry, host) = await services.Host.OpenRegistryAsync(filteredProject, projectDir, null, ct)
+            var (registry, host) = await services.Host.OpenRegistryAsync(filteredProject, projectDir, ProjectPhases.RegistryOptions, ct)
                 .ConfigureAwait(false);
             await using var connectorHost = host;
 

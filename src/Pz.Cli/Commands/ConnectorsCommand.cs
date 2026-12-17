@@ -46,7 +46,8 @@ internal static class ConnectorsCommand
             var overrides = SharedInputHelpers.ParseVars(varsJson);
             var project = ProjectLoader.Load(projectDir, env, overrides);
 
-            var (registry, host) = await new PzHost().OpenRegistryAsync(project, projectDir, null, ct);
+            var (registry, host) = await new PzHost().OpenRegistryAsync(
+                project, projectDir, new RegistryOptions(OnMessage: SharedInputHelpers.PrintAdvisory), ct);
             await using var connectorHost = host;
 
             var hostedVersions = host?.Installed.ToDictionary(i => i.Name, i => i.Version, StringComparer.Ordinal)

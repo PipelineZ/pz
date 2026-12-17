@@ -34,7 +34,11 @@ internal static class ConnectorRegistryFactory
     /// directly. The caller is expected to route this to <c>IRunEvents.SafeConnectorLog</c> once its own
     /// event bus exists -- registry construction itself spawns nothing (see
     /// <see cref="ProcessConnectorHost.LoadFromDirectory"/>'s own doc), so nothing this delegate reports
-    /// can fire before the caller is ready for it.</para></summary>
+    /// can fire before the caller is ready for it.</para>
+    ///
+    /// <para><paramref name="onMessage"/> receives the advisories (<c>--no-lock-check</c>, a connector package's
+    /// own <c>warn</c>) as <see cref="HostMessageKind.Advisory"/>; this class writes nothing to the console, so
+    /// null drops them.</para></summary>
     /// <summary>A connector host's failure thrown from a connector call (a process that would not spawn or
     /// handshake, one that died), with the host's own code and hint -- the same error a failure while the
     /// registry is built becomes. The one place a host failure's code decides whether it is fatal: a connector
@@ -51,7 +55,8 @@ internal static class ConnectorRegistryFactory
 
     public static async Task<(ConnectorRegistry Registry, ConnectorHosts? Hosts)> CreateAsync(
         PzProject project, string projectDir, bool noLockCheck, CancellationToken ct, string? runId = null,
-        HostTelemetry? telemetry = null, Action<string, string, string>? connectorLog = null)
+        HostTelemetry? telemetry = null, Action<string, string, string>? connectorLog = null,
+        Action<HostMessage>? onMessage = null)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -76,9 +81,10 @@ internal static class ConnectorRegistryFactory
 
         if (noLockCheck)
         {
-            Console.Error.WriteLine(
-                "warning: --no-lock-check set; skipping pz.lock.json drift verification — connectors " +
-                "may not match what 'pz restore' last installed");
+            onMessage?.Invoke(new HostMessage(
+                HostMessageKind.Advisory,
+                "--no-lock-check set; skipping pz.lock.json drift verification — connectors " +
+                "may not match what 'pz restore' last installed"));
         }
         else
         {
@@ -133,7 +139,7 @@ internal static class ConnectorRegistryFactory
 
         ProcessConnectorHost? processHost = null;
         string? ownedSocketRoot = null;
-        void Warn(string message) => Console.Error.WriteLine($"warning: {message}");
+        void Warn(string message) => onMessage?.Invoke(new HostMessage(HostMessageKind.Advisory, message));
         try
         {
             if (outOfProcessRefs.Count > 0)
