@@ -6,13 +6,7 @@ namespace Pz.Mcp.Tests;
 
 public class VerifyToolsTests
 {
-    private static CliServices RealServices() => new()
-    {
-        Host = new Pz.Host.PzHost(),
-        CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
-        InitProject = (_, _, _) => throw new InvalidOperationException("not needed for verify tools"),
-        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
-    };
+    private static Pz.Host.PzHost RealServices() => new();
 
     [Fact]
     public async Task Compile_on_valid_project_returns_ok_with_dag()

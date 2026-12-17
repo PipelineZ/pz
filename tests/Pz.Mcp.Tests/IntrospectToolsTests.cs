@@ -6,18 +6,7 @@ namespace Pz.Mcp.Tests;
 
 public class IntrospectToolsTests
 {
-    private static CliServices RealServices() => new()
-    {
-        Host = new Pz.Host.PzHost(),
-        CreateStateStores = (project, dir) =>
-        {
-            var backends = new Pz.Host.PzHost().OpenState(project, dir);
-            backends.EnsureSchema();
-            return new McpStateStores(backends.Watermarks, backends.SyncState, backends.Schemas, backends.Artifacts);
-        },
-        InitProject = (_, _, _) => throw new InvalidOperationException("not needed for introspect tools"),
-        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for introspect tools"),
-    };
+    private static Pz.Host.PzHost RealServices() => new();
 
     [Fact]
     public void Overview_lists_connections_without_config_values()

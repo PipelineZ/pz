@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.Text.Json;
 using ModelContextProtocol.Server;
 using Pz.Mcp.Docs;
@@ -84,19 +85,19 @@ public static class PzMcpServer
     /// <param name="allowData">Registers pz_preview and pz_staging_query: tools whose results carry rows of the
     /// project's data. Independent of <paramref name="allowRun"/>.</param>
     public static McpServerOptions CreateOptions(
-        string projectDir, CliServices services, bool allowRun, HttpClient? docsHttp = null, bool allowData = false)
+        string projectDir, PzHost pz, bool allowRun, HttpClient? docsHttp = null, bool allowData = false)
     {
         var tools = new List<McpServerTool>
         {
             McpServerTool.Create(
-                (CancellationToken ct) => VerifyTools.CompileAsync(projectDir, services, ct),
+                (CancellationToken ct) => VerifyTools.CompileAsync(projectDir, pz, ct),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_compile",
                     Description = "Compile the project: render pipelines, build the DAG. Returns the DAG or aggregate PZ errors.",
                 }),
             McpServerTool.Create(
-                (CancellationToken ct) => VerifyTools.PlanAsync(projectDir, services, ct),
+                (CancellationToken ct) => VerifyTools.PlanAsync(projectDir, pz, ct),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_plan",
@@ -105,7 +106,7 @@ public static class PzMcpServer
                 }),
             McpServerTool.Create(
                 (CancellationToken ct, bool connect = false) =>
-                    VerifyTools.ValidateAsync(projectDir, connect, services, ct),
+                    VerifyTools.ValidateAsync(projectDir, connect, pz, ct),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_validate",
@@ -121,7 +122,7 @@ public static class PzMcpServer
                         "only, never config values), pipelines and their refs/sources/sinks, and the compiled DAG.",
                 }),
             McpServerTool.Create(
-                (CancellationToken ct) => IntrospectTools.ConnectorReferenceAsync(projectDir, services, ct),
+                (CancellationToken ct) => IntrospectTools.ConnectorReferenceAsync(projectDir, pz, ct),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_connector_reference",
@@ -129,7 +130,7 @@ public static class PzMcpServer
                         "raw JSON Schemas for the connection block and per-dataset options.",
                 }),
             McpServerTool.Create(
-                (int limit = HistoryTools.DefaultLimit) => HistoryTools.Runs(projectDir, limit, services),
+                (int limit = HistoryTools.DefaultLimit) => HistoryTools.Runs(projectDir, limit, pz),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_runs",
@@ -146,7 +147,7 @@ public static class PzMcpServer
                         "it. code accepts PZ0214, pz0214 or 0214; omit it to get the whole catalog.",
                 }),
             McpServerTool.Create(
-                () => IntrospectTools.State(projectDir, services),
+                () => IntrospectTools.State(projectDir, pz),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_state",
@@ -155,7 +156,7 @@ public static class PzMcpServer
             McpServerTool.Create(
                 (string connection, string entity, CancellationToken ct, JsonElement? read = null) =>
                     IntrospectTools.EntitySchemaAsync(
-                        projectDir, connection, entity, ToConnectionOptionsOrNull(read), services, ct),
+                        projectDir, connection, entity, ToConnectionOptionsOrNull(read), pz, ct),
                 new McpServerToolCreateOptions
                 {
                     SchemaCreateOptions = OptionMapSchema,
@@ -171,7 +172,7 @@ public static class PzMcpServer
             McpServerTool.Create(
                 (string name, string connector, JsonElement connection, CancellationToken ct) =>
                     AuthoringTools.AddConnectionAsync(
-                        projectDir, name, connector, ToConnectionOptions(connection), services, ct),
+                        projectDir, name, connector, ToConnectionOptions(connection), pz, ct),
                 new McpServerToolCreateOptions
                 {
                     SchemaCreateOptions = OptionMapSchema,
@@ -182,7 +183,7 @@ public static class PzMcpServer
             McpServerTool.Create(
                 (string name, string connector, JsonElement connection, CancellationToken ct) =>
                     AuthoringTools.UpdateConnectionAsync(
-                        projectDir, name, connector, ToConnectionOptions(connection), services, ct),
+                        projectDir, name, connector, ToConnectionOptions(connection), pz, ct),
                 new McpServerToolCreateOptions
                 {
                     SchemaCreateOptions = OptionMapSchema,
@@ -195,7 +196,7 @@ public static class PzMcpServer
                 }),
             McpServerTool.Create(
                 (string name, CancellationToken ct) =>
-                    AuthoringTools.RemoveConnectionAsync(projectDir, name, services, ct),
+                    AuthoringTools.RemoveConnectionAsync(projectDir, name, pz, ct),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_remove_connection",
@@ -207,7 +208,7 @@ public static class PzMcpServer
                         JsonElement? read = null, JsonElement? write = null) =>
                     AuthoringTools.AddEntityAsync(
                         projectDir, connection, entity, ToConnectionOptionsOrNull(read), ToConnectionOptionsOrNull(write),
-                        services, ct),
+                        pz, ct),
                 new McpServerToolCreateOptions
                 {
                     SchemaCreateOptions = OptionMapSchema,
@@ -220,7 +221,7 @@ public static class PzMcpServer
                         JsonElement? read = null, JsonElement? write = null) =>
                     AuthoringTools.SetEntityOptionsAsync(
                         projectDir, connection, entity, ToConnectionOptionsOrNull(read), ToConnectionOptionsOrNull(write),
-                        services, ct),
+                        pz, ct),
                 new McpServerToolCreateOptions
                 {
                     SchemaCreateOptions = OptionMapSchema,
@@ -230,7 +231,7 @@ public static class PzMcpServer
                 }),
             McpServerTool.Create(
                 (string connection, string entity, CancellationToken ct) =>
-                    AuthoringTools.RemoveEntityAsync(projectDir, connection, entity, services, ct),
+                    AuthoringTools.RemoveEntityAsync(projectDir, connection, entity, pz, ct),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_remove_entity",
@@ -239,7 +240,7 @@ public static class PzMcpServer
                 }),
             McpServerTool.Create(
                 (string name, string sql, CancellationToken ct, string? checks_yaml = null) =>
-                    AuthoringTools.WritePipelineAsync(projectDir, name, sql, checks_yaml, services, ct),
+                    AuthoringTools.WritePipelineAsync(projectDir, name, sql, checks_yaml, pz, ct),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_write_pipeline",
@@ -249,7 +250,7 @@ public static class PzMcpServer
                 }),
             McpServerTool.Create(
                 (string name, CancellationToken ct) =>
-                    AuthoringTools.RemovePipelineAsync(projectDir, name, services, ct),
+                    AuthoringTools.RemovePipelineAsync(projectDir, name, pz, ct),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_remove_pipeline",
@@ -257,7 +258,7 @@ public static class PzMcpServer
                         "even if another pipeline still ref()s it -- self-verify reports the resulting errors.",
                 }),
             McpServerTool.Create(
-                (string template = "minimal") => AuthoringTools.InitProject(projectDir, template, services),
+                (string template = "minimal") => AuthoringTools.InitProject(projectDir, template, pz),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_init_project",
@@ -313,7 +314,7 @@ public static class PzMcpServer
                 (CancellationToken ct, string[]? flow_names = null, bool all = false, bool full_refresh = false,
                         string? select = null, JsonElement? vars = null) =>
                     ExecutionTools.RunAsync(
-                        projectDir, flow_names ?? [], all, full_refresh, services, ct, select, ToVarsJson(vars)),
+                        projectDir, flow_names ?? [], all, full_refresh, pz, ct, select, ToVarsJson(vars)),
                 new McpServerToolCreateOptions
                 {
                     SchemaCreateOptions = VarsSchema,
@@ -326,14 +327,14 @@ public static class PzMcpServer
                 }));
             tools.Add(McpServerTool.Create(
                 (CancellationToken ct, bool full_refresh = false) =>
-                    ExecutionTools.RetryAsync(projectDir, full_refresh, services, ct),
+                    ExecutionTools.RetryAsync(projectDir, full_refresh, pz, ct),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_retry",
                     Description = "Re-run the last failed run, reusing staged data where safe.",
                 }));
             tools.Add(McpServerTool.Create(
-                (string? run_id = null) => ExecutionTools.RunResults(projectDir, run_id, services),
+                (string? run_id = null) => ExecutionTools.RunResults(projectDir, run_id, pz),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_run_results",
@@ -350,7 +351,7 @@ public static class PzMcpServer
                 (string node, CancellationToken ct, string? run_id = null, bool fresh = false, int? limit = null,
                         int? slice = null, JsonElement? vars = null) =>
                     DataTools.PreviewAsync(
-                        projectDir, node, run_id, fresh, limit, slice, ToVarsJson(vars), services, ct),
+                        projectDir, node, run_id, fresh, limit, slice, ToVarsJson(vars), pz, ct),
                 new McpServerToolCreateOptions
                 {
                     SchemaCreateOptions = VarsSchema,
@@ -364,7 +365,7 @@ public static class PzMcpServer
                 }));
             tools.Add(McpServerTool.Create(
                 (string sql, CancellationToken ct, string? run_id = null, int? limit = null) =>
-                    DataTools.StagingQueryAsync(projectDir, sql, run_id, limit, services, ct),
+                    DataTools.StagingQueryAsync(projectDir, sql, run_id, limit, pz, ct),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_staging_query",

@@ -41,8 +41,8 @@ internal static class AuthoringTools
     /// pz_update_connection.</summary>
     internal static Task<string> AddConnectionAsync(
         string projectDir, string name, string connector, Dictionary<string, object?> connection,
-        CliServices services, CancellationToken ct) =>
-        AddOrUpdateAsync(projectDir, name, connector, connection, services, isUpdate: false, ct);
+        PzHost pz, CancellationToken ct) =>
+        AddOrUpdateAsync(projectDir, name, connector, connection, pz, isUpdate: false, ct);
 
     /// <summary>pz_update_connection: replaces an existing top-level connection block WHOLESALE — the
     /// block is re-rendered from exactly <paramref name="connector"/> + <paramref
@@ -52,8 +52,8 @@ internal static class AuthoringTools
     /// its hint is rewritten to point at pz_add_connection.</summary>
     internal static Task<string> UpdateConnectionAsync(
         string projectDir, string name, string connector, Dictionary<string, object?> connection,
-        CliServices services, CancellationToken ct) =>
-        AddOrUpdateAsync(projectDir, name, connector, connection, services, isUpdate: true, ct);
+        PzHost pz, CancellationToken ct) =>
+        AddOrUpdateAsync(projectDir, name, connector, connection, pz, isUpdate: true, ct);
 
     /// <summary>pz_remove_connection: deletes a top-level connection block. No credential guard / schema
     /// pre-validate (there is no proposed connection block to check) — just the load guard, the
@@ -61,7 +61,7 @@ internal static class AuthoringTools
     /// <c>applied:true</c> and reports the resulting compile/validate errors, rather than refusing the
     /// removal.</summary>
     internal static async Task<string> RemoveConnectionAsync(
-        string projectDir, string name, CliServices services, CancellationToken ct)
+        string projectDir, string name, PzHost pz, CancellationToken ct)
     {
         try
         {
@@ -88,7 +88,7 @@ internal static class AuthoringTools
             return ToolEnvelope.Errors([enriched], applied: false);
         }
 
-        return await FinishWithSelfVerifyAsync(projectDir, services, ct, dropComment: null).ConfigureAwait(false);
+        return await FinishWithSelfVerifyAsync(projectDir, pz, ct, dropComment: null).ConfigureAwait(false);
     }
 
     // --------------------------------------------------------------------------------------------
@@ -112,8 +112,8 @@ internal static class AuthoringTools
     internal static Task<string> AddEntityAsync(
         string projectDir, string connection, string entity,
         Dictionary<string, object?>? read, Dictionary<string, object?>? write,
-        CliServices services, CancellationToken ct) =>
-        AddOrSetEntityAsync(projectDir, connection, entity, read, write, services, isSet: false, ct);
+        PzHost pz, CancellationToken ct) =>
+        AddOrSetEntityAsync(projectDir, connection, entity, read, write, pz, isSet: false, ct);
 
     /// <summary>pz_set_entity_options: replaces an existing entity block WHOLESALE with exactly
     /// <paramref name="read"/>/<paramref name="write"/> -- like pz_update_connection, nothing else is
@@ -122,13 +122,13 @@ internal static class AuthoringTools
     internal static Task<string> SetEntityOptionsAsync(
         string projectDir, string connection, string entity,
         Dictionary<string, object?>? read, Dictionary<string, object?>? write,
-        CliServices services, CancellationToken ct) =>
-        AddOrSetEntityAsync(projectDir, connection, entity, read, write, services, isSet: true, ct);
+        PzHost pz, CancellationToken ct) =>
+        AddOrSetEntityAsync(projectDir, connection, entity, read, write, pz, isSet: true, ct);
 
     /// <summary>pz_remove_entity: deletes an entity block. Removing an entity a pipeline still
     /// reads/writes stays <c>applied:true</c> and reports the resulting errors.</summary>
     internal static async Task<string> RemoveEntityAsync(
-        string projectDir, string connection, string entity, CliServices services, CancellationToken ct)
+        string projectDir, string connection, string entity, PzHost pz, CancellationToken ct)
     {
         try
         {
@@ -155,14 +155,14 @@ internal static class AuthoringTools
             return ToolEnvelope.Errors([enriched], applied: false);
         }
 
-        return await FinishWithSelfVerifyAsync(projectDir, services, ct, EntityResult(connection, entity, null))
+        return await FinishWithSelfVerifyAsync(projectDir, pz, ct, EntityResult(connection, entity, null))
             .ConfigureAwait(false);
     }
 
     private static async Task<string> AddOrSetEntityAsync(
         string projectDir, string connection, string entity,
         Dictionary<string, object?>? read, Dictionary<string, object?>? write,
-        CliServices services, bool isSet, CancellationToken ct)
+        PzHost pz, bool isSet, CancellationToken ct)
     {
         // Before anything else, as for a connection: a credential typed into a dataset's query, headers or body is
         // refused with nothing loaded or written.
@@ -239,7 +239,7 @@ internal static class AuthoringTools
         }
 
         return await FinishWithSelfVerifyAsync(
-            projectDir, services, ct, EntityResult(connection, entity, droppedComment)).ConfigureAwait(false);
+            projectDir, pz, ct, EntityResult(connection, entity, droppedComment)).ConfigureAwait(false);
     }
 
     private static Action<Utf8JsonWriter> EntityResult(string connection, string entity, bool? droppedComment) =>
@@ -296,7 +296,7 @@ internal static class AuthoringTools
     /// hand-edited one). <paramref name="name"/> must be a safe file stem: no path separators, no
     /// <c>..</c> -- refused (PZ0602) rather than risking a write outside <c>pipelines/</c>.</summary>
     internal static async Task<string> WritePipelineAsync(
-        string projectDir, string name, string sql, string? checksYaml, CliServices services, CancellationToken ct)
+        string projectDir, string name, string sql, string? checksYaml, PzHost pz, CancellationToken ct)
     {
         if (!IsSafeFileStem(name))
         {
@@ -326,7 +326,7 @@ internal static class AuthoringTools
             AtomicFile.WriteAllText(Path.Combine(configsDir, name + ".yml"), checksYaml);
         }
 
-        return await FinishWithSelfVerifyAsync(projectDir, services, ct, json =>
+        return await FinishWithSelfVerifyAsync(projectDir, pz, ct, json =>
         {
             json.WriteStartObject("result");
             json.WriteString("sql_file", relativeSqlPath);
@@ -344,7 +344,7 @@ internal static class AuthoringTools
     /// still <c>ref()</c>s stays <c>applied:true</c> and reports the resulting compile
     /// errors.</summary>
     internal static async Task<string> RemovePipelineAsync(
-        string projectDir, string name, CliServices services, CancellationToken ct)
+        string projectDir, string name, PzHost pz, CancellationToken ct)
     {
         if (!IsSafeFileStem(name))
         {
@@ -374,7 +374,7 @@ internal static class AuthoringTools
             File.Delete(configPath);
         }
 
-        return await FinishWithSelfVerifyAsync(projectDir, services, ct, json =>
+        return await FinishWithSelfVerifyAsync(projectDir, pz, ct, json =>
         {
             json.WriteStartObject("result");
             json.WriteString("sql_file", $"{PipelinesDirName}/{name}.sql");
@@ -416,24 +416,24 @@ internal static class AuthoringTools
 
     /// <summary>pz_init_project: scaffolds a brand-new project into <paramref name="projectDir"/> itself
     /// (the server's own project directory context -- the tool takes no target-directory argument) via
-    /// <see cref="CliServices.InitProject"/>, which wraps <c>InitCommand</c>'s real scaffolding logic.
-    /// A non-empty <paramref name="projectDir"/> comes back as PZ0603 with nothing written -- checked by
-    /// the <see cref="CliServices.InitProject"/> implementation itself before any file is touched.
+    /// <see cref="PzHost.Scaffold"/>, the same scaffolding `pz init` runs. A non-empty
+    /// <paramref name="projectDir"/> comes back as PZ0603 with nothing written -- checked by
+    /// <see cref="ScaffoldInto"/> itself before any file is touched.
     /// Synchronous (no I/O here is awaited) but named/shaped like every other tool handler.
     ///
     /// The result lists every file written. Reporting only <c>created: true</c> left the caller
     /// needing a second round trip to learn what it had just been handed -- and, with the sample
     /// template, what it would have to delete.</summary>
-    internal static string InitProject(string projectDir, string templateId, CliServices services)
+    internal static string InitProject(string projectDir, string templateId, PzHost pz)
     {
         // Trim trailing separators ONCE, up front, and use the trimmed path consistently everywhere
-        // below -- McpCommand.InitProject derives its InitCommand.Execute workingDir from this same
+        // below -- ScaffoldInto derives its scaffold working directory from this same
         // `dir` via Path.GetDirectoryName, which does NOT strip a trailing separator itself
         // (GetDirectoryName("/foo/bar/") is "/foo/bar", not "/foo"), so passing the untrimmed path
         // through would scaffold one level too deep (targetDir "/foo/bar/bar").
         var trimmed = projectDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var name = Path.GetFileName(trimmed);
-        var errors = services.InitProject(trimmed, name, templateId);
+        var errors = ScaffoldInto(pz, trimmed, name, templateId);
         if (errors.Count > 0)
         {
             return ToolEnvelope.Errors(errors, applied: false);
@@ -456,6 +456,53 @@ internal static class AuthoringTools
         }, applied: true);
     }
 
+    /// <summary>Validates <paramref name="templateId"/> against <see cref="TemplateCatalog"/> (PZ0131) and pre-checks
+    /// "directory is empty" itself (PZ0603) -- both BEFORE scaffolding or touching the filesystem, and both against
+    /// the caller's own arguments, so an invalid call fails on what it got wrong. Then scaffolds exactly what
+    /// `pz init &lt;name&gt; --template &lt;id&gt;` would from <paramref name="dir"/>'s parent directory:
+    /// <paramref name="name"/> is <paramref name="dir"/>'s own leaf, so resolving it against that parent lands back
+    /// on <paramref name="dir"/>, and project-name sanitization stays the host's. What `pz init` prints is said
+    /// on stderr by name (stdout is the protocol), so a client's log shows the same lines.</summary>
+    private static IReadOnlyList<PzError> ScaffoldInto(PzHost pz, string dir, string name, string templateId)
+    {
+        if (TemplateCatalog.Find(templateId) is null)
+        {
+            var known = string.Join(", ", TemplateCatalog.All.Select(t => t.Id));
+            return [new PzError(PzErrorCode.InitTemplateUnknown,
+                $"no built-in template named '{templateId}'.", null, null,
+                $"pick one of: {known}")];
+        }
+
+        if (File.Exists(dir) || (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any()))
+        {
+            return [new PzError(PzErrorCode.McpInitDirNotEmpty,
+                $"target directory '{dir}' already exists and is not empty.", dir, null,
+                "call pz_init_project against an empty project directory, or clear it first")];
+        }
+
+        var workingDir = Path.GetDirectoryName(dir) ?? dir;
+        var scaffold = pz.Scaffold(name, workingDir, templateId);
+        foreach (var message in scaffold.Messages)
+        {
+            Console.Error.WriteLine(message.Kind == HostMessageKind.Advisory ? $"warning: {message.Text}" : message.Text);
+        }
+
+        if (scaffold.Ok)
+        {
+            return [];
+        }
+
+        foreach (var error in scaffold.Errors)
+        {
+            Console.Error.WriteLine($"error {error}");
+        }
+
+        // The scaffold's own refusals exit with a configuration error (2); this message has always said so.
+        return [new PzError(PzErrorCode.McpInitDirNotEmpty,
+            $"pz_init_project failed for '{dir}' (exit code 2) -- see server logs for details",
+            dir, null, "check the directory path and try again")];
+    }
+
     /// <summary>Every file the scaffold just wrote, project-relative with forward slashes and
     /// ordinal-sorted so the envelope is byte-stable across filesystems. Read back off disk rather
     /// than predicted from the template: the manifest is whatever actually landed.</summary>
@@ -476,7 +523,7 @@ internal static class AuthoringTools
 
     private static async Task<string> AddOrUpdateAsync(
         string projectDir, string name, string connector, Dictionary<string, object?> connection,
-        CliServices services, bool isUpdate, CancellationToken ct)
+        PzHost pz, bool isUpdate, CancellationToken ct)
     {
         // Step 1 -- before anything else: no project load, no registry, no file touched yet.
         var credentialErrors = CredentialGuard.FindLiteralCredentials(connection);
@@ -518,7 +565,7 @@ internal static class AuthoringTools
         RegistryLease resolved;
         try
         {
-            resolved = await services.Host.OpenRegistryAsync(probeProject, projectDir, ProjectPhases.RegistryOptions, ct).ConfigureAwait(false);
+            resolved = await pz.OpenRegistryAsync(probeProject, projectDir, ProjectPhases.RegistryOptions, ct).ConfigureAwait(false);
         }
         catch (PzValidationException ex)
         {
@@ -579,7 +626,7 @@ internal static class AuthoringTools
         }
 
         // Step 4: self-verify.
-        return await FinishWithSelfVerifyAsync(projectDir, services, ct, droppedComment, droppedEntities)
+        return await FinishWithSelfVerifyAsync(projectDir, pz, ct, droppedComment, droppedEntities)
             .ConfigureAwait(false);
     }
 
@@ -613,10 +660,10 @@ internal static class AuthoringTools
     /// is likewise update-only, and written only when non-empty — a caller that dropped nothing sees
     /// no such field.</summary>
     private static async Task<string> FinishWithSelfVerifyAsync(
-        string projectDir, CliServices services, CancellationToken ct, bool? dropComment,
+        string projectDir, PzHost pz, CancellationToken ct, bool? dropComment,
         IReadOnlyList<string>? dropEntities = null)
     {
-        var verifyErrors = await VerifyProjectAsync(projectDir, services, ct).ConfigureAwait(false);
+        var verifyErrors = await VerifyProjectAsync(projectDir, pz, ct).ConfigureAwait(false);
         void WriteResult(Utf8JsonWriter json)
         {
             json.WriteStartObject("result");
@@ -657,9 +704,9 @@ internal static class AuthoringTools
     /// the caller renders its own <c>result</c> object (their shapes differ from connections' fixed
     /// <c>{file, dropped_comment?}</c>) instead of passing a comment-drop flag.</summary>
     private static async Task<string> FinishWithSelfVerifyAsync(
-        string projectDir, CliServices services, CancellationToken ct, Action<Utf8JsonWriter> writeResult)
+        string projectDir, PzHost pz, CancellationToken ct, Action<Utf8JsonWriter> writeResult)
     {
-        var verifyErrors = await VerifyProjectAsync(projectDir, services, ct).ConfigureAwait(false);
+        var verifyErrors = await VerifyProjectAsync(projectDir, pz, ct).ConfigureAwait(false);
 
         // The result rides BOTH envelopes, same as the connection/entity overload above: the mutation
         // already applied by this point (the file(s) are written), so a self-verify failure has real
@@ -677,14 +724,14 @@ internal static class AuthoringTools
     /// mutation itself caused) becomes part of the returned error list, exactly like the errors tier 3/4
     /// already aggregate.</summary>
     private static async Task<IReadOnlyList<PzError>> VerifyProjectAsync(
-        string projectDir, CliServices services, CancellationToken ct)
+        string projectDir, PzHost pz, CancellationToken ct)
     {
         try
         {
             var (project, dag, _) = ProjectPhases.LoadAndCompile(projectDir);
             project = project with { Connections = dag.Connections };
 
-            var (registry, host) = await services.Host.OpenRegistryAsync(project, projectDir, ProjectPhases.RegistryOptions, ct).ConfigureAwait(false);
+            var (registry, host) = await pz.OpenRegistryAsync(project, projectDir, ProjectPhases.RegistryOptions, ct).ConfigureAwait(false);
             await using var connectorHost = host;
 
             var tier3Errors = await ConnectorConfigValidator.ValidateAsync(project, registry, ct,

@@ -20,13 +20,7 @@ namespace Pz.Mcp.Tests;
 /// contract-bearing csv entity, which is exactly the case <c>FetchedSchemas</c> can never carry.</summary>
 public sealed class EntitySchemaTests
 {
-    private static CliServices RealServices() => new()
-    {
-        Host = new Pz.Host.PzHost(),
-        CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for entity schema"),
-        InitProject = (_, _, _) => throw new InvalidOperationException("not needed for entity schema"),
-        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for entity schema"),
-    };
+    private static Pz.Host.PzHost RealServices() => new();
 
     [Fact]
     public async Task Entity_schema_fetches_live_columns_for_a_contract_less_parquet_entity()

@@ -6,12 +6,12 @@ namespace Pz.Mcp.Tests;
 
 /// <summary>pz_run / pz_retry / pz_run_results -- runs the real TempProject end to end
 /// through DuckDB + the localfiles connector (no docker, no network). <see cref="RealServices"/> is
-/// literally <c>Pz.Cli.Commands.McpCommand.BuildServices()</c> -- the same wiring `pz mcp` itself uses --
+/// a plain <c>PzHost</c> -- the same one `pz mcp` itself uses --
 /// rather than a duplicated set of fields, so the CLI verb and these tests share exactly one
 /// construction.</summary>
 public class ExecutionToolsTests
 {
-    private static CliServices RealServices() => Pz.Cli.Commands.McpCommand.BuildServices();
+    private static Pz.Host.PzHost RealServices() => new();
 
     [Fact]
     public async Task Run_executes_the_temp_project_end_to_end_and_returns_node_results()
@@ -371,17 +371,10 @@ public class ExecutionToolsTests
 
         var thrown = new Pz.Core.Validation.PzError(
             Pz.Core.Validation.PzErrorCode.UnexpectedEngineFailure, "the state backend is unreachable", null, null, "check it");
-        var real = RealServices();
-        var services = new CliServices
+        var services = new Pz.Host.PzHost(new Pz.Host.HostOptions
         {
-            Host = new Pz.Host.PzHost(new Pz.Host.HostOptions
-            {
-                RegistryFactory = (_, _, _, _) => throw new Pz.Core.Validation.PzConfigException(thrown),
-            }),
-            InitProject = real.InitProject,
-            PreviewAsync = real.PreviewAsync,
-            CreateStateStores = real.CreateStateStores,
-        };
+            RegistryFactory = (_, _, _, _) => throw new Pz.Core.Validation.PzConfigException(thrown),
+        });
         var runsBefore = Directory.GetDirectories(Path.Combine(p.Dir, ".pz", "runs")).Length;
 
         var doc = JsonDocument.Parse(await ExecutionTools.RetryAsync(
@@ -408,7 +401,7 @@ public class ExecutionToolsTests
         using var p = new TempProject();
         var services = RealServices();
         var project = ProjectPhases.Load(p.Dir);
-        var stores = services.CreateStateStores(project, p.Dir);
+        var stores = services.OpenReadyState(project, p.Dir);
         const string seededFutureRunId = "99999999T999999999Z-ffff";
         stores.Artifacts.WriteSnapshot(seededFutureRunId, "9999-99-99T99:99:99.999Z",
             [new Pz.Engine.Execution.NodeResult(
@@ -436,18 +429,11 @@ public class ExecutionToolsTests
         using var p = new TempProject();
         var real = RealServices();
         const string seededFutureRunId = "99999999T999999999Z-ffff";
-        var services = new CliServices
+        var services = new Pz.Host.PzHost(new Pz.Host.HostOptions
         {
-            Host = real.Host,
-            InitProject = real.InitProject,
-            PreviewAsync = real.PreviewAsync,
-            CreateStateStores = (project, dir) =>
-            {
-                var stores = real.CreateStateStores(project, dir);
-                return stores with { Artifacts = new NotTheLocalStore(stores.Artifacts) };
-            },
-        };
-        services.CreateStateStores(ProjectPhases.Load(p.Dir), p.Dir).Artifacts.WriteSnapshot(
+            StateDecorator = stores => stores with { Artifacts = new NotTheLocalStore(stores.Artifacts) },
+        });
+        real.OpenReadyState(ProjectPhases.Load(p.Dir), p.Dir).Artifacts.WriteSnapshot(
             seededFutureRunId, "9999-99-99T99:99:99.999Z",
             [new Pz.Engine.Execution.NodeResult(
                 new Pz.Core.Dag.NodeId("fake_node"), Pz.Core.Dag.NodeKind.SourceLoad, "fake_node",

@@ -44,7 +44,7 @@ public static class CliJson
 
     /// <summary>`pz state show --json`: the pz_state envelope. A non-null <paramref name="key"/> keeps
     /// only the entries stored under that key.</summary>
-    public static string State(McpStateStores stores, string? key, out bool corrupt) =>
+    public static string State(Pz.Host.StateReaders stores, string? key, out bool corrupt) =>
         IntrospectTools.StateEnvelope(stores, key, out corrupt);
 
     /// <summary>`pz explain --json`: the pz_explain envelope (one entry, or every entry for a null code);

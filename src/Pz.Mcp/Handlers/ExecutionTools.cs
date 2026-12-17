@@ -12,9 +12,9 @@ namespace Pz.Mcp.Handlers;
 ///
 /// The heavy lifting -- load+compile, selection resolution, retry planning and the run itself -- is
 /// <see cref="ProjectSession"/>'s (<see cref="ProjectSession.RunAsync"/>/<see cref="ProjectSession.PlanRetryAsync"/>,
-/// reached through <see cref="CliServices.Host"/>); this class opens the session, refuses a project another live
+/// reached through <see cref="PzHost"/>); this class opens the session, refuses a project another live
 /// run holds (PZ0604), and turns the host's outcome into the standard envelope, reading the resulting run's
-/// node-level detail from <see cref="CliServices.CreateStateStores"/>'s <see cref="McpStateStores.Artifacts"/>
+/// node-level detail from <see cref="PzHost.OpenReadyState"/>'s <see cref="StateReaders.Artifacts"/>
 /// exactly the way `pz retry`/`pz state show` already do. A run is always `--log-format json` (an MCP caller has
 /// no console to render a live tree into), never fail-fast and never skips the lock check: an agent-driven run
 /// behaves like a plain `pz run`, never like a CI-tuned one. Neither <c>--otel-*</c> nor <c>--state-url</c> is
@@ -54,7 +54,7 @@ internal static class ExecutionTools
 
     /// <summary>The outcome of one pz_run/pz_retry call. <see cref="Note"/> carries a successful outcome that is not a
     /// fresh run: <c>pz_retry</c>'s "nothing to retry" has ExitCode Ok and no errors, and the result envelope must
-    /// say so explicitly rather than silently re-describing whatever run <see cref="McpStateStores.Artifacts"/>'s
+    /// say so explicitly rather than silently re-describing whatever run <see cref="StateReaders.Artifacts"/>'s
     /// <c>ReadLatest()</c> happens to hold. <see cref="RunId"/> is the id of the run actually performed: re-reading
     /// <c>ReadLatest()</c> afterwards would report a DIFFERENT run whenever another run's artifacts sort newer by
     /// the time the envelope is built. Null where no run executed, in which case the envelope falls back to
@@ -98,7 +98,7 @@ internal static class ExecutionTools
     }
 
     internal static async Task<string> RunAsync(
-        string projectDir, string[] flowNames, bool all, bool fullRefresh, CliServices services, CancellationToken ct,
+        string projectDir, string[] flowNames, bool all, bool fullRefresh, PzHost pz, CancellationToken ct,
         string? select = null, string? varsJson = null)
     {
         var stderr = new RunStderr();
@@ -107,7 +107,7 @@ internal static class ExecutionTools
         {
             // The path-escape guard (see PathGuard) runs on the project as the user wrote it, before anything
             // executes.
-            session = ProjectPhases.Open(services.Host, projectDir, varsJson, stderr.Handle);
+            session = ProjectPhases.Open(pz, projectDir, varsJson, stderr.Handle);
             ProjectPhases.Compile(session, anchor: false);
         }
         catch (PzValidationException ex)
@@ -140,18 +140,18 @@ internal static class ExecutionTools
         };
         var outcome = await ExecuteAsync(
             session, request, [.. compile.Notices], compiled.Dag.Warnings, ct).ConfigureAwait(false);
-        return Render(outcome, projectDir, services);
+        return Render(outcome, projectDir, pz);
     }
 
     internal static async Task<string> RetryAsync(
-        string projectDir, bool fullRefresh, CliServices services, CancellationToken ct)
+        string projectDir, bool fullRefresh, PzHost pz, CancellationToken ct)
     {
         var stderr = new RunStderr();
         ProjectSession session;
         try
         {
             // Same pre-run guard as RunAsync above.
-            session = ProjectPhases.Open(services.Host, projectDir, onMessage: stderr.Handle);
+            session = ProjectPhases.Open(pz, projectDir, onMessage: stderr.Handle);
             ProjectPhases.Compile(session, anchor: false);
         }
         catch (PzValidationException ex)
@@ -185,7 +185,7 @@ internal static class ExecutionTools
         if (plan.NothingToRetry is { } note)
         {
             return Render(
-                new McpRunOutcome(ExitOk, [], note, notices, compiled.Dag.Warnings), projectDir, services);
+                new McpRunOutcome(ExitOk, [], note, notices, compiled.Dag.Warnings), projectDir, pz);
         }
 
         var request = new RunRequest
@@ -196,7 +196,7 @@ internal static class ExecutionTools
             TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),
         };
         var outcome = await ExecuteAsync(session, request, notices, compiled.Dag.Warnings, ct).ConfigureAwait(false);
-        return Render(outcome, projectDir, services);
+        return Render(outcome, projectDir, pz);
     }
 
     /// <summary>Runs <paramref name="request"/> with its NDJSON events on stderr, and maps the host's answer: an error
@@ -253,14 +253,14 @@ internal static class ExecutionTools
     /// the common case, and the same read the RunAsync/RetryAsync envelope above already performs. See
     /// <see cref="ReadRun"/> for how an explicit id is resolved on both a local and a remote state
     /// backend.</summary>
-    internal static string RunResults(string projectDir, string? runId, CliServices services)
+    internal static string RunResults(string projectDir, string? runId, PzHost pz)
     {
         try
         {
             var project = ProjectPhases.Load(projectDir);
-            var stores = services.CreateStateStores(project, projectDir);
+            var stores = pz.OpenReadyState(project, projectDir);
 
-            var run = ReadRun(stores, runId);
+            var run = ReadRun(stores.Readers, runId);
 
             if (run is null)
             {
@@ -286,7 +286,7 @@ internal static class ExecutionTools
         }
     }
 
-    private static string Render(McpRunOutcome outcome, string projectDir, CliServices services)
+    private static string Render(McpRunOutcome outcome, string projectDir, PzHost pz)
     {
         if (outcome.Errors.Count > 0)
         {
@@ -296,12 +296,12 @@ internal static class ExecutionTools
         try
         {
             var project = ProjectPhases.Load(projectDir);
-            var stores = services.CreateStateStores(project, projectDir);
+            var stores = pz.OpenReadyState(project, projectDir);
             // outcome.RunId is null exactly for pz_retry's "nothing to retry" outcome (no run
             // happened) -- ReadRun's null-id branch then reads whatever is latest. Every other outcome
             // reaching here DID just execute a run, so its own id -- not whatever ReadLatest() happens
             // to return -- is the one this envelope must report.
-            var run = ReadRun(stores, outcome.RunId);
+            var run = ReadRun(stores.Readers, outcome.RunId);
 
             return ToolEnvelope.Ok(json =>
             {
@@ -337,7 +337,7 @@ internal static class ExecutionTools
     /// by walking <see cref="IRunArtifactStore.ReadAllNewestFirst"/> -- lazy on every backend, so the
     /// common case (the id is the newest or nearly so) parses one run, and only a very old id scans
     /// them all. An id no run carries is null, never a different run standing in for it.</summary>
-    private static PriorRun? ReadRun(McpStateStores stores, string? runId) =>
+    private static PriorRun? ReadRun(StateReaders stores, string? runId) =>
         runId is null
             ? stores.Artifacts.ReadLatest()
             : stores.Artifacts.ReadAllNewestFirst()

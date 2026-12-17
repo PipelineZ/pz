@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Pz.Core.Validation;
+using Pz.Host;
 
 namespace Pz.Mcp.Handlers;
 
@@ -45,12 +46,7 @@ internal static class ExplainTools
 
     internal static PzError UnknownCode(string code)
     {
-        var near = PzErrorCatalog.NearestCode(code);
-        return new PzError(PzErrorCode.ExplainCodeUnknown,
-            $"'{code.Trim()}' is not a pz error code.", null, null,
-            near is null
-                ? "codes look like PZ0214; run `pz explain --all` to list them"
-                : $"did you mean {near}? Run `pz explain --all` to list every code");
+        return PzHost.UnknownCode(code);
     }
 
     private static void WriteFields(Utf8JsonWriter json, PzErrorCatalogEntry entry)

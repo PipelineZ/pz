@@ -17,13 +17,7 @@ namespace Pz.Mcp.Tests;
 /// project.</summary>
 public class EntityPipelineAuthoringTests
 {
-    private static CliServices RealServices() => new()
-    {
-        Host = new Pz.Host.PzHost(),
-        CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),
-        InitProject = RealInitProject,
-        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),
-    };
+    private static Pz.Host.PzHost RealServices() => new();
 
     /// <summary>Mirrors <c>McpCommand.InitProject</c> exactly: pre-check "directory is empty" (PZ0603)
     /// before calling <c>InitCommand.Execute</c> with the arguments `pz init &lt;name&gt;` would receive
@@ -446,7 +440,7 @@ public class EntityPipelineAuthoringTests
         }
     }
 
-    /// <summary>Exercises the REAL <c>McpCommand.InitProject</c> wiring (<c>McpCommand.BuildServices()</c>,
+    /// <summary>Exercises the REAL <c>McpCommand.InitProject</c> wiring (a plain <c>PzHost</c>,
     /// the same construction `pz mcp` itself uses) rather than the <see cref="RealInitProject"/> mirror
     /// above -- the unknown-template check under test lives in <c>McpCommand.InitProject</c> itself, so a
     /// test against the mirror would prove nothing about the real wiring. Before the directory-empty
@@ -459,7 +453,7 @@ public class EntityPipelineAuthoringTests
         try
         {
             var doc = JsonDocument.Parse(AuthoringTools.InitProject(
-                dir, "nope", Pz.Cli.Commands.McpCommand.BuildServices()));
+                dir, "nope", new Pz.Host.PzHost()));
 
             Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
             Assert.False(doc.RootElement.GetProperty("applied").GetBoolean());

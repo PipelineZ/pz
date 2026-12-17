@@ -12,13 +12,7 @@ namespace Pz.Mcp.Tests;
 /// introspect, and authoring tools all refuse uniformly.</summary>
 public class PathGuardTests
 {
-    private static CliServices RealServices() => new()
-    {
-        Host = new Pz.Host.PzHost(),
-        CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for path guard tests"),
-        InitProject = (_, _, _) => throw new InvalidOperationException("not needed for path guard tests"),
-        PreviewAsync = (_, _) => throw new InvalidOperationException("refusal must happen before any run"),
-    };
+    private static Pz.Host.PzHost RealServices() => new();
 
     private static void RewriteOrdersPath(TempProject p, string path)
     {

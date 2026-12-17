@@ -11,13 +11,7 @@ namespace Pz.Mcp.Tests;
 /// contract, not postgres.</summary>
 public class ConnectionAuthoringTests
 {
-    private static CliServices RealServices() => new()
-    {
-        Host = new Pz.Host.PzHost(),
-        CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for authoring tools"),
-        InitProject = (_, _, _) => throw new InvalidOperationException("not needed for connection authoring"),
-        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for connection authoring"),
-    };
+    private static Pz.Host.PzHost RealServices() => new();
 
     [Fact]
     public async Task Add_connection_writes_block_and_self_verifies()
