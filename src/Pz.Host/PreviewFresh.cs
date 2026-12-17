@@ -1,4 +1,3 @@
-using Pz.Host;
 using Pz.Contracts;
 using Pz.Connectors.Abstractions;
 using Pz.Core.Dag;
@@ -13,7 +12,7 @@ using Pz.Engine.Planning;
 using Pz.Engine.Preview;
 using Pz.Engine.Resilience;
 
-namespace Pz.Cli.Commands;
+namespace Pz.Host;
 
 /// <summary>A node failed while computing a fresh preview: exit 1, with that node's own error.</summary>
 internal sealed class PreviewNodeFailedException(PzError error) : Exception(error.Message)
@@ -28,11 +27,11 @@ internal sealed class PreviewNodeFailedException(PzError error) : Exception(erro
 internal static class PreviewFresh
 {
     internal static async Task<PreviewResult> RunAsync(string projectDir, string? varsJson, string node, int limit,
-        int slice, Action<string> notice, CancellationToken ct)
+        int slice, Action<string> notice, Action<HostMessage>? onMessage, CancellationToken ct)
     {
-        var env = SharedInputHelpers.SnapshotEnvironment();
-        var project = ProjectLoader.Load(projectDir, env, SharedInputHelpers.ParseVars(varsJson));
-        project = SharedInputHelpers.AnchorToProjectDir(project, projectDir);
+        var env = ProjectSession.SnapshotEnvironment();
+        var project = ProjectLoader.Load(projectDir, env, VarOverrides.Parse(varsJson));
+        project = ProjectSession.AnchorTo(project, projectDir);
 
         // An ephemeral pipeline is inlined into its readers and has no node; compiled as a view it gets one,
         // with its own ancestors.
@@ -86,7 +85,7 @@ internal static class PreviewFresh
             // deleted, rather than under <project>/.pz/runs/<id>, which would leave a trace.
             var (registry, host) = await new PzHost().OpenRegistryAsync(
                 project, projectDir, new RegistryOptions(
-                    ConnectorLog: (_, _, message) => notice(message), OnMessage: SharedInputHelpers.PrintAdvisory), ct);
+                    ConnectorLog: (_, _, message) => notice(message), OnMessage: onMessage), ct);
             await using var connectorHost = host;
 
             var selection = new HashSet<NodeId> { target.Id };

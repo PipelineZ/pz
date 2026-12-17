@@ -63,7 +63,7 @@ public sealed class RegistryLease : IAsyncDisposable
 /// <summary>The composition root the CLI and the MCP server share: connector registry construction and
 /// state-backend resolution, project open/compile/validate/plan. It never writes to the console: what a
 /// front end must tell its user arrives as <see cref="HostMessage"/>s.</summary>
-public sealed class PzHost
+public sealed partial class PzHost
 {
     private readonly TimeProvider _time;
     private readonly Func<PzProject, string, RegistryOptions?, CancellationToken, Task<RegistryLease>>? _registryFactory;

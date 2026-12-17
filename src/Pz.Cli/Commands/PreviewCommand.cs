@@ -84,22 +84,23 @@ internal static partial class PreviewCommand
 
         try
         {
-            var result = args.Fresh
-                ? await PreviewFresh.RunAsync(args.ProjectDir, args.VarsJson, args.Node, args.Limit,
-                    args.Slice ?? DefaultSlice, message => Console.Error.WriteLine($"note: {message}"), ct)
-                : await PreviewRunReader.ReadAsync(
+            var host = new PzHost();
+            var outcome = args.Fresh
+                ? await host.PreviewFreshAsync(new PreviewFreshRequest(
+                    args.ProjectDir, args.Node, args.Limit, args.Slice ?? DefaultSlice, args.VarsJson,
+                    message => Console.Error.WriteLine($"note: {message}"), SharedInputHelpers.PrintAdvisory), ct)
+                : await host.PreviewRunAsync(
                     args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
                     args.RunId, args.Node, args.Limit, ct);
+            if (!outcome.Ok)
+            {
+                return Fail(args, outcome.Errors[0],
+                    outcome.NodeFailed ? ExitCodes.NodeFailures : outcome.IsFatal ? ExitCodes.Fatal : ExitCodes.ConfigError);
+            }
+
+            var result = outcome.Value!;
             Console.Out.Write(args.Json ? PreviewOutput.ToJson(result) + "\n" : PreviewOutput.ToTable(result));
             return ExitCodes.Ok;
-        }
-        catch (PzValidationException ex)
-        {
-            return Fail(args, ex.Errors[0], ExitCodes.ForPlanFailure(ex));
-        }
-        catch (PreviewNodeFailedException ex)
-        {
-            return Fail(args, ex.Error, ExitCodes.NodeFailures);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

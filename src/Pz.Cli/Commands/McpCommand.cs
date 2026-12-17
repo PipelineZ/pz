@@ -318,26 +318,10 @@ internal static class McpCommand
     /// same PZ error `pz preview --fresh` prints.</summary>
     private static async Task<McpPreviewOutcome> PreviewAsync(McpPreviewRequest request, CancellationToken ct)
     {
-        try
-        {
-            var result = await PreviewFresh.RunAsync(
-                request.ProjectDir, request.VarsJson, request.Node, request.Limit, request.Slice, _ => { }, ct)
-                .ConfigureAwait(false);
-            return new McpPreviewOutcome(result, []);
-        }
-        catch (PzValidationException ex)
-        {
-            return new McpPreviewOutcome(null, ex.Errors);
-        }
-        catch (PreviewNodeFailedException ex)
-        {
-            return new McpPreviewOutcome(null, [ex.Error]);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return new McpPreviewOutcome(null, [EngineFailureMapper.TryMap(ex) ?? new PzError(
-                PzErrorCode.UnexpectedEngineFailure, $"pz preview failed: {ex.Message}", null, null, null)]);
-        }
+        var outcome = await new PzHost().PreviewFreshAsync(new PreviewFreshRequest(
+            request.ProjectDir, request.Node, request.Limit, request.Slice, request.VarsJson,
+            OnMessage: SharedInputHelpers.PrintAdvisory), ct).ConfigureAwait(false);
+        return new McpPreviewOutcome(outcome.Value, outcome.Errors);
     }
 
     /// <summary>The <see cref="CliServices.InitProject"/> wiring: validates <paramref name="templateId"/>

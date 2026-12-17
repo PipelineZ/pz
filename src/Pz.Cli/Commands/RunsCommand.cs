@@ -1,3 +1,4 @@
+using Pz.Host;
 using Pz.Contracts;
 using System.Buffers;
 using System.CommandLine;
@@ -67,24 +68,16 @@ internal static class RunsCommand
 
     internal static int Report(IRunArtifactStore store, bool json, int? limit)
     {
-        var runs = store.ReadAllNewestFirst();
-        if (limit is { } n)
+        // The store is read lazily, so a remote one fails part-way through: the host returns nothing until
+        // every row is in hand, since half a listing reads as the whole history.
+        var listed = new PzHost().ListRuns(store, limit);
+        if (!listed.Ok)
         {
-            runs = runs.Take(n);
-        }
-
-        // The store is read lazily, so a remote one fails here, part-way through, rather than above.
-        // Nothing is printed before every row is in hand: half a listing reads as the whole history.
-        List<RunSummary> rows;
-        try
-        {
-            rows = runs.Select(RunSummaries.From).ToList();
-        }
-        catch (PzConfigException ex)
-        {
-            Console.Error.WriteLine($"error {ex.Error}");
+            Console.Error.WriteLine($"error {listed.Errors[0]}");
             return ExitCodes.ConfigError;
         }
+
+        var rows = listed.Value!;
 
         if (json)
         {

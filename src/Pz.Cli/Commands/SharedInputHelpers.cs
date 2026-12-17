@@ -74,33 +74,7 @@ internal static class SharedInputHelpers
     /// both surface as one <see cref="PzValidationException"/> (PZ0102) — that is the only exception type
     /// every calling command's `catch` clause handles, so any other shape would crash the process instead
     /// of exiting cleanly as a config error.</summary>
-    internal static Dictionary<string, object?>? ParseVars(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            return null;
-        }
-
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(json);
-        }
-        catch (JsonException ex)
-        {
-            throw VarsError($"--vars is not valid JSON: {ex.Message}");
-        }
-
-        using (document)
-        {
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                throw VarsError($"--vars must be a JSON object, but was {DescribeKind(document.RootElement.ValueKind)}");
-            }
-
-            return (Dictionary<string, object?>)ToObject(document.RootElement)!;
-        }
-    }
+    internal static Dictionary<string, object?>? ParseVars(string? json) => VarOverrides.Parse(json);
 
     /// <summary>Prints every non-blocking <see cref="PzWarning"/> from a successful
     /// <c>DagCompiler.Compile</c> to stderr, one line each, in the shape
@@ -178,36 +152,4 @@ internal static class SharedInputHelpers
             Console.Error.WriteLine($"error {error}");
         }
     }
-
-    private static PzValidationException VarsError(string message) => new([new PzError(
-        PzErrorCode.VarsInvalid,
-        message,
-        null,
-        null,
-        "--vars must be a JSON object, e.g. '{\"key\": 1}'")]);
-
-    private static string DescribeKind(JsonValueKind kind) => kind switch
-    {
-        JsonValueKind.Array => "a JSON array",
-        JsonValueKind.String => "a JSON string",
-        JsonValueKind.Number => "a JSON number",
-        JsonValueKind.True or JsonValueKind.False => "a JSON boolean",
-        JsonValueKind.Null => "JSON null",
-        _ => "not a JSON object",
-    };
-
-    private static object? ToObject(JsonElement element) => element.ValueKind switch
-    {
-        JsonValueKind.Object => element.EnumerateObject().ToDictionary(p => p.Name, p => ToObject(p.Value)),
-        JsonValueKind.Array => element.EnumerateArray().Select(ToObject).ToList(),
-        JsonValueKind.String => element.GetString(),
-        // The false branch casts to object deliberately: a conditional over a long branch and a double
-        // branch widens to double (long -> double is implicit, the reverse is not), so every whole
-        // number was boxed as double -- not the long ProjectLoader and every kwarg parser expect.
-        JsonValueKind.Number => element.TryGetInt64(out var longValue) ? longValue : (object)element.GetDouble(),
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        JsonValueKind.Null or JsonValueKind.Undefined => null,
-        _ => throw new ArgumentOutOfRangeException(nameof(element), element.ValueKind, "unsupported JSON value kind"),
-    };
 }
