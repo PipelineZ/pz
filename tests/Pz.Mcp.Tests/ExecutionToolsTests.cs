@@ -357,6 +357,43 @@ public class ExecutionToolsTests
         Assert.Contains(notices.EnumerateArray(), n => n.GetString()!.Contains("changed since the failed run"));
     }
 
+    // A state backend's config failure (PZ0125/PZ0518/PZ0519) that escapes a retry after its run directory exists
+    // has always been an error of the CALL: ok:false with the error, never an ok:true result.
+    [Fact]
+    public async Task Retry_whose_run_throws_a_config_exception_is_an_error_envelope()
+    {
+        using var p = new TempProject();
+        p.WritePipeline("stg_orders", "select id, no_such_column\nfrom {{ source('raw', 'orders') }}\n");
+        var runDoc = JsonDocument.Parse(await ExecutionTools.RunAsync(
+            p.Dir, ["orders_out"], false, false, RealServices(), CancellationToken.None));
+        Assert.NotEqual(0, runDoc.RootElement.GetProperty("result").GetProperty("exit_code").GetInt32());
+
+        var thrown = new Pz.Core.Validation.PzError(
+            Pz.Core.Validation.PzErrorCode.UnexpectedEngineFailure, "the state backend is unreachable", null, null, "check it");
+        var real = RealServices();
+        var services = new CliServices
+        {
+            Host = new Pz.Host.PzHost(new Pz.Host.HostOptions
+            {
+                RegistryFactory = (_, _, _, _) => throw new Pz.Core.Validation.PzConfigException(thrown),
+            }),
+            InitProject = real.InitProject,
+            PreviewAsync = real.PreviewAsync,
+            CreateStateStores = real.CreateStateStores,
+        };
+        var runsBefore = Directory.GetDirectories(Path.Combine(p.Dir, ".pz", "runs")).Length;
+
+        var doc = JsonDocument.Parse(await ExecutionTools.RetryAsync(
+            p.Dir, fullRefresh: false, services, CancellationToken.None));
+
+        // The run directory exists (the exception came after it was made) and the envelope is still the error.
+        Assert.Equal(runsBefore + 1, Directory.GetDirectories(Path.Combine(p.Dir, ".pz", "runs")).Length);
+        Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
+        var error = Assert.Single(doc.RootElement.GetProperty("errors").EnumerateArray());
+        Assert.Equal(thrown.Code, error.GetProperty("code").GetString());
+        Assert.Equal(thrown.Message, error.GetProperty("message").GetString());
+    }
+
     // The envelope must be tied to the run the tool actually executed, not to whatever reads back as
     // "latest" once it has finished.
     // Seed a run dir whose id sorts newest (run ids are zero-padded UTC timestamps, ordinal-sortable --

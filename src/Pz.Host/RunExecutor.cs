@@ -56,9 +56,10 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
             return ex is PzConfigException config && request.Retry is not null
-                ? executor.Result(new RunOutcome(executor.runIdMade, RunExit.Refused, null, []), [config.Error])
+                ? executor.Result(new RunOutcome(executor.runIdMade, RunExit.Refused, null, []) { Escaped = true }, [config.Error])
                 : executor.Result(
-                    new RunOutcome(executor.runIdMade, RunExit.Fatal, null, []), [EngineFailureMapper.Map(ex)]);
+                    new RunOutcome(executor.runIdMade, RunExit.Fatal, null, []) { Escaped = true },
+                    [EngineFailureMapper.Map(ex)]);
         }
     }
 

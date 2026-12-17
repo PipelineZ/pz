@@ -212,7 +212,7 @@ internal static class ExecutionTools
         var observer = new RunObserver(() => new JsonRenderer(Console.Error));
         var result = await session.RunAsync(request, observer, ct).ConfigureAwait(false);
         var outcome = result.Value!;
-        if (!result.Ok && (outcome.Exit != RunExit.Refused || outcome.RunId is null))
+        if (!result.Ok && (outcome.Escaped || outcome.Exit != RunExit.Refused || outcome.RunId is null))
         {
             return new McpRunOutcome(outcome.Exit == RunExit.Fatal ? ExitFatal : ExitConfigError, result.Errors);
         }

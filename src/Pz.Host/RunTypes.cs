@@ -87,6 +87,11 @@ public sealed record RunOutcome(
     public IReadOnlyList<PzWarning> RunWarnings { get; init; } = [];
 
     public string? Note { get; init; }
+
+    /// <summary>True when the errors are an exception that escaped the run (mapped to a fatal error, or, for a retry,
+    /// a state backend's config failure answered as a refusal), rather than a refusal while the run was setting up.
+    /// A front end with no console reports these as errors of the call.</summary>
+    public bool Escaped { get; init; }
 }
 
 /// <summary>`pz retry`'s input. <see cref="FullRefresh"/> ignores stored watermarks and sync state, so staged data
