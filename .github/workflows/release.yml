@@ -25,8 +25,8 @@
 #
 # Shape: `changelog-gate` fails fast, before anything is packed, if CHANGELOG.md has no entry for
 # the tag. Native AOT cannot cross-compile between OSes, so one `pack-aot` job per platform builds
-# that platform's RID sub-package; `verify-release` runs the same three end-to-end proofs PR CI runs
-# (scripts/verify-tool-install.sh, verify-aot.sh, verify-sdk-package.sh) against this exact tagged
+# that platform's RID sub-package; `verify-release` runs the same four end-to-end proofs PR CI runs
+# (scripts/verify-tool-install.sh, verify-host-package.sh, verify-aot.sh, verify-sdk-package.sh) against this exact tagged
 # commit -- each script packs/publishes its own copy (none takes a "verify this existing artifact"
 # parameter), so this is a proof that the tag's commit and MinVer-computed version produce install-
 # able, runnable artifacts, not a byte-for-byte check of the .nupkg files `release` pushes below. The
@@ -114,7 +114,7 @@ jobs:
           path: pz-win-x64.zip
           if-no-files-found: error
 
-  # The same three end-to-end proofs PR CI's pack-and-verify/verify-aot jobs run (identical
+  # The same four end-to-end proofs PR CI's pack-and-verify/verify-aot jobs run (identical
   # invocations, toolchain setup, and runner OS), run again here against the exact tagged commit
   # before anything is pushed to nuget.org -- PR CI proved them on the commit that became this tag,
   # but a merge commit or a tag pushed at the wrong ref could otherwise slip an unproven tree out.
@@ -130,6 +130,7 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - run: scripts/verify-tool-install.sh
+      - run: scripts/verify-host-package.sh
       - run: scripts/verify-aot.sh
       - run: scripts/verify-sdk-package.sh
 
