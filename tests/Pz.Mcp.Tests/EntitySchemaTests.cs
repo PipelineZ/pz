@@ -25,8 +25,6 @@ public sealed class EntitySchemaTests
         Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for entity schema"),
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for entity schema"),
-        RunAsync = (_, _) => throw new InvalidOperationException("not needed for entity schema"),
-        RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for entity schema"),
         PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for entity schema"),
     };
 

@@ -195,7 +195,7 @@ public class RunCommandTests : IDisposable
             events.NodeCompleted(node1);
             events.NodeCompleted(node2);
             events.NodeCompleted(node3);
-            // Final terminal-status write, same call site RunCommand.ExecuteRun uses — shares the
+            // Final terminal-status write, same call site a run uses — shares the
             // same latch, so it must not print a second warning.
             events.TryWriteSnapshot([node1, node2, node3], "completed_with_failures");
         }
@@ -244,7 +244,7 @@ public class RunCommandTests : IDisposable
     }
 
     /// <summary>A renderer whose <c>Render</c> never
-    /// returns must never hang `pz run` — <see cref="RunCommand.ExecuteRun"/>'s drain race
+    /// returns must never hang `pz run` — the host's drain race
     /// (<c>Task.WhenAny(pump.Completion, Task.Delay(drainTimeout))</c>) already bounds this in
     /// production with a 5s timeout; this test proves the race actually works by injecting a
     /// near-instant timeout through the internal <c>drainTimeout</c>/<c>rendererFactory</c> seams added
@@ -260,21 +260,6 @@ public class RunCommandTests : IDisposable
         var work = Path.Combine(Path.GetTempPath(), "pz-run-tests", Guid.NewGuid().ToString("N"));
         CopyTree(Path.Combine(AppContext.BaseDirectory, "TemplatesSample"), work);
 
-        var env = new Dictionary<string, string>();
-        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
-        {
-            if (entry.Key is string key)
-            {
-                env[key] = entry.Value?.ToString() ?? string.Empty;
-            }
-        }
-
-        var project = ProjectLoader.Load(work, env, null);
-        project = ProjectDirectoryAnchor.Inject(project, work);
-        var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow) { Env = env };
-        var fullDag = Pz.Core.Dag.DagCompiler.Compile(project, renderCtx);
-        var selection = RunSelection.Resolve(fullDag, null);
-
         var stderr = new StringWriter();
         var originalErr = Console.Error;
         Console.SetError(stderr);
@@ -283,10 +268,8 @@ public class RunCommandTests : IDisposable
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            exit = await RunCommand.ExecuteRun(project, fullDag, work, selection, failFast: false,
-                noLockCheck: false, logFormat: "text", CancellationToken.None,
-                drainTimeout: TimeSpan.FromMilliseconds(50),
-                rendererFactory: () => new NeverReturningRenderer());
+            exit = await ExecuteFixtureRun(work, runtimeNotices: null, () => new NeverReturningRenderer(),
+                drainTimeout: TimeSpan.FromMilliseconds(50));
         }
         finally
         {
@@ -438,14 +421,14 @@ public class RunCommandTests : IDisposable
         Assert.False(probe.WatermarksExistedAtDispose,
             "watermark advancement must still lie ahead at renderer disposal — otherwise this probe is " +
             "no longer observing the finalize window the fix is about");
-        // ...and by the time ExecuteRun returns, both have happened, in that order.
+        // ...and by the time the run returns, both have happened, in that order.
         Assert.Equal("success", statusAtEnd);
         Assert.True(watermarksAtEnd);
     }
 
     /// <summary>Run-time notices must be collectable by a caller that has no console. `pz mcp` parks
     /// Console.Out onto stderr before its stdio transport starts, so a "note: " line
-    /// <see cref="RunCommand.ExecuteRun"/> merely printed would be invisible to a connected agent — if
+    /// a run merely printed would be invisible to a connected agent — if
     /// <c>ToolEnvelope</c>'s <c>notices</c> array carried compile notices only, a failed watermark write
     /// (or a corrupt watermark file, which silently re-extracts the whole source) would envelope as
     /// ok:true / status:success / exit_code:0 / notices:[], byte-identical to a clean run.
@@ -487,36 +470,27 @@ public class RunCommandTests : IDisposable
         Assert.Contains("note: could not persist watermarks", stdout.ToString(), StringComparison.Ordinal);
     }
 
-    /// <summary>Shared driver for the two finalize tests above: the same load → inject base_dir → compile
-    /// → resolve selection → <see cref="RunCommand.ExecuteRun"/> sequence
-    /// <see cref="Stuck_renderer_does_not_hang_the_run"/> performs, factored out because both new tests
-    /// need the internal seams (<c>runtimeNotices</c>, <c>rendererFactory</c>) rather than the
+    /// <summary>Shared driver for the run tests above: open → compile (anchored) → run through the host, the same
+    /// sequence `pz run` performs, factored out because the tests need the internal seams
+    /// (<c>runtimeNotices</c>, <c>rendererFactory</c>, the drain timeout) rather than the
     /// <see cref="CliApp"/> surface.</summary>
     private static async Task<int> ExecuteFixtureRun(
-        string work, ICollection<string>? runtimeNotices, Func<IEventRenderer>? rendererFactory)
+        string work, ICollection<string>? runtimeNotices, Func<IEventRenderer>? rendererFactory,
+        TimeSpan? drainTimeout = null)
     {
-        var env = new Dictionary<string, string>();
-        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
-        {
-            if (entry.Key is string key)
-            {
-                env[key] = entry.Value?.ToString() ?? string.Empty;
-            }
-        }
-
-        var project = ProjectLoader.Load(work, env, null);
-        project = ProjectDirectoryAnchor.Inject(project, work);
-        var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow) { Env = env };
-        var fullDag = DagCompiler.Compile(project, renderCtx);
-        var selection = RunSelection.Resolve(fullDag, null);
-
-        return await RunCommand.ExecuteRun(project, fullDag, work, selection, failFast: false,
-            noLockCheck: false, logFormat: "text", CancellationToken.None,
-            rendererFactory: rendererFactory, runtimeNotices: runtimeNotices);
+        var sink = new RunMessageSink("text", runtimeNotices);
+        var opened = new PzHost().Open(work, new OpenOptions(OnMessage: sink.Handle));
+        Assert.True(opened.Ok, string.Join("; ", opened.Errors));
+        await using var session = opened.Value!;
+        Assert.True(session.Compile(new CompileOptions(Anchor: true)).Ok);
+        sink.CompileDone();
+        return await RunCommand.RunSession(
+            session, new RunRequest { All = true, DrainTimeout = drainTimeout }, "text", TelemetryOptions.Off, sink,
+            rendererFactory, onResults: null, CancellationToken.None);
     }
 
     /// <summary>Test-only <see cref="IEventRenderer"/> that samples the on-disk run state from its own
-    /// <c>Dispose</c> — the one injectable point inside <c>ExecuteRun</c>'s finalize window (see
+    /// <c>Dispose</c> — the one injectable point inside the run's finalize window (see
     /// <see cref="Terminal_run_status_is_written_after_watermark_advancement"/>). Reads are best-effort
     /// by design: a probe must never be able to fail the run it is observing.</summary>
     private sealed class FinalizeProbeRenderer(string projectDir) : IEventRenderer, IDisposable

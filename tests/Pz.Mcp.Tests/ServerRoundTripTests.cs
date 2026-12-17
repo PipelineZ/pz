@@ -14,8 +14,6 @@ public class ServerRoundTripTests
         Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for listing"),
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for listing"),
-        RunAsync = (_, _) => throw new InvalidOperationException("not needed for listing"),
-        RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for listing"),
         PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for listing"),
     };
 
@@ -26,8 +24,6 @@ public class ServerRoundTripTests
         Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for verify tools"),
-        RunAsync = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
-        RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for verify tools"),
         PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
     };
 

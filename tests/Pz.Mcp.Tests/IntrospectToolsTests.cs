@@ -16,8 +16,6 @@ public class IntrospectToolsTests
             return new McpStateStores(backends.Watermarks, backends.SyncState, backends.Schemas, backends.Artifacts);
         },
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for introspect tools"),
-        RunAsync = (_, _) => throw new InvalidOperationException("not needed for introspect tools"),
-        RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for introspect tools"),
         PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for introspect tools"),
     };
 

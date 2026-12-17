@@ -28,6 +28,52 @@ public class ExecutionToolsTests
         Assert.True(Directory.EnumerateFiles(Path.Combine(p.Dir, "out"), "*", SearchOption.AllDirectories).Any());
     }
 
+    /// <summary>`pz mcp` parks Console.Out onto stderr, so a run's own console output -- its NDJSON events and its
+    /// summary line -- is what an MCP client's server log shows. It is said on stderr by name now, and these are
+    /// its bytes: one NDJSON line per event (the <c>docs/events.md</c> shape), <c>run_started</c> first and
+    /// <c>run_completed</c> last, then the one summary line, and no note or warning on a clean run. Console.Out is
+    /// parked onto the same writer here exactly as `pz mcp` does.</summary>
+    [Fact]
+    public async Task Run_says_its_events_and_summary_on_stderr_exactly_as_the_parked_console_did()
+    {
+        using var p = new TempProject();
+        var stderr = new StringWriter();
+        var originalOut = Console.Out;
+        var originalErr = Console.Error;
+        Console.SetError(stderr);
+        Console.SetOut(Console.Error);
+        string envelope;
+        try
+        {
+            envelope = await ExecutionTools.RunAsync(
+                p.Dir, flowNames: ["orders_out"], all: false, fullRefresh: false, RealServices(), CancellationToken.None);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalErr);
+        }
+
+        var doc = JsonDocument.Parse(envelope);
+        var runId = doc.RootElement.GetProperty("result").GetProperty("run_id").GetString()!;
+        // Console writes Environment.NewLine, so lines end in \r\n on Windows.
+        var ours = stderr.ToString().Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
+            .Where(l => l.Contains(runId, StringComparison.Ordinal)).ToList();
+
+        var events = ours.Where(l => l.StartsWith('{')).Select(l => JsonDocument.Parse(l).RootElement).ToList();
+        Assert.Equal("run_started", events[0].GetProperty("event").GetString());
+        Assert.Equal("run_completed", events[^1].GetProperty("event").GetString());
+        Assert.All(events, e => Assert.Equal(runId, e.GetProperty("runId").GetString()));
+        var nodes = doc.RootElement.GetProperty("result").GetProperty("nodes").GetArrayLength();
+        Assert.Equal(nodes, events.Count(e => e.GetProperty("event").GetString() == "node_completed"));
+        // The summary is the last of this run's lines, after run_completed, verbatim and without a prefix.
+        var summary = ours[^1];
+        Assert.Equal(ours.Count - 1, ours.IndexOf(summary));
+        Assert.Matches($@"^run {runId}: \d+ succeeded, 0 failed, 0 skipped \(.*run_results\.json\)$", summary);
+        Assert.DoesNotContain("note: ", stderr.ToString());
+        Assert.DoesNotContain("warning: ", stderr.ToString());
+    }
+
     [Fact]
     public async Task Run_with_broken_pipeline_sql_is_refused_before_any_run_dir_is_created()
     {
@@ -312,6 +358,43 @@ public class ExecutionToolsTests
         Assert.Contains(notices.EnumerateArray(), n => n.GetString()!.Contains("changed since the failed run"));
     }
 
+    // A state backend's config failure (PZ0125/PZ0518/PZ0519) that escapes a retry after its run directory exists
+    // has always been an error of the CALL: ok:false with the error, never an ok:true result.
+    [Fact]
+    public async Task Retry_whose_run_throws_a_config_exception_is_an_error_envelope()
+    {
+        using var p = new TempProject();
+        p.WritePipeline("stg_orders", "select id, no_such_column\nfrom {{ source('raw', 'orders') }}\n");
+        var runDoc = JsonDocument.Parse(await ExecutionTools.RunAsync(
+            p.Dir, ["orders_out"], false, false, RealServices(), CancellationToken.None));
+        Assert.NotEqual(0, runDoc.RootElement.GetProperty("result").GetProperty("exit_code").GetInt32());
+
+        var thrown = new Pz.Core.Validation.PzError(
+            Pz.Core.Validation.PzErrorCode.UnexpectedEngineFailure, "the state backend is unreachable", null, null, "check it");
+        var real = RealServices();
+        var services = new CliServices
+        {
+            Host = new Pz.Host.PzHost(new Pz.Host.HostOptions
+            {
+                RegistryFactory = (_, _, _, _) => throw new Pz.Core.Validation.PzConfigException(thrown),
+            }),
+            InitProject = real.InitProject,
+            PreviewAsync = real.PreviewAsync,
+            CreateStateStores = real.CreateStateStores,
+        };
+        var runsBefore = Directory.GetDirectories(Path.Combine(p.Dir, ".pz", "runs")).Length;
+
+        var doc = JsonDocument.Parse(await ExecutionTools.RetryAsync(
+            p.Dir, fullRefresh: false, services, CancellationToken.None));
+
+        // The run directory exists (the exception came after it was made) and the envelope is still the error.
+        Assert.Equal(runsBefore + 1, Directory.GetDirectories(Path.Combine(p.Dir, ".pz", "runs")).Length);
+        Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
+        var error = Assert.Single(doc.RootElement.GetProperty("errors").EnumerateArray());
+        Assert.Equal(thrown.Code, error.GetProperty("code").GetString());
+        Assert.Equal(thrown.Message, error.GetProperty("message").GetString());
+    }
+
     // The envelope must be tied to the run the tool actually executed, not to whatever reads back as
     // "latest" once it has finished.
     // Seed a run dir whose id sorts newest (run ids are zero-padded UTC timestamps, ordinal-sortable --
@@ -357,8 +440,6 @@ public class ExecutionToolsTests
         {
             Host = real.Host,
             InitProject = real.InitProject,
-            RunAsync = real.RunAsync,
-            RetryAsync = real.RetryAsync,
             PreviewAsync = real.PreviewAsync,
             CreateStateStores = (project, dir) =>
             {

@@ -1,5 +1,7 @@
 using Pz.Core.Dag;
+using Pz.Core.Validation;
 using Pz.Diagnostics.Rendering;
+using Pz.Engine.Artifacts;
 using Pz.Engine.Dispatch;
 using Pz.Engine.Execution;
 using Pz.Engine.State;
@@ -8,23 +10,42 @@ namespace Pz.Host;
 
 /// <summary>How a run ended. <see cref="Refused"/> means the run was turned away before or while setting up and
 /// <see cref="HostResult{T}.Errors"/> says why (a front end maps it to a config error, or to a fatal one when
-/// <see cref="HostResult{T}.IsFatal"/>); the other three are the engine's own verdict, or an exception that
-/// escaped the run (<see cref="Fatal"/>, with the mapped error in <see cref="HostResult{T}.Errors"/>).</summary>
+/// <see cref="HostResult{T}.IsFatal"/>); <see cref="NothingToRun"/> is a test run that found no check to execute
+/// (<see cref="RunOutcome.Note"/> says so, and no run directory was made); the other three are the engine's own
+/// verdict, or an exception that escaped the run (<see cref="Fatal"/>, with the mapped error in
+/// <see cref="HostResult{T}.Errors"/>).</summary>
 public enum RunExit
 {
     Succeeded,
     NodeFailures,
     Fatal,
     Refused,
+    NothingToRun,
 }
 
-/// <summary>What one `pz run` executes. <see cref="Names"/>, <see cref="Select"/> and <see cref="All"/> choose the
-/// nodes exactly as <see cref="PlanOptions"/> does, but a bare multi-flow project is refused (PZ0215).
-/// <see cref="Telemetry"/> is where connector processes export (null: off); the caller owns the exporters of its
-/// own process and starts them before the call. <see cref="TraceParent"/>/<see cref="TraceState"/> are the raw
-/// <c>TRACEPARENT</c>/<c>TRACESTATE</c> values the caller was started with.</summary>
+/// <summary>What a run is. <see cref="Test"/> is `pz test`: only the project's checks (plus the ancestors they
+/// need) execute, and nothing outside the run's own directory changes -- cdc datasets are read as plain snapshots
+/// (no replication slot is touched), schema baselines are compared but never written, no watermark or sync token
+/// advances, no retention sweep runs, no plan.json is written, the state schema is required rather than migrated,
+/// and the run results say <c>"command": "test"</c> so a retry looks past them.</summary>
+public enum RunMode
+{
+    Run,
+    Test,
+}
+
+/// <summary>What one run executes. <see cref="Names"/>, <see cref="Select"/> and <see cref="All"/> choose the
+/// nodes exactly as <see cref="PlanOptions"/> does, but a bare multi-flow project is refused (PZ0215); in
+/// <see cref="RunMode.Test"/> only <see cref="Select"/> counts, and narrows which checks run.
+/// <see cref="Retry"/> replaces the selection with a <see cref="ProjectSession.PlanRetryAsync"/> plan and skips
+/// the dry-compile that call already made. <see cref="Telemetry"/> is where connector processes export (null:
+/// off); the caller owns the exporters of its own process and starts them before the call.
+/// <see cref="TraceParent"/>/<see cref="TraceState"/> are the raw <c>TRACEPARENT</c>/<c>TRACESTATE</c> values
+/// the caller was started with.</summary>
 public sealed record RunRequest
 {
+    public RunMode Mode { get; init; } = RunMode.Run;
+
     public string[] Names { get; init; } = [];
 
     public string? Select { get; init; }
@@ -45,30 +66,46 @@ public sealed record RunRequest
 
     public string? TraceState { get; init; }
 
+    public RetryPlan? Retry { get; init; }
+
     /// <summary>Test seam: how long the renderer pump gets to drain after the bus closes. Default 5 s.</summary>
     internal TimeSpan? DrainTimeout { get; init; }
-
-    /// <summary>A selection some other front end already resolved (`pz retry`, `pz test`, `pz mcp`): the run skips
-    /// its own dry-compile and selection and executes exactly this.</summary>
-    internal ResolvedRun? Resolved { get; init; }
-
-    /// <summary>Called once with the run id, before anything in the run can fail.</summary>
-    internal Action<string>? OnRunId { get; init; }
-
-    /// <summary>The caller maps exceptions itself: nothing is caught, so an exception escapes <c>RunAsync</c>.</summary>
-    internal bool PropagateExceptions { get; init; }
 }
-
-/// <summary>A run whose nodes are already chosen. <see cref="ReadOnly"/> is `pz test`: nothing outside the run's
-/// own directory changes.</summary>
-internal sealed record ResolvedRun(
-    IReadOnlySet<NodeId>? Selection, ReuseManifest? Reuse, IReadOnlyList<NodeResult>? CarriedForward, bool ReadOnly);
 
 /// <summary>Where a run's events go. Ownership of the renderer transfers to the host: it is created after the
 /// plan phase, pumped from the event bus, drained under a timeout and disposed (async first).</summary>
 public sealed record RunObserver(Func<IEventRenderer> CreateRenderer);
 
 /// <summary><see cref="RunId"/> is the run directory's name, null when no run directory was made.
-/// <see cref="Status"/> is the engine's verdict, null when the run never reached the engine.</summary>
+/// <see cref="Status"/> is the engine's verdict, null when the run never reached the engine.
+/// <see cref="RunWarnings"/> are the non-blocking facts the run's events carried (schema drift under
+/// <c>warn</c>, duplicate merge keys, lossy integer or ambiguous date inference), in the wording the console
+/// prints them with; <see cref="Note"/> is a successful outcome that is not a run (<see cref="RunExit.NothingToRun"/>).</summary>
 public sealed record RunOutcome(
-    string? RunId, RunExit Exit, RunStatus? Status, IReadOnlyList<NodeResult> Nodes);
+    string? RunId, RunExit Exit, RunStatus? Status, IReadOnlyList<NodeResult> Nodes)
+{
+    public IReadOnlyList<PzWarning> RunWarnings { get; init; } = [];
+
+    public string? Note { get; init; }
+
+    /// <summary>True when the errors are an exception that escaped the run (mapped to a fatal error, or, for a retry,
+    /// a state backend's config failure answered as a refusal), rather than a refusal while the run was setting up.
+    /// A front end with no console reports these as errors of the call.</summary>
+    public bool Escaped { get; init; }
+}
+
+/// <summary>`pz retry`'s input. <see cref="FullRefresh"/> ignores stored watermarks and sync state, so staged data
+/// is not reused either.</summary>
+public sealed record RetryOptions(bool FullRefresh);
+
+/// <summary>A retry that has something to run: the prior run, the nodes to execute, the staged data to reuse and
+/// the sink writes to carry forward. Hand it to <see cref="RunRequest.Retry"/>.</summary>
+public sealed record RetryPlan(
+    PriorRun Prior, IReadOnlySet<NodeId> Selection, ReuseManifest Reuse, IReadOnlyList<NodeResult> CarriedForward);
+
+/// <summary>Exactly one of <see cref="Plan"/> (a retry to run) or <see cref="NothingToRetry"/> (the message to say:
+/// the prior run succeeded, or every node to retry has since changed). <see cref="ChangedNodeNotices"/> keep their
+/// literal <c>note: </c> prefix and are data, not <see cref="HostMessage"/>s: a front end prints them as they are,
+/// on both outcomes, before anything else about the retry.</summary>
+public sealed record RetryPlanResult(
+    RetryPlan? Plan, string? NothingToRetry, IReadOnlyList<string> ChangedNodeNotices);

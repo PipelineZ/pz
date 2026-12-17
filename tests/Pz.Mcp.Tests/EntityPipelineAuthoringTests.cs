@@ -21,8 +21,6 @@ public class EntityPipelineAuthoringTests
         Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),
         InitProject = RealInitProject,
-        RunAsync = (_, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),
-        RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),
         PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),
     };
 

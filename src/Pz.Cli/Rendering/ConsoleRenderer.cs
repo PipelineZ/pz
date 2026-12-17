@@ -61,7 +61,7 @@ public sealed class ConsoleRenderer(TextWriter? writer = null) : IEventRenderer
             case SourceDriftDetectedEvent e:
                 Writer.WriteLine(
                     $"warning: schema drift on {e.Connection}.{e.Entity} ({e.Policy}): " +
-                    $"{string.Join(", ", e.Changes.Select(FormatChange))}");
+                    $"{string.Join(", ", e.Changes.Select(DriftChangeFormat.Format))}");
                 break;
 
             case MergeKeyDuplicatesDetectedEvent e:
@@ -114,17 +114,6 @@ public sealed class ConsoleRenderer(TextWriter? writer = null) : IEventRenderer
             Writer.WriteLine($"  {lines[i].TrimEnd('\r')}");
         }
     }
-
-    /// <summary>One compact `<kind> <column>` token per change, with
-    /// a retype's `from->to` appended — mirrors how <see cref="BreakerStateChangedEvent"/>'s line
-    /// compresses its own fields rather than dumping the raw payload. Internal (not private) so
-    /// <see cref="LiveTreeRenderer"/> can reuse the exact same per-change wording for its own drift
-    /// child-node text rather than drifting the two renderers' phrasing apart.</summary>
-    internal static string FormatChange(DriftChangePayload change) => change.Kind switch
-    {
-        "retyped" => $"{change.Kind} {change.Column} ({change.From}->{change.To})",
-        _ => $"{change.Kind} {change.Column}",
-    };
 
     private static string Marker(string status) => status switch
     {

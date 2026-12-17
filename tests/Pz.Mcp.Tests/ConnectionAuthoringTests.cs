@@ -16,8 +16,6 @@ public class ConnectionAuthoringTests
         Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for authoring tools"),
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for connection authoring"),
-        RunAsync = (_, _) => throw new InvalidOperationException("not needed for connection authoring"),
-        RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for connection authoring"),
         PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for connection authoring"),
     };
 
