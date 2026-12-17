@@ -49,11 +49,16 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // to the user. EngineFailureMapper fingerprints the three diagnosable local I/O shapes
         // (PZ0531/PZ0532/PZ0533); anything else stays the generic PZ0500. A cancellation the caller asked
         // for is the caller's to report.
-        catch (Exception ex) when (!request.PropagateExceptions
-            && !(ex is OperationCanceledException && ct.IsCancellationRequested))
+        //
+        // `pz retry` has always answered the state backend's own failures (PZ0125 credentials, PZ0518 unreachable,
+        // PZ0519 schema), which are config errors with a code and a next step, as a refusal; `pz run` and `pz test`
+        // never wrapped them, so the same exception there is fatal.
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
-            return executor.Result(
-                new RunOutcome(executor.runIdMade, RunExit.Fatal, null, []), [EngineFailureMapper.Map(ex)]);
+            return ex is PzConfigException config && request.Retry is not null
+                ? executor.Result(new RunOutcome(executor.runIdMade, RunExit.Refused, null, []), [config.Error])
+                : executor.Result(
+                    new RunOutcome(executor.runIdMade, RunExit.Fatal, null, []), [EngineFailureMapper.Map(ex)]);
         }
     }
 
@@ -67,13 +72,49 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         IReadOnlySet<NodeId>? selection;
         ReuseManifest? reuse = null;
         IReadOnlyList<NodeResult>? carriedForward = null;
-        var readOnly = false;
-        if (request.Resolved is { } resolved)
+        var readOnly = request.Mode == RunMode.Test;
+        if (request.Retry is { } retry)
         {
-            selection = resolved.Selection;
-            reuse = resolved.Reuse;
-            carriedForward = resolved.CarriedForward;
-            readOnly = resolved.ReadOnly;
+            // The plan already dry-compiled and chose what to run; load, compile and plan are untimed here, as
+            // they are for a test.
+            selection = retry.Selection;
+            reuse = retry.Reuse;
+            carriedForward = retry.CarriedForward;
+        }
+        else if (readOnly)
+        {
+            // Same implicit pre-run dry-compile (validation tier 4) -- a broken pipeline is rejected before any
+            // real run starts, never as a node failure inside one. Untimed, like the rest of a test's setup.
+            var dry = await SqlDryCompiler.RunAsync(fullDag, project.Extensions, ct).ConfigureAwait(false);
+            if (dry.Errors.Count > 0)
+            {
+                return Result(new RunOutcome(null, RunExit.Refused, null, []), dry.Errors);
+            }
+
+            IReadOnlySet<NodeId>? selectFilter;
+            try
+            {
+                selectFilter = RunSelection.Resolve(fullDag, request.Select);
+            }
+            catch (PzValidationException ex)
+            {
+                return Result(new RunOutcome(null, RunExit.Refused, null, []), ex.Errors);
+            }
+
+            // Only Check nodes, plus whatever ancestors they need (their owning pipeline and, transitively, its
+            // sources) -- never sinks: a check has no descendants, and selection expansion only pulls in ancestors.
+            var checkIds = fullDag.Nodes
+                .Where(n => n.Kind == NodeKind.Check)
+                .Where(n => selectFilter is null || selectFilter.Contains(n.Id))
+                .Select(n => n.Id)
+                .ToHashSet();
+            if (checkIds.Count == 0)
+            {
+                return Result(
+                    new RunOutcome(null, RunExit.NothingToRun, null, []) { Note = "no checks defined" }, []);
+            }
+
+            selection = checkIds;
         }
         else
         {
@@ -106,7 +147,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         return await ExecuteRunCoreAsync(
             project, fullDag, session.ProjectDir, selection, request.FailFast, request.NoLockCheck, ct,
             request.DrainTimeout, observer, request.Telemetry ?? TelemetryOptions.Off, request.TraceParent,
-            request.TraceState, request.FullRefresh, reuse, carriedForward, request.OnRunId, phases, request.LogSql,
+            request.TraceState, request.FullRefresh, reuse, carriedForward, phases, request.LogSql,
             readOnly).ConfigureAwait(false);
     }
 
@@ -116,7 +157,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         TimeSpan? drainTimeout, RunObserver? observer, TelemetryOptions otelOptions,
         string? traceParentRaw, string? traceStateRaw,
         bool fullRefresh, ReuseManifest? reuse, IReadOnlyList<NodeResult>? carriedForward,
-        Action<string>? onRunId, RunPhaseClock? phases, bool logSql, bool readOnly)
+        RunPhaseClock? phases, bool logSql, bool readOnly)
     {
         // A read-only run reads every cdc dataset as a plain snapshot, before planning, so no node of it ever
         // reaches a replication slot: opening one to poll would confirm a position, and a first-run snapshot
@@ -131,11 +172,6 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         var runId =
             $"{DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssfff", CultureInfo.InvariantCulture)}Z-" +
             $"{Random.Shared.Next(0, 0x10000):x4}";
-        // `pz mcp`'s RunAsync/RetryAsync adapters have no other way to learn which run this call
-        // actually performed -- the id is generated here, inside the run's own lifetime, and nowhere
-        // else. Invoked once, before anything can fail, so a caller that wants it always gets it even
-        // if the run itself then fails partway through.
-        onRunId?.Invoke(runId);
         runIdMade = runId;
         // Every metric point this run records carries pz.run.id (Azure Monitor drops resource attributes on metrics).
         using var runMetrics = PzMeters.BeginRun(runId);
@@ -293,6 +329,8 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         IEventRenderer renderer = eventSink is not null
             ? new CompositeEventRenderer(baseRenderer, eventSink)
             : baseRenderer;
+        var warnings = new RunWarningCollector();
+        renderer = new WarningTap(renderer, warnings);
         var pump = new RendererPump(bus, renderer);
 
         // engine.batch_bytes overrides BatchOptions.Default's 32MB target for
@@ -639,7 +677,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             RunStatus.Fatal => RunExit.Fatal,
             _ => throw new ArgumentOutOfRangeException(nameof(result), result.Status, "unknown run status"),
         };
-        return Completed(new RunOutcome(runId, exit, result.Status, result.Nodes));
+        return Completed(new RunOutcome(runId, exit, result.Status, result.Nodes) { RunWarnings = warnings.Snapshot() });
     }
 
     private static string StatusName(RunStatus status) => status switch

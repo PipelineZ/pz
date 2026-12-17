@@ -28,11 +28,13 @@ internal static class ProjectPhases
     }
 
     /// <summary>Loads the project through <paramref name="host"/> (hints rewritten for a caller with no shell)
-    /// and refuses an escaping localfiles path in it. Throws <see cref="PzValidationException"/> with the
+    /// and refuses an escaping localfiles path in it. <paramref name="onMessage"/> receives every message the session
+    /// produces (default: the advisories to stderr, see <see cref="EmitAdvisory"/>). Throws <see cref="PzValidationException"/> with the
     /// aggregate error list -- callers turn that into an error envelope.</summary>
-    internal static ProjectSession Open(PzHost host, string projectDir, string? varsJson = null)
+    internal static ProjectSession Open(
+        PzHost host, string projectDir, string? varsJson = null, Action<HostMessage>? onMessage = null)
     {
-        var opened = host.Open(projectDir, new OpenOptions(ParseVars(varsJson), RewriteHint, EmitAdvisory));
+        var opened = host.Open(projectDir, new OpenOptions(ParseVars(varsJson), RewriteHint, onMessage ?? EmitAdvisory));
         if (!opened.Ok)
         {
             throw new PzValidationException(opened.Errors);

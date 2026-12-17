@@ -116,7 +116,7 @@ internal static class CdcCommand
             return ExitCodes.Ok;
         }
 
-        // Same provenance rule as RunCommand.ExecuteRun: an ambient backend is printed,
+        // Same provenance rule as a run: an ambient backend is printed,
         // the untouched default stays silent.
         if (project.State.BackendSource != "default")
         {
@@ -183,14 +183,21 @@ internal static class CdcCommand
     {
         try
         {
-            var env = SharedInputHelpers.SnapshotEnvironment();
-            var project = ProjectLoader.Load(projectDir, env);
-            if (!StateUrlOverride.TryApply(project, stateUrlRaw, env, out project, out var stateUrlError))
+            var open = new PzHost().Open(projectDir, new OpenOptions(StateUrl: stateUrlRaw));
+            if (open.Usage is { } usage)
             {
-                Console.Error.WriteLine($"error: {stateUrlError}");
+                Console.Error.WriteLine($"error: {usage}");
                 return (ExitCodes.ConfigError, null!, null!, null, null!);
             }
 
+            if (open.Value is not { } session)
+            {
+                SharedInputHelpers.WriteErrors(open.Errors);
+
+                return (ExitCodes.ConfigError, null!, null!, null, null!);
+            }
+
+            var project = session.Project;
             var (registry, host) = await new PzHost().OpenRegistryAsync(
                 project, projectDir, new RegistryOptions(OnMessage: SharedInputHelpers.PrintAdvisory), ct);
             var backends = StateBackendFactory.Create(project, projectDir, TimeProvider.System, ct: ct);

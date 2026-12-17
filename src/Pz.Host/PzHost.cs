@@ -3,6 +3,7 @@ using Pz.Core.Loading;
 using Pz.Core.Model;
 using Pz.Core.Validation;
 using Pz.Diagnostics.Otel;
+using Pz.Engine.Artifacts;
 using Pz.Engine.Execution;
 using Pz.PackageManagement.Hosting;
 using Pz.PackageManagement.ProcessHosting;
@@ -109,16 +110,27 @@ public sealed class PzHost
         }
     }
 
-    /// <summary>Temporary: a session over a project somebody else already loaded, anchored and compiled, for the
-    /// verbs (`retry`, `test`, `pz mcp`) that resolve their own selection and reach <see cref="ProjectSession.RunAsync"/>
-    /// through <c>RunCommand.ExecuteRun</c>. Removed when those verbs open and compile through <see cref="Open"/>.</summary>
-    public ProjectSession OpenCompiled(
-        PzProject project, CompiledDag dag, string projectDir, Action<HostMessage>? onMessage = null)
+    /// <summary>The first run directory a live process owns, or null when none: the <see cref="RunDirLock"/> probe
+    /// `pz clean` and `pz state` use. The OS releases the lock on exit, SIGKILL included, so a crashed run never
+    /// reads as live. What a caller does about a live run is its own policy (the MCP server refuses to start
+    /// another, as no operator is there to arbitrate).</summary>
+    public static string? FindLiveRunDir(string projectDir)
     {
-        var session = new ProjectSession(
-            this, project, projectDir, ProjectSession.SnapshotEnvironment(), onMessage);
-        session.SeedCompiled(new CompiledProject(project, dag));
-        return session;
+        var runsDir = Path.Combine(projectDir, ".pz", "runs");
+        if (!Directory.Exists(runsDir))
+        {
+            return null;
+        }
+
+        foreach (var dir in Directory.EnumerateDirectories(runsDir).OrderBy(d => d, StringComparer.Ordinal))
+        {
+            if (!RunDirLock.IsFree(dir))
+            {
+                return dir;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Builtins plus the restored external connectors (drift check, PZ0360 runtime check, PCP host

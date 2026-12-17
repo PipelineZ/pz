@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Pz.Core.Validation;
+using Pz.Diagnostics.Rendering;
 using Pz.Engine.Artifacts;
+using Pz.Host;
 
 namespace Pz.Mcp.Handlers;
 
@@ -8,26 +10,30 @@ namespace Pz.Mcp.Handlers;
 /// <c>--allow-run</c> (<see cref="PzMcpServer"/>): unlike
 /// every other handler in this project, these move real data and advance watermarks/sync state.
 ///
-/// The heavy lifting -- load+compile, selection resolution, <c>RetryReusePlanner.Plan</c>, and the
-/// actual <c>RunCommand.ExecuteRun</c> call -- lives in Pz.Cli (<c>McpCommand</c>'s <c>RunAsync</c>/
-/// <c>RetryAsync</c> adapters, wired onto <see cref="CliServices"/>) because Pz.Mcp cannot reference
-/// Pz.Cli (dependency direction is the other way -- see <see cref="CliServices"/>'s own doc comment).
-/// This class is therefore thin: call the adapter, then turn its <see cref="McpRunOutcome"/> into the
-/// standard envelope, reading the resulting run's node-level detail from
-/// <see cref="CliServices.CreateStateStores"/>'s <see cref="McpStateStores.Artifacts"/> exactly the way
-/// `pz retry`/`pz state show` already do.
+/// The heavy lifting -- load+compile, selection resolution, retry planning and the run itself -- is
+/// <see cref="ProjectSession"/>'s (<see cref="ProjectSession.RunAsync"/>/<see cref="ProjectSession.PlanRetryAsync"/>,
+/// reached through <see cref="CliServices.Host"/>); this class opens the session, refuses a project another live
+/// run holds (PZ0604), and turns the host's outcome into the standard envelope, reading the resulting run's
+/// node-level detail from <see cref="CliServices.CreateStateStores"/>'s <see cref="McpStateStores.Artifacts"/>
+/// exactly the way `pz retry`/`pz state show` already do. A run is always `--log-format json` (an MCP caller has
+/// no console to render a live tree into), never fail-fast and never skips the lock check: an agent-driven run
+/// behaves like a plain `pz run`, never like a CI-tuned one. Neither <c>--otel-*</c> nor <c>--state-url</c> is
+/// part of the tool surface.
+///
+/// stdout belongs to the protocol, so what a run would say on a console goes to stderr: its NDJSON events, its
+/// notes, its summary lines and its advisories (<see cref="RunStderr"/>).
 ///
 /// Result payload for pz_run/pz_retry on success: <c>{run_id, status, nodes:[{id,name,status,kind,rows}],
 /// exit_code, notices:[…], warnings:[…], note?}</c>. <c>nodes[].rows</c> comes straight off
 /// <see cref="PriorNode.Rows"/> -- <see cref="PriorNode"/> carries no duration field (and
 /// <see cref="PriorRun"/> itself has no StartedAt), so no <c>duration_ms</c> is
 /// emitted; a future run-artifact schema change could add one without breaking this append-only shape.
-/// <c>notices</c>/<c>warnings</c> are the same DagCompiler compile notices and
+/// <c>notices</c>/<c>warnings</c> are the DagCompiler compile notices and
 /// <see cref="Pz.Core.Dag.CompiledDag.Warnings"/> `pz_compile` already envelopes (identical field shapes
-/// to <c>VerifyTools.CompileAsync</c>'s result) -- `pz run`/`pz retry` print both to the console
-/// (`SharedInputHelpers.WriteWarnings` / a `note: ` line per compile notice); MCP has no console, so they
-/// ride the result instead of being silently dropped. Both are empty arrays (never omitted) when the run
-/// never reached a successful compile. <c>note</c> only appears for `pz_retry`'s "nothing to retry"
+/// to <c>VerifyTools.CompileAsync</c>'s result), then the run's own notes and
+/// <see cref="RunOutcome.RunWarnings"/> -- `pz run`/`pz retry` print all of them to the console; MCP has no
+/// console, so they ride the result instead of being silently dropped. Both are empty arrays (never omitted) when
+/// the run never reached a successful compile. <c>note</c> only appears for `pz_retry`'s "nothing to retry"
 /// outcome (<see cref="McpRunOutcome.Note"/>) or for `pz_run_results`'s explicit-id fallback on a remote
 /// state backend (see <see cref="RunResults"/>).
 ///
@@ -39,44 +45,209 @@ namespace Pz.Mcp.Handlers;
 /// invocation itself was well-formed.</summary>
 internal static class ExecutionTools
 {
+    // pz's process exit codes (Pz.Cli's ExitCodes, which this assembly cannot reference): what `pz run` would exit
+    // with, reported as the envelope's exit_code.
+    private const int ExitOk = 0;
+    private const int ExitNodeFailures = 1;
+    private const int ExitConfigError = 2;
+    private const int ExitFatal = 3;
+
+    /// <summary>The outcome of one pz_run/pz_retry call. <see cref="Note"/> carries a successful outcome that is not a
+    /// fresh run: <c>pz_retry</c>'s "nothing to retry" has ExitCode Ok and no errors, and the result envelope must
+    /// say so explicitly rather than silently re-describing whatever run <see cref="McpStateStores.Artifacts"/>'s
+    /// <c>ReadLatest()</c> happens to hold. <see cref="RunId"/> is the id of the run actually performed: re-reading
+    /// <c>ReadLatest()</c> afterwards would report a DIFFERENT run whenever another run's artifacts sort newer by
+    /// the time the envelope is built. Null where no run executed, in which case the envelope falls back to
+    /// <c>ReadLatest()</c>.</summary>
+    internal sealed record McpRunOutcome(
+        int ExitCode,
+        IReadOnlyList<PzError> Errors,
+        string? Note = null,
+        IReadOnlyList<string>? Notices = null,
+        IReadOnlyList<PzWarning>? Warnings = null,
+        string? RunId = null);
+
+    /// <summary>What a run says on a console, on stderr: the same lines `pz run --log-format json` writes (notes and
+    /// summary lines to stderr, <c>warning:</c> advisories) after the compile. Compile-time messages are the
+    /// envelope's, not stderr's. Messages arrive from executor threads, so every write is serialized.</summary>
+    private sealed class RunStderr
+    {
+        private readonly Lock _gate = new();
+        private bool _compiled;
+
+        public void CompileDone() => _compiled = true;
+
+        public void Handle(HostMessage message)
+        {
+            lock (_gate)
+            {
+                switch (message.Kind)
+                {
+                    case HostMessageKind.Notice when _compiled:
+                        Console.Error.WriteLine($"note: {message.Text}");
+                        break;
+                    case HostMessageKind.Advisory:
+                        Console.Error.WriteLine($"warning: {message.Text}");
+                        break;
+                    case HostMessageKind.Summary:
+                        Console.Error.WriteLine(message.Text);
+                        break;
+                }
+            }
+        }
+    }
+
     internal static async Task<string> RunAsync(
         string projectDir, string[] flowNames, bool all, bool fullRefresh, CliServices services, CancellationToken ct,
         string? select = null, string? varsJson = null)
     {
-        // The run delegates to the CLI machinery, which never routes back through
-        // ProjectPhases -- so the path-escape guard (see PathGuard) must run here, before anything
-        // executes. A load failure would be caught identically inside the run itself; surfacing it
-        // through the same envelope shape just happens earlier.
+        var stderr = new RunStderr();
+        ProjectSession session;
         try
         {
-            ProjectPhases.LoadAndCompile(projectDir, anchor: false, varsJson);
+            // The path-escape guard (see PathGuard) runs on the project as the user wrote it, before anything
+            // executes.
+            session = ProjectPhases.Open(services.Host, projectDir, varsJson, stderr.Handle);
+            ProjectPhases.Compile(session, anchor: false);
         }
         catch (PzValidationException ex)
         {
             return ToolEnvelope.Errors(ex.Errors);
         }
 
-        var outcome = await services.RunAsync(
-            new McpRunRequest(projectDir, flowNames, all, fullRefresh, select, varsJson), ct).ConfigureAwait(false);
+        // An agent-driven caller has no interactive operator to arbitrate a lock conflict, so refusing outright
+        // (rather than blocking on the OS lock inside the run) is the only sane behavior.
+        if (PzHost.FindLiveRunDir(projectDir) is { } heldDir)
+        {
+            return ToolEnvelope.Errors([LockHeldError(heldDir)]);
+        }
+
+        var compile = session.Compile(new CompileOptions(Anchor: true));
+        if (compile.Value is not { } compiled)
+        {
+            return ToolEnvelope.Errors(compile.Errors);
+        }
+
+        stderr.CompileDone();
+        var request = new RunRequest
+        {
+            Names = flowNames,
+            Select = select,
+            All = all,
+            FullRefresh = fullRefresh,
+            TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
+            TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),
+        };
+        var outcome = await ExecuteAsync(
+            session, request, [.. compile.Notices], compiled.Dag.Warnings, ct).ConfigureAwait(false);
         return Render(outcome, projectDir, services);
     }
 
     internal static async Task<string> RetryAsync(
         string projectDir, bool fullRefresh, CliServices services, CancellationToken ct)
     {
-        // Same pre-run guard as RunAsync above.
+        var stderr = new RunStderr();
+        ProjectSession session;
         try
         {
-            ProjectPhases.LoadAndCompile(projectDir);
+            // Same pre-run guard as RunAsync above.
+            session = ProjectPhases.Open(services.Host, projectDir, onMessage: stderr.Handle);
+            ProjectPhases.Compile(session, anchor: false);
         }
         catch (PzValidationException ex)
         {
             return ToolEnvelope.Errors(ex.Errors);
         }
 
-        var outcome = await services.RetryAsync(projectDir, fullRefresh, ct).ConfigureAwait(false);
+        if (PzHost.FindLiveRunDir(projectDir) is { } heldDir)
+        {
+            return ToolEnvelope.Errors([LockHeldError(heldDir)]);
+        }
+
+        var compile = session.Compile(new CompileOptions(Anchor: true));
+        if (compile.Value is not { } compiled)
+        {
+            return ToolEnvelope.Errors(compile.Errors);
+        }
+
+        stderr.CompileDone();
+        var planned = await session.PlanRetryAsync(new RetryOptions(fullRefresh), ct).ConfigureAwait(false);
+        if (planned.Value is not { } plan || !planned.Ok)
+        {
+            return ToolEnvelope.Errors(planned.Errors);
+        }
+
+        // The "<node> changed since the failed run" notices `pz retry` prints must ride the envelope too, on BOTH
+        // outcomes -- they are the whole explanation for a "nothing to retry (project changed)" result. Order
+        // matches the CLI: compile notices first (they were produced first), then the per-stale-node notes, then
+        // whatever the run raised.
+        List<string> notices = [.. compile.Notices, .. plan.ChangedNodeNotices];
+        if (plan.NothingToRetry is { } note)
+        {
+            return Render(
+                new McpRunOutcome(ExitOk, [], note, notices, compiled.Dag.Warnings), projectDir, services);
+        }
+
+        var request = new RunRequest
+        {
+            FullRefresh = fullRefresh,
+            Retry = plan.Plan,
+            TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
+            TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),
+        };
+        var outcome = await ExecuteAsync(session, request, notices, compiled.Dag.Warnings, ct).ConfigureAwait(false);
         return Render(outcome, projectDir, services);
     }
+
+    /// <summary>Runs <paramref name="request"/> with its NDJSON events on stderr, and maps the host's answer: an error
+    /// that stopped the run before it began, or an exception that escaped it, is an envelope error; a refusal while
+    /// the run was setting up (a run directory exists) says its errors on stderr and reports the exit code it would
+    /// have had, the way the CLI verb does.</summary>
+    private static async Task<McpRunOutcome> ExecuteAsync(
+        ProjectSession session, RunRequest request, IReadOnlyList<string> notices,
+        IReadOnlyList<PzWarning> compileWarnings, CancellationToken ct)
+    {
+        // JsonRenderer's own default writer is Console.Out, which `pz mcp` parks onto stderr: the same bytes, said
+        // on stderr by name.
+        var observer = new RunObserver(() => new JsonRenderer(Console.Error));
+        var result = await session.RunAsync(request, observer, ct).ConfigureAwait(false);
+        var outcome = result.Value!;
+        if (!result.Ok && (outcome.Exit != RunExit.Refused || outcome.RunId is null))
+        {
+            return new McpRunOutcome(outcome.Exit == RunExit.Fatal ? ExitFatal : ExitConfigError, result.Errors);
+        }
+
+        int exitCode;
+        if (!result.Ok)
+        {
+            foreach (var error in result.Errors)
+            {
+                Console.Error.WriteLine($"error {error}");
+            }
+
+            exitCode = result.IsFatal ? ExitFatal : ExitConfigError;
+        }
+        else
+        {
+            exitCode = outcome.Exit switch
+            {
+                RunExit.Succeeded => ExitOk,
+                RunExit.NodeFailures => ExitNodeFailures,
+                RunExit.Fatal => ExitFatal,
+                _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome.Exit, "unknown run exit"),
+            };
+        }
+
+        return new McpRunOutcome(
+            exitCode, [], Notices: [.. notices, .. result.Notices],
+            Warnings: [.. compileWarnings, .. outcome.RunWarnings], RunId: outcome.RunId);
+    }
+
+    private static PzError LockHeldError(string heldDir) => new(PzErrorCode.McpRunLockHeld,
+        $"another run is already in progress ('{Path.GetFileName(heldDir)}' holds a live .pz/runs lock)",
+        heldDir, null,
+        "wait for the other run to finish before retrying -- if no pz process is actually running, the " +
+        "lock is stale (the OS releases it on process exit, including a crash) and pz clean can reclaim it");
 
     /// <summary>pz_run_results(run_id?): the latest run when <paramref name="runId"/> is null/absent --
     /// the common case, and the same read the RunAsync/RetryAsync envelope above already performs. See

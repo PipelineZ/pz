@@ -220,13 +220,13 @@ internal static class RunCommand
     }
 
     /// <summary>The stop-signal and telemetry scope around one <see cref="ProjectSession.RunAsync"/>, and what its
-    /// outcome means as an exit code. Stop signals are owned here, for the whole of the run and not only while
+    /// outcome means as an exit code (a test with no check to run says so on stdout and succeeds). Stop signals are owned here, for the whole of the run and not only while
     /// nodes execute. Setup already spawns connector processes, and an unhandled SIGTERM there would kill pz and
     /// orphan them; finalization sits between a sink's commit and the watermark that records it. The first signal
     /// cancels this token -- which after execution nothing listens to, so finalization runs to its end -- and a
     /// second one terminates, so a wedged run is never a trap. The OTel providers are created before the run
     /// starts and disposed (flushed) after it returns, which is after the run summary has been said.</summary>
-    private static async Task<int> RunSession(
+    internal static async Task<int> RunSession(
         ProjectSession session, RunRequest request, string logFormat, TelemetryOptions otel, RunMessageSink sink,
         Func<IEventRenderer>? rendererFactory, Action<IReadOnlyList<NodeResult>>? onResults, CancellationToken ct)
     {
@@ -246,6 +246,12 @@ internal static class RunCommand
                 return outcome.Exit == RunExit.Fatal || result.IsFatal ? ExitCodes.Fatal : ExitCodes.ConfigError;
             }
 
+            if (outcome.Exit == RunExit.NothingToRun)
+            {
+                Console.WriteLine(outcome.Note);
+                return ExitCodes.Ok;
+            }
+
             onResults?.Invoke(outcome.Nodes);
             return outcome.Exit switch
             {
@@ -263,46 +269,50 @@ internal static class RunCommand
         }
     }
 
-    /// <summary>The entry `pz retry`, `pz test` and `pz mcp` still use: a run over a project those verbs loaded,
-    /// compiled and selected themselves. <paramref name="drainTimeout"/> and <paramref name="rendererFactory"/> are
-    /// internal test seams (both default to production behavior: the host's drain timeout and the real
-    /// logFormat-selected renderer) -- a stuck-renderer regression test injects a near-zero timeout and a renderer
-    /// whose <c>Render</c> never returns, so the test proves the drain race actually bounds wall-clock time instead
-    /// of waiting out the real 5-second default. Checks execute here like any other node kind -- the DAG is run
-    /// as-is, with no Check-node filtering; <paramref name="selection"/> is whatever those verbs chose.
-    /// <paramref name="readOnly"/> (`pz test` only) makes the run change nothing outside its own run directory:
-    /// cdc datasets are read as plain snapshots (no replication slot is touched), schema baselines are compared
-    /// but never written, no watermark or sync token advances, no retention sweep runs, and the run results say
-    /// <c>"command": "test"</c> so `pz retry` looks past them. <paramref name="logFormat"/> is always an
-    /// already-validated "text" or "json" (see <see cref="TryParseLogFormat"/>). Exceptions escape to the caller,
-    /// which maps them its own way.</summary>
-    internal static async Task<int> ExecuteRun(
-        PzProject project, CompiledDag fullDag, string projectDir, IReadOnlySet<NodeId>? selection, bool failFast,
-        bool noLockCheck, string logFormat, CancellationToken ct,
-        TimeSpan? drainTimeout = null, Func<IEventRenderer>? rendererFactory = null, TelemetryOptions? otel = null,
-        bool fullRefresh = false, ReuseManifest? reuse = null, IReadOnlyList<NodeResult>? carriedForward = null,
-        ICollection<string>? runtimeNotices = null, Action<string>? onRunId = null,
-        Action<IReadOnlyList<NodeResult>>? onResults = null, bool logSql = false, bool readOnly = false)
+    /// <summary>The load phase `pz retry` and `pz test` share: opens and compiles (anchored) the project through
+    /// the host, printing what the host says through <paramref name="sink"/> and every failure as `pz run` does.
+    /// Null means a failure was printed and the caller exits <see cref="ExitCodes.ConfigError"/>; otherwise the
+    /// compile has happened and <see cref="RunMessageSink.CompileDone"/> has been said.</summary>
+    internal static ProjectSession? OpenAndCompile(
+        string projectDir, string? varsJson, string? stateUrlRaw, RunMessageSink sink)
     {
-        var sink = new RunMessageSink(logFormat, runtimeNotices);
-        sink.CompileDone();
-        var telemetry = otel ?? TelemetryOptions.Off;
-        var session = new PzHost().OpenCompiled(project, fullDag, projectDir, sink.Handle);
-        var request = new RunRequest
+        Dictionary<string, object?>? overrides;
+        try
         {
-            FailFast = failFast,
-            NoLockCheck = noLockCheck,
-            FullRefresh = fullRefresh,
-            LogSql = logSql,
-            Telemetry = telemetry,
-            TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
-            TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),
-            DrainTimeout = drainTimeout,
-            OnRunId = onRunId,
-            PropagateExceptions = true,
-            Resolved = new ResolvedRun(selection, reuse, carriedForward, readOnly),
-        };
-        return await RunSession(session, request, logFormat, telemetry, sink, rendererFactory, onResults, ct);
+            overrides = SharedInputHelpers.ParseVars(varsJson);
+        }
+        catch (PzValidationException ex)
+        {
+            SharedInputHelpers.WriteErrors(ex.Errors);
+
+            return null;
+        }
+
+        var open = new PzHost().Open(
+            projectDir, new OpenOptions(overrides, OnMessage: sink.Handle, StateUrl: stateUrlRaw));
+        if (open.Usage is { } usage)
+        {
+            Console.Error.WriteLine($"error: {usage}");
+            return null;
+        }
+
+        if (open.Value is not { } session)
+        {
+            SharedInputHelpers.WriteErrors(open.Errors);
+
+            return null;
+        }
+
+        var compile = session.Compile(new CompileOptions(Anchor: true));
+        if (!compile.Ok)
+        {
+            SharedInputHelpers.WriteErrors(compile.Errors);
+
+            return null;
+        }
+
+        sink.CompileDone();
+        return session;
     }
 
     /// <summary>Shared by `pz run` and `pz test` (<see cref="TestCommand"/>): <c>--log-format</c>

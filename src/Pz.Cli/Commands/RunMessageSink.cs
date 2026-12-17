@@ -6,9 +6,11 @@ namespace Pz.Cli.Commands;
 /// one stream: json mode's "every stdout line parses as JSON" contract (the run_completed NDJSON event already
 /// carries the summary) sends them to stderr, text mode to stdout. Compile notices, said before the run starts,
 /// always go to stdout. Advisories are <c>warning:</c> lines on stderr. <paramref name="runtimeNotices"/> also
-/// collects every run-time note, which is how <c>pz mcp</c>'s adapters hand them to an agent that has no console.
-/// Messages arrive from executor threads, so every write is serialized.</summary>
-internal sealed class RunMessageSink(string logFormat, ICollection<string>? runtimeNotices)
+/// collects every run-time note. <paramref name="printCompileWarnings"/> is off for `pz retry` and `pz test`, which
+/// have never printed a project's compile warnings. Messages arrive from executor threads, so every write is
+/// serialized.</summary>
+internal sealed class RunMessageSink(
+    string logFormat, ICollection<string>? runtimeNotices, bool printCompileWarnings = true)
 {
     private readonly TextWriter _noticeWriter = logFormat == "json" ? Console.Error : Console.Out;
     private readonly Lock _gate = new();
@@ -24,7 +26,11 @@ internal sealed class RunMessageSink(string logFormat, ICollection<string>? runt
             switch (message.Kind)
             {
                 case HostMessageKind.Warning:
-                    SharedInputHelpers.WriteWarnings([message.Warning!]);
+                    if (printCompileWarnings)
+                    {
+                        SharedInputHelpers.WriteWarnings([message.Warning!]);
+                    }
+
                     break;
                 case HostMessageKind.Notice when !_compiled:
                     Console.WriteLine($"note: {message.Text}");

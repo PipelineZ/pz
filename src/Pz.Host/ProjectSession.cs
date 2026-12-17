@@ -88,10 +88,6 @@ public sealed class ProjectSession : IAsyncDisposable
     /// <see cref="OpenOptions.RecordPhases"/>; a run adopts it.</summary>
     internal RunPhaseClock? Phases { get; }
 
-    /// <summary>Records <paramref name="compiled"/> as this session's anchored compile, for a session built over a
-    /// project somebody else already loaded and compiled.</summary>
-    internal void SeedCompiled(CompiledProject compiled) => _compiled[true] = (compiled, []);
-
     /// <summary>The project as loaded, NOT anchored.</summary>
     public PzProject Project { get; }
 
@@ -336,6 +332,48 @@ public sealed class ProjectSession : IAsyncDisposable
         }
 
         return await RunExecutor.ExecuteAsync(this, compiled, request, observer, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>What `pz retry` would run: compiles anchored when the caller has not, dry-compiles (validation tier
+    /// 4, before any prior-run state is read), then reads the newest run that is not a `pz test` and plans which of
+    /// its failed and skipped nodes to run again, what staged data to reuse and which committed sink writes to carry
+    /// forward. A prior run that cannot be retried at all (none, interrupted, fatal), a broken pipeline and a state
+    /// backend that cannot be reached are <see cref="HostResult{T}.Errors"/>; "nothing to retry" is a result, not an
+    /// error. Pass <see cref="RetryPlanResult.Plan"/> to <see cref="RunAsync"/> through
+    /// <see cref="RunRequest.Retry"/>.</summary>
+    public async Task<HostResult<RetryPlanResult>> PlanRetryAsync(RetryOptions options, CancellationToken ct)
+    {
+        var compile = Compile(new CompileOptions(Anchor: true));
+        if (compile.Value is not { } compiled)
+        {
+            return Failed<RetryPlanResult>(compile.Errors, [], compile.IsFatal);
+        }
+
+        try
+        {
+            var dry = await SqlDryCompiler.RunAsync(compiled.Dag, compiled.Project.Extensions, ct).ConfigureAwait(false);
+            if (dry.Errors.Count > 0)
+            {
+                return Failed<RetryPlanResult>(dry.Errors, []);
+            }
+
+            var (result, refusal) = RetryPlanner.Build(
+                _host, compiled.Project, compiled.Dag, ProjectDir, options.FullRefresh);
+            return refusal is not null
+                ? Failed<RetryPlanResult>([refusal], [])
+                : new HostResult<RetryPlanResult>(result, [], []);
+        }
+        catch (PzConfigException ex)
+        {
+            // The state backend's own failures (PZ0125 credentials, PZ0518 unreachable, PZ0519 schema) are config
+            // errors with a code and a next step, not "unexpected engine failure". Already secret-hygienic:
+            // SqlStateConnection.Unavailable never includes the connection string.
+            return Failed<RetryPlanResult>([ex.Error], []);
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            return Failed<RetryPlanResult>([EngineFailureMapper.Map(ex)], [], fatal: true);
+        }
     }
 
     /// <summary>Writes <c>.pz/target/manifest.json</c> for <paramref name="nodes"/> of <paramref name="compiled"/>.</summary>

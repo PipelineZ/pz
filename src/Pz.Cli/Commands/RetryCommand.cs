@@ -1,31 +1,15 @@
 using Pz.Host;
 using System.CommandLine;
-using Pz.Core.Dag;
-using Pz.Core.Model;
 using Pz.Core.Validation;
-using Pz.Engine.Artifacts;
-using Pz.Engine.Execution;
 
 namespace Pz.Cli.Commands;
 
-/// <summary>The plan <see cref="RetryCommand.BuildRetryPlan"/> hands back once it has a prior run whose
-/// failed/skipped nodes still resolve against the freshly recompiled dag: exactly the pieces
-/// <see cref="RunCommand.ExecuteRun"/> and the console-line rendering at each call site need.
-/// <see cref="ChangedNodeNotices"/> is intentionally NOT carried here — it is a genuine third out
-/// value on <see cref="RetryCommand.BuildRetryPlan"/> (see that method's doc comment) because those
-/// notices are printed even on the "nothing to retry (project changed)" path, before a
-/// <see cref="RetryPlan"/> would exist.</summary>
-internal sealed record RetryPlan(
-    PriorRun Prior, IReadOnlySet<NodeId> Selection, ReuseManifest Reuse, IReadOnlyList<NodeResult> CarriedForward);
-
 /// <summary>`pz retry`: re-runs the failed+skipped nodes of the newest run that is not a `pz test` (plus
-/// whatever ancestors they need to rebuild ephemeral per-run staging — the same selection-expansion
-/// <see cref="RunCommand.ExecuteRun"/> already does for every selection) instead of the whole project.
-/// No <c>--select</c>/<c>--vars</c>: a retry re-runs the PRIOR intent verbatim; changing vars means
-/// `pz run`. Reuses the same load/compile/dry-compile shape as `pz run`/`pz test`, then feeds the
-/// selected node ids into the shared <see cref="RunCommand.ExecuteRun"/> overload — independent
-/// previously-succeeded branches are never re-executed, because they are never part of the selection and
-/// selection-expansion only walks ancestors, never descendants/siblings.</summary>
+/// whatever ancestors they need to rebuild ephemeral per-run staging — the same selection-expansion every
+/// run does) instead of the whole project. No <c>--select</c>/<c>--vars</c>: a retry re-runs the PRIOR
+/// intent verbatim; changing vars means `pz run`. The host plans the retry (<see cref="ProjectSession.PlanRetryAsync"/>)
+/// and runs the plan — independent previously-succeeded branches are never re-executed, because they are never
+/// part of the selection and selection-expansion only walks ancestors, never descendants/siblings.</summary>
 internal static class RetryCommand
 {
     public static Command Create()
@@ -85,187 +69,77 @@ internal static class RetryCommand
             return ExitCodes.ConfigError;
         }
 
-        if (!SharedInputHelpers.TryLoadAndCompile(projectDir, varsJson: null, stateUrlRaw, out var project, out var fullDag))
+        // Compile warnings are not printed by `pz retry`, as they never were.
+        var sink = new RunMessageSink(logFormat, runtimeNotices: null, printCompileWarnings: false);
+        await using var session = RunCommand.OpenAndCompile(projectDir, varsJson: null, stateUrlRaw, sink);
+        if (session is null)
         {
             return ExitCodes.ConfigError;
         }
 
-        try
+        // The dry-compile and the prior-run read happen inside the host, in that order. A refusal is an error here;
+        // "nothing to retry" is a successful result.
+        var planned = await session.PlanRetryAsync(new RetryOptions(fullRefresh), ct);
+        if (!planned.Ok)
         {
-            // Same implicit pre-run dry-compile `pz run`/`pz test` perform (validation tier 4).
-            if (!await SharedInputHelpers.DryCompilePassesAsync(fullDag, project, ct))
+            // The three refusals are said in their short form; every other failure (a broken pipeline, an
+            // unreachable state backend, an unexpected exception) as any verb says its errors.
+            if (planned.Errors is [{ Code: var code } refusal] && RefusalCodes.Contains(code))
             {
-                return ExitCodes.ConfigError;
-            }
-
-            var plan = BuildRetryPlan(project, fullDag, projectDir, fullRefresh,
-                out var refusal, out var nothingToRetry, out var changedNodeNotices);
-            if (refusal is { } err)
-            {
-                Console.Error.WriteLine($"error {err.Code}: {err.Message}");
-                return ExitCodes.ConfigError;
-            }
-
-            foreach (var notice in changedNodeNotices)
-            {
-                Console.Error.WriteLine(notice);
-            }
-
-            if (nothingToRetry is { } msg)
-            {
-                Console.WriteLine(msg);
-                return ExitCodes.Ok;
-            }
-
-            if (plan!.Reuse.Count > 0)
-            {
-                Console.WriteLine(
-                    $"note: reusing staged data for {plan.Reuse.Count} source load(s) from run {plan.Prior.RunId}");
-            }
-
-            if (plan.CarriedForward.Count > 0)
-            {
-                Console.WriteLine(
-                    $"note: carrying forward {plan.CarriedForward.Count} committed sink write(s) from run {plan.Prior.RunId}");
-            }
-
-            return await RunCommand.ExecuteRun(
-                project, fullDag, projectDir, plan.Selection, failFast, noLockCheck, logFormat, ct,
-                otel: otel, fullRefresh: fullRefresh, reuse: plan.Reuse, carriedForward: plan.CarriedForward,
-                logSql: logSql);
-        }
-        catch (PzConfigException ex)
-        {
-            // The state backend's own failures (PZ0125 credentials, PZ0518 unreachable, PZ0519 schema)
-            // are config errors with a code and a next step, not "unexpected engine failure" -- they must
-            // exit 2 with their own message rather than 3 with a generic one. Already secret-hygienic:
-            // SqlStateConnection.Unavailable never includes the connection string.
-            Console.Error.WriteLine($"error {ex.Error}");
-            return ExitCodes.ConfigError;
-        }
-        catch (Exception ex)
-        {
-            // Mirrors RunCommand.Execute's outer catch: an unexpected exception must never surface as a
-            // raw stack trace, and the same three diagnosable local I/O shapes get fingerprinted.
-            Console.Error.WriteLine($"error {EngineFailureMapper.Map(ex)}");
-            return ExitCodes.Fatal;
-        }
-    }
-
-    /// <summary>The plan-building core of `pz retry`, shared with <c>pz_retry</c>'s MCP adapter: the
-    /// prior-run read → status guards → selection build → <see cref="RetryReusePlanner.Plan"/>
-    /// composition. Console-free by design (matches this project's other extracted-core
-    /// convention, e.g. <c>Pz.Mcp.Handlers.ProjectPhases</c>) -- every line to print round-trips through
-    /// one of the three out parameters, so the caller renders it verbatim instead of this method
-    /// deciding how/where a caller shows it.
-    ///
-    /// Exactly one of three outcomes: (1) <paramref name="refusal"/> non-null -- the prior run cannot be
-    /// retried at all (no prior run / still "running" / ended "fatal"); the returned <see cref="PzError"/>
-    /// carries the message text to print, so callers do not need to special-case which refusal it is.
-    /// (2) <paramref name="nothingToRetry"/> non-null -- a retryable prior run exists but there is
-    /// genuinely nothing to re-run (it already succeeded, or every failed/skipped node has since changed
-    /// and re-hashed); the string is printed verbatim. (3) a non-null <see cref="RetryPlan"/> -- both outs
-    /// null, a real retry should proceed.
-    ///
-    /// <paramref name="changedNodeNotices"/> is populated whenever the method reaches the prior run's
-    /// node loop, REGARDLESS of whether that loop ends in outcome (2) or (3) -- one "note: … changed
-    /// since the failed run" line per stale node id, produced before the resulting selection is checked
-    /// for emptiness, so the caller prints them in that order. It also carries, on every outcome past "no prior
-    /// run", a note when the store cannot tell whether the prior run was a `pz test`.</summary>
-    internal static RetryPlan? BuildRetryPlan(
-        PzProject project, CompiledDag fullDag, string projectDir, bool fullRefresh,
-        out PzError? refusal, out string? nothingToRetry, out IReadOnlyList<string> changedNodeNotices)
-    {
-        refusal = null;
-        nothingToRetry = null;
-        changedNodeNotices = [];
-
-        // The prior run comes from whichever artifact store `state:` resolved to, exactly as
-        // `pz run`/`pz clean`/`pz state` compose it. Hardcoding LocalRunArtifactStore here would fail
-        // with PZ0502 under the default remote configuration (state.artifacts defaults to true when the
-        // backend is not local, so run_results.json is never written locally). EnsureSchema first so a
-        // store that has never been written to reports "no prior run" rather than a missing-table failure.
-        //
-        // A `pz test` changed no state, so it is never the run to retry: the newest run that is not a test is.
-        var backends = StateBackendFactory.Create(project, projectDir, TimeProvider.System);
-        backends.EnsureSchema();
-        var prior = backends.Artifacts.ReadAllNewestFirst().FirstOrDefault(run => !run.IsTest);
-        if (prior is null)
-        {
-            refusal = new PzError(PzErrorCode.NoPriorRun,
-                "no prior run found under .pz/runs — run 'pz run' first", null, null, "run 'pz run' first");
-            return null;
-        }
-
-        var notices = new List<string>();
-        changedNodeNotices = notices;
-        if (prior.CommandUnknown)
-        {
-            // A SQL Server row from before the store recorded the command: it is retried as before, but say so.
-            notices.Add($"note: cannot tell whether run {prior.RunId} was a `pz run` or a `pz test` (it was " +
-                "recorded before the state store kept the command); retrying it as the newest run");
-        }
-
-        // A crashed run or an orchestrator-level fatal is NOT retryable by
-        // selecting on recorded node status alone -- a crash can leave every recorded node showing
-        // "success" (intermediate snapshots are committed atomically per node, per
-        // RunResultsWriter.WriteSnapshot) with the run's own last-written status still "running", and
-        // a "fatal" run may likewise carry only-success recorded nodes if the fatal failure happened
-        // between node completions. Both must refuse with a clean, actionable error rather than
-        // silently reporting "nothing to retry" — that would mislead the caller into thinking the
-        // prior run actually finished.
-        if (prior.Status == "running")
-        {
-            refusal = new PzError(PzErrorCode.PriorRunIncomplete,
-                $"prior run was interrupted ({prior.Nodes.Count} node(s) recorded before it stopped); " +
-                "re-run 'pz run'", null, null, "re-run 'pz run'");
-            return null;
-        }
-
-        if (prior.Status == "fatal")
-        {
-            refusal = new PzError(PzErrorCode.PriorRunFatal,
-                "prior run ended fatally; re-run 'pz run'", null, null, "re-run 'pz run'");
-            return null;
-        }
-
-        if (prior.Status == "success")
-        {
-            nothingToRetry = $"nothing to retry (run {prior.RunId} succeeded)";
-            return null;
-        }
-
-        var currentIds = fullDag.Nodes.Select(n => n.Id.Value).ToHashSet(StringComparer.Ordinal);
-        var selection = new HashSet<NodeId>();
-        foreach (var node in prior.Nodes)
-        {
-            if (node.Status is not ("failed" or "skipped"))
-            {
-                continue;
-            }
-
-            if (currentIds.Contains(node.Id))
-            {
-                selection.Add(new NodeId(node.Id));
+                Console.Error.WriteLine($"error {refusal.Code}: {refusal.Message}");
             }
             else
             {
-                // id = content hash, so an edited-and-therefore-rehashed node simply
-                // won't match. It is only picked back up if it's an ancestor/descendant of some
-                // OTHER selected (still-matching) node, via the normal selection-expansion below.
-                notices.Add($"note: {node.Name} changed since the failed run; run 'pz run' for a full pass if needed");
+                SharedInputHelpers.WriteErrors(planned.Errors);
             }
+
+            return planned.IsFatal ? ExitCodes.Fatal : ExitCodes.ConfigError;
         }
 
-        if (selection.Count == 0)
+        var result = planned.Value!;
+        foreach (var notice in result.ChangedNodeNotices)
         {
-            nothingToRetry = "nothing to retry (project changed)";
-            return null;
+            Console.Error.WriteLine(notice);
         }
 
-        // Plan reuse + carry-forward from the prior run's artifact. Both degrade to empty when staging
-        // is gone or --full-refresh was passed.
-        var (reuse, carriedForward) = RetryReusePlanner.Plan(fullDag, prior, selection, projectDir, fullRefresh);
-        return new RetryPlan(prior, selection, reuse, carriedForward);
+        if (result.NothingToRetry is { } msg)
+        {
+            Console.WriteLine(msg);
+            return ExitCodes.Ok;
+        }
+
+        var plan = result.Plan!;
+        if (plan.Reuse.Count > 0)
+        {
+            Console.WriteLine(
+                $"note: reusing staged data for {plan.Reuse.Count} source load(s) from run {plan.Prior.RunId}");
+        }
+
+        if (plan.CarriedForward.Count > 0)
+        {
+            Console.WriteLine(
+                $"note: carrying forward {plan.CarriedForward.Count} committed sink write(s) from run {plan.Prior.RunId}");
+        }
+
+        // With a plan set the host answers a state backend's config failure (PZ0125/PZ0518/PZ0519) as a refusal,
+        // exit 2, wherever in the run it surfaced -- `pz run` answers the same exception as fatal.
+        var request = new RunRequest
+        {
+            NoLockCheck = noLockCheck,
+            FailFast = failFast,
+            FullRefresh = fullRefresh,
+            LogSql = logSql,
+            Telemetry = otel,
+            TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
+            TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),
+            Retry = plan,
+        };
+        return await RunCommand.RunSession(
+            session, request, logFormat, otel, sink, rendererFactory: null, onResults: null, ct);
     }
+
+    /// <summary>The errors <see cref="ProjectSession.PlanRetryAsync"/> raises when the prior run cannot be retried
+    /// at all.</summary>
+    private static readonly HashSet<string> RefusalCodes =
+        [PzErrorCode.NoPriorRun, PzErrorCode.PriorRunIncomplete, PzErrorCode.PriorRunFatal];
 }

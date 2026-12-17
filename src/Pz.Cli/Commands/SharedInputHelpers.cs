@@ -118,45 +118,6 @@ internal static class SharedInputHelpers
         }
     }
 
-    /// <summary>Loads, anchors and compiles the project the way `pz test` and `pz retry` start: any
-    /// load/compile failure (or a bad <c>--state-url</c>) is printed and reported as <c>false</c>, which the
-    /// caller maps to <see cref="ExitCodes.ConfigError"/>; on success the compile notices are printed as
-    /// <c>note:</c> lines.</summary>
-    internal static bool TryLoadAndCompile(
-        string projectDir, string? varsJson, string? stateUrlRaw,
-        out PzProject project, out CompiledDag dag)
-    {
-        project = null!;
-        dag = null!;
-        var compileNotices = new List<string>();
-        try
-        {
-            var env = SnapshotEnvironment();
-            project = AnchorToProjectDir(ProjectLoader.Load(projectDir, env, ParseVars(varsJson)), projectDir);
-            if (!StateUrlOverride.TryApply(project, stateUrlRaw, env, out project, out var stateUrlError))
-            {
-                Console.Error.WriteLine($"error: {stateUrlError}");
-                return false;
-            }
-
-            var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow) { Env = env };
-            using var sqlAst = new DuckDbSqlAstReader();
-            dag = DagCompiler.Compile(project, renderCtx, compileNotices, sqlAst);
-        }
-        catch (PzValidationException ex)
-        {
-            WriteErrors(ex.Errors);
-            return false;
-        }
-
-        foreach (var notice in compileNotices)
-        {
-            Console.WriteLine($"note: {notice}");
-        }
-
-        return true;
-    }
-
     /// <summary>The `project.yml is missing` refusal shared by the verbs that read only the <c>state:</c>
     /// key (`pz state`, `pz runs`, `pz clean`): they must not be pointable at a stray `.pz`.</summary>
     internal static bool ProjectYmlExists(string verb, string projectDir, bool json = false)
@@ -202,21 +163,6 @@ internal static class SharedInputHelpers
             if (json) { WriteJson(CliJson.Errors([ex.Error])); } else { Console.Error.WriteLine($"error {ex.Error}"); }
         }
 
-        return false;
-    }
-
-    /// <summary>The implicit pre-run SQL dry-compile (validation tier 4): prints any errors and returns
-    /// <c>false</c> so a broken pipeline is rejected before a run starts, never as a node failure inside
-    /// one. Quiet on success.</summary>
-    internal static async Task<bool> DryCompilePassesAsync(CompiledDag dag, PzProject project, CancellationToken ct)
-    {
-        var dry = await SqlDryCompiler.RunAsync(dag, project.Extensions, ct);
-        if (dry.Errors.Count == 0)
-        {
-            return true;
-        }
-
-        WriteErrors(dry.Errors);
         return false;
     }
 

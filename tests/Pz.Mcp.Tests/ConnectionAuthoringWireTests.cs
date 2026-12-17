@@ -23,8 +23,6 @@ public class ConnectionAuthoringWireTests
         Host = new Pz.Host.PzHost(),
         CreateStateStores = (_, _) => throw new InvalidOperationException("not needed"),
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed"),
-        RunAsync = (_, _) => throw new InvalidOperationException("not needed"),
-        RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed"),
         PreviewAsync = (_, _) => throw new InvalidOperationException("not needed"),
     };
 
@@ -155,8 +153,6 @@ public class ConnectionAuthoringWireTests
             Host = ExplodingHost(),
             CreateStateStores = (_, _) => throw new InvalidOperationException("not needed"),
             InitProject = (_, _, _) => throw new InvalidOperationException("not needed"),
-            RunAsync = (_, _) => throw new InvalidOperationException("not needed"),
-            RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed"),
             PreviewAsync = (_, _) => throw new InvalidOperationException("not needed"),
         };
         Pipe c2s = new(), s2c = new();

@@ -28,6 +28,51 @@ public class ExecutionToolsTests
         Assert.True(Directory.EnumerateFiles(Path.Combine(p.Dir, "out"), "*", SearchOption.AllDirectories).Any());
     }
 
+    /// <summary>`pz mcp` parks Console.Out onto stderr, so a run's own console output -- its NDJSON events and its
+    /// summary line -- is what an MCP client's server log shows. It is said on stderr by name now, and these are
+    /// its bytes: one NDJSON line per event (the <c>docs/events.md</c> shape), <c>run_started</c> first and
+    /// <c>run_completed</c> last, then the one summary line, and no note or warning on a clean run. Console.Out is
+    /// parked onto the same writer here exactly as `pz mcp` does.</summary>
+    [Fact]
+    public async Task Run_says_its_events_and_summary_on_stderr_exactly_as_the_parked_console_did()
+    {
+        using var p = new TempProject();
+        var stderr = new StringWriter();
+        var originalOut = Console.Out;
+        var originalErr = Console.Error;
+        Console.SetError(stderr);
+        Console.SetOut(Console.Error);
+        string envelope;
+        try
+        {
+            envelope = await ExecutionTools.RunAsync(
+                p.Dir, flowNames: ["orders_out"], all: false, fullRefresh: false, RealServices(), CancellationToken.None);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalErr);
+        }
+
+        var doc = JsonDocument.Parse(envelope);
+        var runId = doc.RootElement.GetProperty("result").GetProperty("run_id").GetString()!;
+        var ours = stderr.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Where(l => l.Contains(runId, StringComparison.Ordinal)).ToList();
+
+        var events = ours.Where(l => l.StartsWith('{')).Select(l => JsonDocument.Parse(l).RootElement).ToList();
+        Assert.Equal("run_started", events[0].GetProperty("event").GetString());
+        Assert.Equal("run_completed", events[^1].GetProperty("event").GetString());
+        Assert.All(events, e => Assert.Equal(runId, e.GetProperty("runId").GetString()));
+        var nodes = doc.RootElement.GetProperty("result").GetProperty("nodes").GetArrayLength();
+        Assert.Equal(nodes, events.Count(e => e.GetProperty("event").GetString() == "node_completed"));
+        // The summary is the last of this run's lines, after run_completed, verbatim and without a prefix.
+        var summary = ours[^1];
+        Assert.Equal(ours.Count - 1, ours.IndexOf(summary));
+        Assert.Matches($@"^run {runId}: \d+ succeeded, 0 failed, 0 skipped \(.*run_results\.json\)$", summary);
+        Assert.DoesNotContain("note: ", stderr.ToString());
+        Assert.DoesNotContain("warning: ", stderr.ToString());
+    }
+
     [Fact]
     public async Task Run_with_broken_pipeline_sql_is_refused_before_any_run_dir_is_created()
     {
@@ -357,8 +402,6 @@ public class ExecutionToolsTests
         {
             Host = real.Host,
             InitProject = real.InitProject,
-            RunAsync = real.RunAsync,
-            RetryAsync = real.RetryAsync,
             PreviewAsync = real.PreviewAsync,
             CreateStateStores = (project, dir) =>
             {
