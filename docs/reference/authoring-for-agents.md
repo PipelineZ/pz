@@ -414,7 +414,10 @@ be attempted.
 3. **Validate** — `pz_compile` (does the DAG build?), then `pz_validate` (config/SQL sanity;
    pass `connect: true` to also probe live connections and fetch real schemas), then `pz_plan`
    (which per-node strategy the engine would use, and why) — cheapest checks first, each one a
-   pure read with no side effects (no `manifest.json`/`plan.json`/`schemas.json` written).
+   pure read with no side effects (no `manifest.json`/`plan.json`/`schemas.json` written). When an
+   error carries a code you do not recognise, `pz_explain` (always available, offline; `code` as
+   `PZ0214`, `pz0214` or `0214`) returns its name, area, cause and fix; with no `code` it returns the
+   whole catalog. On the CLI the same lookup is `pz explain <code>` and `pz explain --all --json`.
 4. **Run** (only if the server was started with execution allowed) — `pz_run` to execute a named
    flow (or `all: true` for the whole project), `pz_run_results` to inspect a prior run's node
    outcomes, `pz_retry` to re-run the last failed run reusing staged data where safe. Execution

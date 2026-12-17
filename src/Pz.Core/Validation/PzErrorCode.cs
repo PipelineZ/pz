@@ -3,8 +3,11 @@ namespace Pz.Core.Validation;
 public static class PzErrorCode
 {
     // 01xx load, 02xx semantic, 030x connector host/registry, 031x native path, 032x restore/lock,
-    // 033x connectivity, 04xx SQL, 05xx runtime, 051x data checks, 06xx MCP server — the
-    // authoring/verification tools exposed over the Model Context Protocol.
+    // 033x connectivity, 034x authoring surface (semantic), 035x-036x connector hosting, 04xx SQL,
+    // 05xx runtime, 051x data checks, 06xx MCP server — the authoring/verification tools exposed
+    // over the Model Context Protocol. PzErrorCatalog derives each code's area from this range, and its
+    // description from the comment directly above the const (a blank line ends that comment).
+
     // A YAML file is malformed or has the wrong shape: a syntax error, a missing required field, a value
     // that is not the mapping/list/scalar the key expects, or an unknown key. The message names the file
     // and key; fix the YAML as the hint shows.
@@ -29,6 +32,8 @@ public static class PzErrorCode
     /// <summary>A sidecar check definition is invalid: unknown type, missing/malformed per-type
     /// options, or unknown option keys.</summary>
     public const string InvalidCheck = "PZ0113";
+    // project.yml's `engine:` block is malformed: not a mapping, or an option (threads, memory, force_universal,
+    // and so on) is not of the type or range it expects. The message names the option and what it must be; fix the value.
     public const string InvalidEngineConfig = "PZ0120";
     // A `retry:` block (connection, entity read/write side, or call site) is malformed: shape, bounds, or
     // an unparseable duration. One code for the whole block, mirroring InvalidEngineConfig's granularity.
@@ -65,7 +70,11 @@ public static class PzErrorCode
     // a previously-staged SourceLoad and therefore carries `Observed = null` for it even though drift
     // was reported on an earlier run).
     public const string SchemaAcceptTargetInvalid = "PZ0127";
+    // `pz init` was pointed at a path that is a file, or at a directory that already has content. Run it against a new or
+    // empty directory, or clear the target first; init never overwrites.
     public const string InitTargetNotEmpty = "PZ0130"; // `pz init`: target directory exists and is not empty
+    // `pz init --template` names a template that is not built in, or a catalog template whose files are not embedded in this
+    // build. Pick an id from `pz init --list-templates`; the embedded case is a packaging bug to report.
     public const string InitTemplateUnknown = "PZ0131";   // `pz init --template`: no such template id
     // `pz init`: neither a name nor --list-templates was given, or both were. Two invocation shapes
     // are valid and anything else is this error, so the code covers the whole shape rather than just
@@ -126,10 +135,20 @@ public static class PzErrorCode
     // because a sink() call site declared it, so it cannot be declared without a writer. The number is
     // not reallocated.
     public const string SinkOutputUnbound = "PZ0207";
+    // An inline `INSERT INTO {{ sink(...) }}` is unusable: the pipeline is ephemeral (no node for the sink to depend on), or it
+    // binds the same sink output more than once. Make the pipeline non-ephemeral, and list each sink output at most once.
     public const string InvalidSinkCall = "PZ0208";     // malformed sink() call (see DagCompiler)
+    // A sink with `strategy: merge` declares no `keys:`. Merge matches rows by key columns, so name at least one in the
+    // sink() call or the entity's write: block.
     public const string MergeRequiresKeys = "PZ0209";   // `strategy: 'merge'` output declares no keys:
+    // A node selector or option names nothing: `pz preview --node` or a `pz run` selector matches no node, or a run option
+    // is not recognized. Pick a node name from `pz ls`, or see `pz run --help` for the accepted options.
     public const string SelectorNoMatch = "PZ0210";
+    // A sink declares `keys:` but its strategy is not `merge`. Keys only apply to merge; remove them, or set
+    // `strategy: merge`.
     public const string KeysWithoutMerge = "PZ0211";    // non-merge output declares keys:
+    // An incremental source's cursor column is unusable: it is not in the dataset's `columns:` contract, or its type cannot
+    // serve as a cursor. Declare the column with one of the allowed cursor types, or pick another cursor.
     public const string CursorInvalid = "PZ0212";       // incremental cursor missing from, or mistyped in, a declared columns: contract
     // A dataset's bounded-window config (max_window/initial/until) violates a semantic rule — missing
     // initial, undeclared cursor type, form/type mismatch, until <= initial, or query-mode. One code
@@ -245,12 +264,26 @@ public static class PzErrorCode
     // Pipeline NodeId (a hash of the rendered SQL text) changes every run too, defeating `pz retry`'s
     // node-id match against a prior run's results. Non-blocking WARNING, once per pipeline.
     public const string RunIdentityInRenderedSql = "PZ0232";
+    // A connector rejected its configuration, or cannot honour a declared option (for example a column `pointer` on a
+    // connector that does not read JSON records). The message names the connection and option; fix the value in connections.yml.
     public const string ConnectorConfigInvalid = "PZ0301";
+    // A connector package the project requires is absent from the packages directory, or ships no pz.connector.json.
+    // Run `pz restore`, or check the packages layout.
     public const string ConnectorPackageMissing = "PZ0304";
+    // A node needs a connector that is not installed, or a hosted package registers a name that collides with a builtin or
+    // with another package. Run `pz restore`, or rename the connector or remove the conflicting package.
     public const string ConnectorNotInstalled = "PZ0305";
+    // A connector package's pz.connector.json is malformed (bad JSON, inverted protocol range), or its supported
+    // connector protocol majors do not include the one this pz speaks. Upgrade pz, pin an older connector version, or fix the manifest.
     public const string ProtocolMismatch = "PZ0306";
+    // A restored connector package declares no usable entry point for this host, so pz has nothing to launch. Rebuild or
+    // reinstall the package for this platform with `pz restore`.
     public const string NoConnectorEntryPoint = "PZ0307";
+    // A native setup statement (CREATE SECRET, ATTACH, a motherduck token and the like) failed, or two motherduck
+    // connections declare different tokens, which DuckDB accepts only before the first attach in a run. Check the connection's credentials; use one token per run.
     public const string NativeSetupFailed = "PZ0311";
+    // The connector supports only the native data path, but the config asks for something the universal path needs:
+    // `files_per_partition` on a source, or `engine.force_universal`. Remove that option.
     public const string NativePathRequired = "PZ0312";
     // A dataset declares max_window but its connector does not declare
     // ConnectorCapabilities.BoundedWindow — raised by the planner (never mid-run), because a connector
@@ -289,8 +322,13 @@ public static class PzErrorCode
     // an empty or duplicate id (run-time, returned NodeResult), or declared CheckpointableReads without
     // StablePartitionIds (planner-time, aggregated).
     public const string PartitionIdentityInvalid = "PZ0319";
+    // `pz restore` could not resolve or install a connector package: it is not found in any feed, or its dependencies fail
+    // to resolve. Check the package id and version and your feeds (--feeds / PZ_FEEDS).
     public const string RestoreFailed = "PZ0320";
+    // pz.lock.json no longer matches the project: a required package's version changed, a locked package is missing on
+    // disk or fails its content hash, or the lock was restored for another runtime identifier. Run `pz restore` (`--update` to bump versions).
     public const string LockDrift = "PZ0321";
+    // The project declares non-builtin connectors but there is no pz.lock.json. Run `pz restore` to resolve and lock them.
     public const string LockMissing = "PZ0322";
     // NuGetResolver.ParseRequirementRange's floating-version-range rejection.
     public const string FloatingVersionRejected = "PZ0323";
@@ -328,6 +366,8 @@ public static class PzErrorCode
     // *value*, but nothing enforces the two staying in sync: one code must mean one error in both
     // places. Changing a PZ032x value here means grepping PackageManagement for the old literal too.
     public const string ConnectionCheckFailed = "PZ0330";
+    // A source's schema differs from its accepted baseline (columns added, removed or retyped). Under `on_source_drift: fail`
+    // the node fails; under `warn` it is reported. Run `pz schema accept` to take the new schema, or fix the source.
     public const string SchemaDrift = "PZ0331";
     // A dataset declares a top-level `incremental:` block. Incremental reads are declared as
     // `sync: { mode: incremental, cursor: ... }`. The message carries the exact rewrite (the cursor
@@ -537,6 +577,8 @@ public static class PzErrorCode
     /// every such column at load, before any read.</summary>
     public const string ColumnContractTypeInvalid = "PZ0368";
 
+    // DuckDB rejected a pipeline's rendered SQL in the dry compile (EXPLAIN/PREPARE): a syntax error, an unknown table,
+    // column or function, or a type mismatch against the declared `columns:` contract. A function from a DuckDB extension needs `extensions:` in project.yml. Fix the SQL.
     public const string SqlDryCompile = "PZ0401";
 
     /// <summary>An extension listed under project.yml's <c>extensions:</c> could not be installed or
@@ -551,10 +593,20 @@ public static class PzErrorCode
     /// dry-compile. Next step: fix the name in the sidecar's <c>columns:</c> list under
     /// <c>pipelines/configs/</c>, or remove the entry.</summary>
     public const string RedactedColumnNotInOutput = "PZ0403";
+    // An internal error pz did not anticipate escaped to the CLI. This is a bug in pz, not in the project: report it at the
+    // issue tracker, re-running with PZ_DEBUG=1 to include the stack trace.
     public const string UnexpectedEngineFailure = "PZ0500";
+    // A node failed without a more specific code. The run records the node and its error; fix the cause shown, then
+    // `pz retry` to resume from the failure.
     public const string NodeFailed = "PZ0501";
+    // There is no run to read or retry: `pz retry` found nothing under .pz/runs, or a requested run id does not exist.
+    // Run `pz run` first, or pass an existing run id.
     public const string NoPriorRun = "PZ0502"; // `pz retry` found no readable prior run to resume from
+    // `pz retry` found a prior run that was interrupted before it recorded its outcome, so there is nothing to resume.
+    // Re-run `pz run`.
     public const string PriorRunIncomplete = "PZ0503"; // `pz retry`'s prior run snapshot is still "running" (crashed mid-run)
+    // `pz retry` found a prior run that ended fatally (not with node failures), which cannot be resumed. Fix the cause and
+    // re-run `pz run`.
     public const string PriorRunFatal = "PZ0504"; // `pz retry`'s prior run ended in an orchestrator-level "fatal"
     // A source dataset's incremental cursor column landed with a DuckDB type outside
     // int/bigint/decimal/date/timestamp -- discovered only at extraction time (no declared columns:
@@ -570,6 +622,8 @@ public static class PzErrorCode
     // `pz cdc drop`'s target does not resolve to a source/dataset the project declares, or resolves to
     // one that is not a `sync: { mode: cdc }` dataset.
     public const string CdcTargetNotFound = "PZ0508";
+    // A check node failed: rows violate a not_null, unique, row_count, freshness, accepted_values or custom_sql check, or
+    // the check type is unknown. The message gives the violation count and up to five sample rows; fix the data or the check.
     public const string CheckFailed = "PZ0510";
     // `pz clean`: --keep-last and --older-than are the two ways to pick which runs are candidates, and
     // exactly one may be given. There is deliberately no "keep N and anything newer than D"
@@ -879,4 +933,9 @@ public static class PzErrorCode
     /// names the nodes. Next step: use pz_preview for those nodes, which masks them, or drop
     /// <c>redact: true</c> if the column is not sensitive.</summary>
     public const string McpStagingQueryRedacted = "PZ0612";
+
+    /// <summary><c>pz explain</c> / <c>pz_explain</c> was given something that is not a known error code. The
+    /// message echoes the input; the hint names the nearest code when one is a single edit away. Next step:
+    /// run `pz explain --all` for the list.</summary>
+    public const string ExplainCodeUnknown = "PZ0613";
 }

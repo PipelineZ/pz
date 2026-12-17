@@ -138,6 +138,14 @@ public static class PzMcpServer
                         "carried_forward). Metadata only -- no rows, no error messages. limit: how many (default 20).",
                 }),
             McpServerTool.Create(
+                (string? code = null) => ExplainTools.Explain(code, out _),
+                new McpServerToolCreateOptions
+                {
+                    Name = "pz_explain",
+                    Description = "Look up a pz error code offline: its name, area, and what triggers it and how to fix " +
+                        "it. code accepts PZ0214, pz0214 or 0214; omit it to get the whole catalog.",
+                }),
+            McpServerTool.Create(
                 () => IntrospectTools.State(projectDir, services),
                 new McpServerToolCreateOptions
                 {

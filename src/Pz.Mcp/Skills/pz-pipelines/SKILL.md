@@ -37,7 +37,8 @@ over DuckDB.
    `connect: true` to also probe live connections and fetch schemas), `pz_compile`
    (render pipelines and build the DAG), `pz_entity_schema` (a live schema fetch for
    one connection+entity), and `pz_state` (stored watermarks, sync-state, schema
-   baselines, plus the latest run's summary).
+   baselines, plus the latest run's summary). When an error code is unfamiliar, `pz_explain`
+   looks up its meaning offline (the code as `PZ0214`, `pz0214` or `0214`).
 4. **Plan.** `pz_plan` -- the per-node execution strategy (native scan/copy vs. the
    universal batch path) and why. Read-only; never writes `plan.json`.
 5. **Run -- only under `--allow-run`.** `pz_run` (a named flow, or `all: true` for the

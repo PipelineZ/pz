@@ -47,6 +47,13 @@ public static class CliJson
     public static string State(McpStateStores stores, string? key, out bool corrupt) =>
         IntrospectTools.StateEnvelope(stores, key, out corrupt);
 
+    /// <summary>`pz explain --json`: the pz_explain envelope (one entry, or every entry for a null code);
+    /// <paramref name="known"/> is false when the code is not in the catalog, which is the failure envelope.</summary>
+    public static string Explain(string? code, out bool known) => ExplainTools.Explain(code, out known);
+
+    /// <summary>The PZ0613 error `pz explain` prints (text mode) for an input that is not a known code.</summary>
+    public static PzError UnknownCode(string code) => ExplainTools.UnknownCode(code);
+
     /// <summary>The failure envelope (<c>ok:false</c>, <c>errors[]</c>).</summary>
     public static string Errors(IReadOnlyList<PzError> errors) => ToolEnvelope.Errors(errors);
 }

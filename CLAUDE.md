@@ -122,7 +122,7 @@ DuckDB is the buffer manager — the .NET side only ever holds in-flight Arrow b
 | `src/Pz.Diagnostics` | typed events, ActivitySource, meters; console/NDJSON renderers over one event stream |
 | `src/Pz.State.Http` | pluggable state backend: `IKeyedStateStore` over a server's run-scoped HTTP state endpoints (ETag/`If-Match` CAS), keyed state only — referenced directly by `Pz.Cli` |
 | `src/Pz.State.SqlServer` | pluggable state backend: `IKeyedStateStore`/`IRunArtifactStore` over SQL Server, schema creation/migration, batched event persistence — referenced directly by `Pz.Cli`, not loaded as a connector |
-| `src/Pz.Mcp` | the `pz mcp` verb's server: 25 typed tools (introspect/verify/author/docs and `pz_runs` always registered, `pz_run`/`pz_retry`/`pz_run_results` only under `--allow-run`, `pz_preview`/`pz_staging_query` only under `--allow-data`) — referenced directly by `Pz.Cli`, not loaded as a connector |
+| `src/Pz.Mcp` | the `pz mcp` verb's server: 26 typed tools (introspect/verify/author/docs, `pz_runs` and `pz_explain` always registered, `pz_run`/`pz_retry`/`pz_run_results` only under `--allow-run`, `pz_preview`/`pz_staging_query` only under `--allow-data`) — referenced directly by `Pz.Cli`, not loaded as a connector |
 | `connectors/` | first-party connectors: LocalFiles, Postgres, S3, SqlServer, AzureBlob, Gcs, Http, MySql, Sqlite, Sftp, DuckDb, DuckLake, Quack, MotherDuck, Iceberg |
 
 `templates/` holds real, in-place-runnable projects that are simultaneously the browsable examples
