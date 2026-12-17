@@ -49,7 +49,7 @@ internal static class ExecutionTools
         // through the same envelope shape just happens earlier.
         try
         {
-            ProjectPhases.Load(projectDir);
+            ProjectPhases.LoadAndCompile(projectDir, anchor: false, varsJson);
         }
         catch (PzValidationException ex)
         {
@@ -67,7 +67,7 @@ internal static class ExecutionTools
         // Same pre-run guard as RunAsync above.
         try
         {
-            ProjectPhases.Load(projectDir);
+            ProjectPhases.LoadAndCompile(projectDir);
         }
         catch (PzValidationException ex)
         {

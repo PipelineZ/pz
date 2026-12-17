@@ -443,7 +443,7 @@ public static class PzMcpServer
         _ => throw new ArgumentException($"unsupported JSON value kind: {element.ValueKind}"),
     };
 
-    private static Dictionary<string, object?> ToDictionary(JsonElement element)
+    internal static Dictionary<string, object?> ToDictionary(JsonElement element)
     {
         var result = new Dictionary<string, object?>();
         foreach (var property in element.EnumerateObject())

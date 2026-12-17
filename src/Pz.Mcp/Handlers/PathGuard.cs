@@ -78,6 +78,30 @@ public static class PathGuard
         return errors;
     }
 
+    /// <summary>The same guard over what will actually execute: every source dataset and sink output of the
+    /// compiled DAG. A pipeline's own <c>source()</c>/<c>sink()</c> options, and anything a <c>vars</c> override
+    /// feeds into them, exist only after compilation, so the project-level walk above cannot see them.</summary>
+    public static IReadOnlyList<PzError> FindEscapes(Pz.Core.Dag.CompiledDag dag, string projectDir)
+    {
+        var errors = new List<PzError>();
+        foreach (var node in dag.Nodes)
+        {
+            switch (node.Definition)
+            {
+                case Pz.Core.Dag.SourceDatasetDef source when IsPathScoped(source.Source.Connector):
+                    Check(source.Dataset.Options, source.Source.Connector,
+                        $"'{source.Source.Name}.{source.Dataset.Name}'", source.Source.FilePath, errors, projectDir);
+                    break;
+                case Pz.Core.Dag.SinkOutputDef sink when IsPathScoped(sink.Sink.Connector):
+                    Check(sink.Output.Options, sink.Sink.Connector,
+                        $"output '{sink.Sink.Name}.{sink.Output.Name}'", sink.Sink.FilePath, errors, projectDir);
+                    break;
+            }
+        }
+
+        return errors;
+    }
+
     /// <summary>Same guard over a PROPOSED entity block, before it is written — the authoring twin of
     /// <see cref="CredentialGuard.FindLiteralCredentials(Dictionary{string, object?})"/>.</summary>
     public static IReadOnlyList<PzError> FindEscapes(string connector, string connection, string entity,

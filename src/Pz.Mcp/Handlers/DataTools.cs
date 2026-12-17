@@ -46,7 +46,8 @@ internal static partial class DataTools
             {
                 // The fresh path loads the project inside Pz.Cli, which never routes through ProjectPhases:
                 // the path-escape guard has to run here, before anything computes.
-                ProjectPhases.Load(projectDir);
+                // The guard runs on the configuration that will execute: this project with the caller's vars.
+                ProjectPhases.LoadAndCompile(projectDir, anchor: false, varsJson);
                 var outcome = await services.PreviewAsync(
                     new McpPreviewRequest(projectDir, node, effectiveLimit, slice ?? PreviewLimits.DefaultSlice, varsJson),
                     ct).ConfigureAwait(false);

@@ -275,4 +275,60 @@ public class DataToolsTests
             p.Dir, ["orders_out"], false, false, Services(), CancellationToken.None, varsJson: "[1]"));
         Assert.False(badVars.RootElement.GetProperty("ok").GetBoolean());
     }
+
+    // ---- PZ0606 on the configuration that actually executes ---------------------------------------
+    // The YAML-level guard cannot see options declared as source() keyword arguments, nor what a vars
+    // override feeds into them: both exist only after compilation.
+
+    private static TempProject KwargProject(string pathExpr)
+    {
+        var p = new TempProject();
+        File.WriteAllText(Path.Combine(p.Dir, "project.yml"),
+            "name: mcp_test\nversion: \"0.1.0\"\nvars:\n  p: data/orders.csv\n");
+        p.WritePipeline("leak", "select * from {{ source('raw', 'ext', path: " + pathExpr + ", format: 'csv') }}\n");
+        return p;
+    }
+
+    private static void AssertRefusedBeforeAnyComputation(TempProject p, string json)
+    {
+        var root = JsonDocument.Parse(json).RootElement;
+        Assert.False(root.GetProperty("ok").GetBoolean());
+        Assert.Equal(PzErrorCode.McpPathEscapesProject, root.GetProperty("errors")[0].GetProperty("code").GetString());
+        Assert.False(Directory.Exists(Path.Combine(p.Dir, ".pz", "runs")));
+    }
+
+    [Theory]
+    [InlineData("'/etc/passwd'", null)]
+    [InlineData("'../../etc/passwd'", null)]
+    [InlineData("var('p')", "{\"p\": \"/etc/passwd\"}")]
+    [InlineData("var('p')", "{\"p\": \"../../etc/passwd\"}")]
+    public async Task Fresh_preview_refuses_a_kwarg_path_that_escapes_the_project(string pathExpr, string? vars)
+    {
+        using var p = KwargProject(pathExpr);
+
+        AssertRefusedBeforeAnyComputation(p, await Preview(p, "leak", fresh: true, vars: vars));
+    }
+
+    [Theory]
+    [InlineData("'/etc/passwd'", null)]
+    [InlineData("var('p')", "{\"p\": \"/etc/passwd\"}")]
+    [InlineData("var('p')", "{\"p\": \"../../etc/passwd\"}")]
+    public async Task Run_refuses_a_kwarg_path_that_escapes_the_project(string pathExpr, string? vars)
+    {
+        using var p = KwargProject(pathExpr);
+
+        AssertRefusedBeforeAnyComputation(p, await ExecutionTools.RunAsync(
+            p.Dir, ["leak"], false, false, Services(), CancellationToken.None, varsJson: vars));
+    }
+
+    [Fact]
+    public async Task A_var_that_stays_inside_the_project_is_not_refused()
+    {
+        using var p = KwargProject("var('p')");
+
+        var result = JsonDocument.Parse(await Preview(p, "leak", fresh: true, vars: "{\"p\": \"data/orders.csv\"}"))
+            .RootElement;
+
+        Assert.True(result.GetProperty("ok").GetBoolean());
+    }
 }
