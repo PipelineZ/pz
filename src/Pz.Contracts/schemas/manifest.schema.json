@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/manifest/v1.json",
+  "title": "pz manifest",
+  "description": "The compiled shape of a project: .pz/target/manifest.json, and the result of PzHost.Analyze (which also fills connections, notices and referencedVariables). Keys are append-only.",
+  "type": "object",
+  "required": ["project", "nodes"],
+  "properties": {
+    "project": { "type": "string" },
+    "version": { "type": "string" },
+    "generatedBy": { "type": "string" },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "name", "dependsOn", "tags"],
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "enum": ["source_load", "pipeline", "check", "sink_write"] },
+          "name": { "type": "string" },
+          "dependsOn": { "type": "array", "items": { "type": "string" } },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "file": { "type": "string" },
+          "connection": { "type": "string" },
+          "entity": { "type": "string" },
+          "connector": { "type": "string" },
+          "direction": { "enum": ["read", "write"] }
+        }
+      }
+    },
+    "connections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "connector", "settings"],
+        "properties": {
+          "name": { "type": "string" },
+          "connector": { "type": "string" },
+          "settings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Location settings only; an option a connector schema marks writeOnly is never present." }
+        }
+      }
+    },
+    "notices": { "type": "array", "items": { "type": "string" } },
+    "referencedVariables": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/envelope/v1.json",
+  "title": "pz tool envelope",
+  "description": "The one result shape every pz MCP tool and every --json verb returns. Append-only.",
+  "type": "object",
+  "required": ["ok"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "applied": { "type": "boolean" },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "message", "next_step"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^PZ[0-9]{4}$" },
+          "message": { "type": "string" },
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "next_step": { "type": "string" }
+        }
+      }
+    },
+    "result": { "type": "object" }
+  }
+}

@@ -26,7 +26,7 @@ public sealed class S3Connector : ISourceConnector, ISinkConnector, INativeOnlyS
         ConnectorCapabilities.BoundedWindow | ConnectorCapabilities.PathTemplating;
 
     public string ConnectionConfigSchema =>
-        """{ "type": "object", "required": ["access_key","secret_key"], "properties": { "root": { "type": "string" }, "access_key": { "type": "string" }, "secret_key": { "type": "string" }, "region": { "type": "string" }, "endpoint": { "type": "string" }, "url_style": { "enum": ["vhost","path"] }, "use_ssl": { "type": "boolean" } }, "additionalProperties": false }""";
+        """{ "type": "object", "required": ["access_key","secret_key"], "properties": { "root": { "type": "string" }, "access_key": { "type": "string", "writeOnly": true }, "secret_key": { "type": "string", "writeOnly": true }, "region": { "type": "string" }, "endpoint": { "type": "string" }, "url_style": { "enum": ["vhost","path"] }, "use_ssl": { "type": "boolean" } }, "additionalProperties": false }""";
 
     // Strict source-dataset schema (the azureblob parity shape): unknown/typo'd options fail
     // `pz validate` with PZ0301 instead of being silently

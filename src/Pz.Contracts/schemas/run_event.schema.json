@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/run_event/v1.json",
+  "title": "pz run event line",
+  "description": "The envelope every line of the --log-format json NDJSON stream shares. Event-specific fields are listed in the events reference and are append-only.",
+  "type": "object",
+  "required": ["event", "at", "runId"],
+  "properties": {
+    "event": { "type": "string", "description": "snake_case event name, for example node_completed." },
+    "at": { "type": "string", "description": "UTC timestamp, yyyy-MM-ddTHH:mm:ss.fffZ." },
+    "runId": { "type": "string" },
+    "nodeId": { "type": "string", "description": "Present on the events that concern one node." }
+  }
+}

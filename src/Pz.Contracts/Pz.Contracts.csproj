@@ -5,10 +5,20 @@
          for now (ships inside the Pz.Cli tool package); it becomes a published package when the
          host contracts are released. -->
     <IsPackable>false</IsPackable>
+    <!-- Writers are hand-written Utf8JsonWriter; the one reader is source-generated, so nothing here may
+         reflect over a type at run time. -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Pz.Contracts.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The JSON Schemas of the wire shapes, readable without a source tree (ContractSchemas). -->
+    <EmbeddedResource Include="schemas\*.schema.json" LogicalName="Pz.Contracts.schemas.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

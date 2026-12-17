@@ -25,7 +25,7 @@ public sealed class GcsConnector : ISourceConnector, ISinkConnector, INativeOnly
         ConnectorCapabilities.GatedOperations | ConnectorCapabilities.NestedTypes;
 
     public string ConnectionConfigSchema =>
-        """{ "type": "object", "required": ["auth"], "properties": { "auth": { "enum": ["hmac","service_account","adc"] }, "key_id": { "type": "string" }, "secret": { "type": "string" }, "key_file": { "type": "string" }, "key_json": { "type": "string" }, "root": { "type": "string" }, "endpoint": { "type": "string" }, "url_style": { "enum": ["vhost","path"] }, "use_ssl": { "type": "boolean" } }, "additionalProperties": false }""";
+        """{ "type": "object", "required": ["auth"], "properties": { "auth": { "enum": ["hmac","service_account","adc"] }, "key_id": { "type": "string", "writeOnly": true }, "secret": { "type": "string", "writeOnly": true }, "key_file": { "type": "string" }, "key_json": { "type": "string", "writeOnly": true }, "root": { "type": "string" }, "endpoint": { "type": "string" }, "url_style": { "enum": ["vhost","path"] }, "use_ssl": { "type": "boolean" } }, "additionalProperties": false }""";
 
     // Strict source-dataset schema (the s3/azureblob parity shape): unknown/typo'd options fail
     // `pz validate` with PZ0301 instead of being silently ignored. Mirrors what

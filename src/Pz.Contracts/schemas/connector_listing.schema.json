@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/connector_listing/v1.json",
+  "title": "pz connectors --json result",
+  "description": "The result object of the connectors envelope: every connector the registry knows.",
+  "type": "object",
+  "required": ["connectors"],
+  "properties": {
+    "connectors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "package", "version", "builtin", "sdk", "capabilities", "tiers"],
+        "properties": {
+          "name": { "type": "string" },
+          "package": { "type": "string" },
+          "version": { "type": "string" },
+          "builtin": { "type": "boolean" },
+          "sdk": { "type": ["string", "null"], "description": "\"<name> <version>\" of the connector SDK, null for a builtin." },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "tiers": {
+            "type": "object",
+            "properties": {
+              "source": { "enum": ["native+universal", "native-only", "universal"] },
+              "sink": { "enum": ["native+universal", "native-only", "universal"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

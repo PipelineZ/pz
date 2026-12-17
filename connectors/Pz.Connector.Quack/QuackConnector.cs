@@ -23,7 +23,7 @@ public sealed class QuackConnector : ISourceConnector, ISinkConnector, INativeOn
         ConnectorCapabilities.BoundedWindow | ConnectorCapabilities.InclusiveWatermarkBound;
 
     public string ConnectionConfigSchema =>
-        """{ "type": "object", "required": ["uri", "token"], "properties": { "uri": { "type": "string" }, "token": { "type": "string" } }, "additionalProperties": false }""";
+        """{ "type": "object", "required": ["uri", "token"], "properties": { "uri": { "type": "string" }, "token": { "type": "string", "writeOnly": true } }, "additionalProperties": false }""";
 
     public string DatasetConfigSchema =>
         """{ "type": "object", "properties": { "columns": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } } }, "additionalProperties": false }""";

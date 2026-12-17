@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/run_results/v1.json",
+  "title": "pz run_results.json",
+  "description": "One run's per-node outcome, written to .pz/runs/<runId>/run_results.json. Fields are append-only: readers ignore keys they do not know.",
+  "type": "object",
+  "required": ["version", "runId", "status", "nodes"],
+  "properties": {
+    "version": { "const": 1 },
+    "runId": { "type": "string" },
+    "command": { "type": "string", "description": "Present only when the run is not a plain run, for example \"test\"." },
+    "status": { "enum": ["running", "success", "completed_with_failures", "fatal"] },
+    "startedAt": { "type": "string" },
+    "finishedAt": { "type": "string", "description": "Absent while the status is running." },
+    "phases": {
+      "type": "object",
+      "properties": {
+        "loadMs": { "type": "integer" }, "compileMs": { "type": "integer" }, "validateMs": { "type": "integer" },
+        "restoreCheckMs": { "type": "integer" }, "planMs": { "type": "integer" }, "executeMs": { "type": "integer" },
+        "finalizeMs": { "type": "integer" }
+      }
+    },
+    "extensions": {
+      "type": "array",
+      "items": { "type": "object", "required": ["name", "version"], "properties": { "name": { "type": "string" }, "version": { "type": "string" } } }
+    },
+    "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "required": ["id", "kind", "name", "status", "rows", "durationMs"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "enum": ["SourceLoad", "Pipeline", "Check", "SinkWrite"] },
+        "name": { "type": "string" },
+        "status": { "enum": ["success", "failed", "skipped"] },
+        "provenance": { "enum": ["reused", "carried_forward"] },
+        "rows": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "error": {
+          "type": ["object", "null"],
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "type": "string" }, "message": { "type": "string" },
+            "class": { "type": "string" }, "fingerprint": { "type": "string" }
+          }
+        },
+        "timings": { "type": "object", "properties": { "producerStallMs": { "type": "integer" }, "consumerStallMs": { "type": "integer" } } },
+        "ops": { "type": "object", "properties": { "executed": { "type": "integer" }, "retried": { "type": "integer" }, "throttle_wait_ms": { "type": "integer" } } },
+        "partitions": { "type": "object", "properties": { "total": { "type": "integer" }, "completed": { "type": "integer" }, "reused": { "type": "integer" }, "resumed": { "type": "integer" } } },
+        "delivery": { "type": "object", "properties": { "abort_semantics": { "type": "string" }, "rows_visible": { "type": "integer" }, "resumed_rows": { "type": "integer" } } },
+        "cdc": { "type": "object", "properties": { "inserts": { "type": "integer" }, "updates": { "type": "integer" }, "deletes": { "type": "integer" }, "position": { "type": ["string", "null"] } } },
+        "observed_schema": {
+          "type": "object",
+          "properties": {
+            "columns": { "type": "array", "items": { "type": "object", "required": ["name", "type"], "properties": { "name": { "type": "string" }, "type": { "type": "string" } } } },
+            "hintsHash": { "type": "string" }
+          }
+        },
+        "watermark": { "type": "object", "required": ["cursor", "type", "value"], "properties": { "cursor": { "type": "string" }, "type": { "type": "string" }, "value": { "type": "string" } } },
+        "caughtUp": { "type": "boolean" },
+        "connector": { "type": "string" },
+        "connection": { "type": "string" },
+        "strategy": { "enum": ["native_scan", "native_copy", "spool", "arrow"] },
+        "stages": {
+          "type": "object",
+          "properties": {
+            "extractMs": { "type": "integer" }, "ingestMs": { "type": "integer" }, "egressMs": { "type": "integer" }, "writeMs": { "type": "integer" },
+            "extractStartMs": { "type": "integer" }, "ingestStartMs": { "type": "integer" }, "egressStartMs": { "type": "integer" }, "writeStartMs": { "type": "integer" }
+          }
+        },
+        "attempts": { "type": "integer" },
+        "remote": {
+          "type": "object",
+          "properties": {
+            "requests": { "type": "integer" }, "wireBytes": { "type": "integer" }, "remoteMs": { "type": "integer" }, "throttled": { "type": "integer" },
+            "cost": { "type": "object", "properties": { "units": { "type": "number" }, "unit": { "type": "string" } } },
+            "extras": { "type": "object", "additionalProperties": { "type": "number" } }
+          }
+        }
+      }
+    }
+  }
+}

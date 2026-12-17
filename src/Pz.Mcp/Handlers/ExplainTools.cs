@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using System.Text.Json;
 using Pz.Core.Validation;
 using Pz.Host;
@@ -51,9 +52,6 @@ internal static class ExplainTools
 
     private static void WriteFields(Utf8JsonWriter json, PzErrorCatalogEntry entry)
     {
-        json.WriteString("code", entry.Code);
-        json.WriteString("name", entry.Name);
-        json.WriteString("area", entry.Area);
-        json.WriteString("description", entry.Description);
+        new ExplainEntry(entry.Code, entry.Name, entry.Area, entry.Description).WriteFields(json);
     }
 }

@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using Pz.Host;
 using System.CommandLine;
 using System.Reflection;
@@ -96,39 +97,7 @@ internal static class ConnectorsCommand
         ToolEnvelope.Ok(json =>
         {
             json.WriteStartObject("result");
-            json.WriteStartArray("connectors");
-            foreach (var row in rows)
-            {
-                json.WriteStartObject();
-                json.WriteString("name", row.Name);
-                json.WriteString("package", row.Package);
-                json.WriteString("version", row.Version);
-                json.WriteBoolean("builtin", row.Builtin);
-                if (FormatSdk(row.Sdk) is var sdk && sdk == "-") { json.WriteNull("sdk"); } else { json.WriteString("sdk", sdk); }
-                json.WriteStartArray("capabilities");
-                foreach (var flag in Enum.GetValues<ConnectorCapabilities>()
-                    .Where(f => f != ConnectorCapabilities.None && row.Capabilities.HasFlag(f)))
-                {
-                    json.WriteStringValue(flag.ToString());
-                }
-
-                json.WriteEndArray();
-                json.WriteStartObject("tiers");
-                if (row.SourceTier is not null)
-                {
-                    json.WriteString("source", row.SourceTier);
-                }
-
-                if (row.SinkTier is not null)
-                {
-                    json.WriteString("sink", row.SinkTier);
-                }
-
-                json.WriteEndObject();
-                json.WriteEndObject();
-            }
-
-            json.WriteEndArray();
+            ConnectorListingJson.WriteConnectors(json, rows);
             json.WriteEndObject();
         });
 
@@ -151,19 +120,9 @@ internal static class ConnectorsCommand
 
     /// <summary>"-" for a builtin (no SDK layer at all) or a connector whose manifest predates this
     /// field; "Name Version" otherwise.</summary>
-    private static string FormatSdk(ConnectorManifestSdk? sdk) =>
+    private static string FormatSdk(ConnectorSdk? sdk) =>
         sdk is { Name.Length: > 0 } ? $"{sdk.Name} {sdk.Version}" : "-";
 
-    private static string FormatCapabilities(ConnectorCapabilities capabilities)
-    {
-        if (capabilities == ConnectorCapabilities.None)
-        {
-            return "-";
-        }
-
-        var flags = Enum.GetValues<ConnectorCapabilities>()
-            .Where(f => f != ConnectorCapabilities.None && capabilities.HasFlag(f))
-            .Select(f => f.ToString());
-        return string.Join(",", flags);
-    }
+    private static string FormatCapabilities(IReadOnlyList<string> capabilities) =>
+        capabilities.Count == 0 ? "-" : string.Join(",", capabilities);
 }

@@ -1,0 +1,4 @@
+{"event":"run_started","at":"2026-12-17T10:15:00.000Z","runId":"r1","projectName":"demo","nodeCount":2}
+{"event":"node_started","at":"2026-12-17T10:15:00.010Z","runId":"r1","nodeId":"n1","kind":"SourceLoad","name":"pg.orders"}
+{"event":"node_completed","at":"2026-12-17T10:15:01.200Z","runId":"r1","nodeId":"n1","name":"pg.orders","status":"success","rows":10,"durationMs":1190,"someFutureField":{"a":[1,2]}}
+{"event":"run_completed","at":"2026-12-17T10:15:02.000Z","runId":"r1","status":"success"}

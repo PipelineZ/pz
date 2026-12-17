@@ -1,4 +1,5 @@
 using System.Reflection;
+using Pz.Contracts;
 using Pz.Connectors.Abstractions;
 using Pz.Core.Loading;
 using Pz.Core.Model;
@@ -6,13 +7,6 @@ using Pz.Core.Validation;
 using Pz.PackageManagement.Hosting;
 
 namespace Pz.Host;
-
-/// <summary>One connector as the registry knows it. <see cref="SourceTier"/>/<see cref="SinkTier"/> are the
-/// <c>native+universal</c> / <c>native-only</c> / <c>universal</c> tokens, null for a side the connector is not
-/// registered under; <see cref="Sdk"/> is null for a builtin or a manifest that predates the field.</summary>
-public sealed record ConnectorListing(
-    string Name, string Package, string Version, bool Builtin, ConnectorManifestSdk? Sdk,
-    string? SourceTier, string? SinkTier, ConnectorCapabilities Capabilities);
 
 public sealed partial class PzHost
 {
@@ -57,10 +51,11 @@ public sealed partial class PzHost
                 var (package, version) = builtin
                     ? ("pz (builtin)", PzInformationalVersion)
                     : (hostedPackage, hostedVersions[name]);
+                var sdk = hostedSdks.GetValueOrDefault(name);
                 entries.Add(new ConnectorListing(name, package, version, builtin,
-                    hostedSdks.GetValueOrDefault(name),
+                    sdk is null ? null : new ConnectorSdk(sdk.Name ?? "", sdk.Version ?? ""),
                     source is null ? null : SourceTier(source, capabilities),
-                    sink is null ? null : SinkTier(sink, capabilities), capabilities));
+                    sink is null ? null : SinkTier(sink, capabilities), CapabilityNames(capabilities)));
             }
 
             return new HostResult<IReadOnlyList<ConnectorListing>>(entries, [], []);
@@ -70,6 +65,12 @@ public sealed partial class PzHost
             return new HostResult<IReadOnlyList<ConnectorListing>>(null, ex.Errors, [], ex.IsFatal);
         }
     }
+
+    /// <summary>The names of the set flags, in declaration order, excluding <c>None</c>.</summary>
+    private static string[] CapabilityNames(ConnectorCapabilities capabilities) =>
+        [.. Enum.GetValues<ConnectorCapabilities>()
+            .Where(f => f != ConnectorCapabilities.None && capabilities.HasFlag(f))
+            .Select(f => f.ToString())];
 
     private static string SourceTier(ISourceConnector source, ConnectorCapabilities capabilities) =>
         capabilities.HasFlag(ConnectorCapabilities.NativeScan)

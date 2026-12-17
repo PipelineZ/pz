@@ -33,9 +33,9 @@ public sealed class DuckLakeConnector : ISourceConnector, ISinkConnector, INativ
           "catalog": { "enum": ["duckdb", "sqlite", "postgres", "quack", "motherduck"] },
           "path": { "type": "string" }, "data_path": { "type": "string" },
           "host": { "type": "string" }, "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-          "database": { "type": "string" }, "user": { "type": "string" }, "password": { "type": "string" },
-          "uri": { "type": "string" }, "token": { "type": "string" },
-          "storage_key_id": { "type": "string" }, "storage_secret_key": { "type": "string" },
+          "database": { "type": "string" }, "user": { "type": "string" }, "password": { "type": "string", "writeOnly": true },
+          "uri": { "type": "string" }, "token": { "type": "string", "writeOnly": true },
+          "storage_key_id": { "type": "string", "writeOnly": true }, "storage_secret_key": { "type": "string", "writeOnly": true },
           "storage_region": { "type": "string" }, "storage_endpoint": { "type": "string" },
           "storage_url_style": { "enum": ["vhost", "path"] }, "storage_use_ssl": { "type": "boolean" }
         }, "additionalProperties": false }
