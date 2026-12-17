@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Pz.Diagnostics.Events;
 
-namespace Pz.Cli.Rendering;
+namespace Pz.Diagnostics.Rendering;
 
 /// <summary>`--log-format json`: one canonical JSON object per <see cref="RunEvent"/>, LF-terminated,
 /// no indentation (repo's byte-stable writer discipline — matches <c>RunResultsWriter</c>'s

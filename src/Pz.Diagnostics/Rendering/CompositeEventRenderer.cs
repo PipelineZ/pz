@@ -1,6 +1,6 @@
 using Pz.Diagnostics.Events;
 
-namespace Pz.Cli.Rendering;
+namespace Pz.Diagnostics.Rendering;
 
 /// <summary>Fans one event out to an ordered list of renderers, so a persistence sink can coexist with
 /// console/NDJSON output.

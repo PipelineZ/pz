@@ -7,7 +7,7 @@ namespace Pz.Cli.Tests.Rendering;
 
 /// <summary>Keeps https://pipelinez.dev/events/ honest: reflects over every exported <see cref="RunEvent"/>-derived record in
 /// Pz.Diagnostics and asserts https://pipelinez.dev/events/ has a `##` section for it, named by the same snake_case
-/// convention <see cref="Pz.Cli.Rendering.JsonRenderer"/> uses for the `event` field (record name minus
+/// convention <see cref="Pz.Diagnostics.Rendering.JsonRenderer"/> uses for the `event` field (record name minus
 /// the trailing "Event", snake_cased). A new event record with no matching doc heading fails this test
 /// instead of silently going undocumented — and, at the field level, every PUBLIC property the record
 /// declares (its own positional members; <see cref="RunEvent.At"/>/<see cref="RunEvent.RunId"/> are

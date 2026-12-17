@@ -73,10 +73,6 @@
          CopyTree seeds from it. -->
     <Content Include="..\..\templates\sample\**" LinkBase="TemplatesSample" CopyToOutputDirectory="PreserveNewest"
              Exclude="..\..\templates\sample\.pz\**;..\..\templates\sample\out\**" />
-    <!-- Golden NDJSON fixture for JsonRendererTests (byte-compare); PZ_UPDATE_GOLDEN=1 regenerates it
-         in the source tree (see JsonRendererTests.SourceTreeDir), same convention as
-         Pz.Core.Tests/Artifacts/GoldenCompileTests. -->
-    <Content Include="Golden\**" CopyToOutputDirectory="PreserveNewest" />
     <!-- Two contract-less parquet-backed datasets (localfiles parquet
          is self-describing, unlike CSV, which requires a `columns:`
          contract and so can never exercise SchemaDriftGate) for SchemaCommandTests. Data files are
