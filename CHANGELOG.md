@@ -9,6 +9,9 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **Builtin connector schemas mark credential options `writeOnly`.** Every password, token, secret, key id, account key
+  and connection string in the builtin connectors' connection schemas now carries JSON Schema `"writeOnly": true`, so the
+  schema `pz_connector_reference` returns tells an agent or UI which fields to treat as secrets. Validation is unchanged.
 - **Every failed node carries a failure class and fingerprint.** `run_results.json` `nodes[].error` gains `class`
   and `fingerprint`, the NDJSON `node_completed` event gains `errorClass` and `errorFingerprint`, and `pz_run` and
   `pz_run_results` `nodes[].error` carry both, so a consumer can group failures without parsing message text. The class
