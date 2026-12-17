@@ -9,26 +9,14 @@ namespace Pz.Mcp.Tests;
 
 public class ServerRoundTripTests
 {
-    private static CliServices FakeServices() => new()
-    {
-        Host = new Pz.Host.PzHost(),
-        CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for listing"),
-        InitProject = (_, _, _) => throw new InvalidOperationException("not needed for listing"),
-        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for listing"),
-    };
+    private static Pz.Host.PzHost FakeServices() => new();
 
     /// <summary>The real registry wiring (same one VerifyToolsTests uses) — needed only by the test
     /// that actually CALLS a tool; the listing tests never resolve a connector.</summary>
-    private static CliServices RealServices() => new()
-    {
-        Host = new Pz.Host.PzHost(),
-        CreateStateStores = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
-        InitProject = (_, _, _) => throw new InvalidOperationException("not needed for verify tools"),
-        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
-    };
+    private static Pz.Host.PzHost RealServices() => new();
 
     private static async Task<McpClient> Connect(
-        bool allowRun, string? projectDir = null, CliServices? services = null, bool allowData = false)
+        bool allowRun, string? projectDir = null, Pz.Host.PzHost? services = null, bool allowData = false)
     {
         Pipe c2s = new(), s2c = new();
         var server = McpServer.Create(

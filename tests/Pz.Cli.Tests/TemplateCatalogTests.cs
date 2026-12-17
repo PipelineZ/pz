@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.Reflection;
 using Pz.Cli.Commands;
 
@@ -46,7 +47,7 @@ public class TemplateCatalogTests
     [Fact]
     public void Every_template_embeds_its_gitignore()
     {
-        var embedded = typeof(InitCommand).Assembly.GetManifestResourceNames()
+        var embedded = typeof(TemplateCatalog).Assembly.GetManifestResourceNames()
             .Select(n => n.Replace('\\', '/'))
             .Where(n => n.StartsWith("Templates/", StringComparison.Ordinal))
             .ToArray();
@@ -75,7 +76,7 @@ public class TemplateCatalogTests
             .OrderBy(p => p, StringComparer.Ordinal)
             .ToArray();
 
-        var embedded = typeof(InitCommand).Assembly.GetManifestResourceNames()
+        var embedded = typeof(TemplateCatalog).Assembly.GetManifestResourceNames()
             .Select(n => n.Replace('\\', '/'))
             .Where(n => n.StartsWith("Templates/", StringComparison.Ordinal))
             .OrderBy(n => n, StringComparer.Ordinal)

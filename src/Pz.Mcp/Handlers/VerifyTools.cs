@@ -25,11 +25,11 @@ internal static class VerifyTools
 {
     /// <summary>pz_compile: render pipelines, build the DAG. Result: {nodes:[{id,name,kind,dependsOn}],
     /// notices:[…], warnings:[…]}.</summary>
-    internal static Task<string> CompileAsync(string projectDir, CliServices services, CancellationToken ct)
+    internal static Task<string> CompileAsync(string projectDir, PzHost pz, CancellationToken ct)
     {
         try
         {
-            var session = ProjectPhases.Open(services.Host, projectDir);
+            var session = ProjectPhases.Open(pz, projectDir);
             var (compiled, notices) = ProjectPhases.Compile(session, anchor: false);
             return Task.FromResult(CompileEnvelope(compiled.Dag.Nodes, notices, compiled.Dag.Warnings));
         }
@@ -113,11 +113,11 @@ internal static class VerifyTools
     /// <c>.pz/target/schemas.json</c> (class doc: read-only). A caller that wants the schema-drift cache
     /// warmed runs `pz validate --connect` itself.</summary>
     internal static async Task<string> ValidateAsync(
-        string projectDir, bool connect, CliServices services, CancellationToken ct)
+        string projectDir, bool connect, PzHost pz, CancellationToken ct)
     {
         try
         {
-            await using var session = ProjectPhases.Open(services.Host, projectDir);
+            await using var session = ProjectPhases.Open(pz, projectDir);
             // Compiled here, with the DAG path guard, so the session's validate reuses this exact compile.
             ProjectPhases.Compile(session, anchor: false);
             var result = await session.ValidateAsync(new ValidateOptions(connect), ct).ConfigureAwait(false);
@@ -138,11 +138,11 @@ internal static class VerifyTools
     /// <summary>pz_plan: the per-node execution strategy the engine would use (native scan/copy vs.
     /// the universal batch path) — Check nodes excluded, exactly like `pz plan`'s console table.
     /// Result: {nodes:[{node,strategy,reason,pushdown?}], memory_budget_bytes}.</summary>
-    internal static async Task<string> PlanAsync(string projectDir, CliServices services, CancellationToken ct)
+    internal static async Task<string> PlanAsync(string projectDir, PzHost pz, CancellationToken ct)
     {
         try
         {
-            await using var session = ProjectPhases.Open(services.Host, projectDir);
+            await using var session = ProjectPhases.Open(pz, projectDir);
             // Anchored before compiling, as `pz plan` does: every node carries its connection's config, so
             // the anchor must be in the DAG for a relative path to resolve against the project when the planner
             // opens the connector.

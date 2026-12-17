@@ -5,11 +5,11 @@ using Pz.Mcp.Handlers;
 
 namespace Pz.Mcp.Tests;
 
-/// <summary>pz_preview / pz_staging_query / pz_runs, over the real wiring (<c>McpCommand.BuildServices()</c>) and a
+/// <summary>pz_preview / pz_staging_query / pz_runs, over the real wiring (a plain <c>PzHost</c>) and a
 /// real finished run of <see cref="TempProject"/> -- no docker, no network.</summary>
 public class DataToolsTests
 {
-    private static CliServices Services() => Pz.Cli.Commands.McpCommand.BuildServices();
+    private static Pz.Host.PzHost Services() => new();
 
     private static async Task<string> RunProjectAsync(TempProject p)
     {

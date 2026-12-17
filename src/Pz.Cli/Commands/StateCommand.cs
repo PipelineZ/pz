@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.CommandLine;
 using Pz.Cli;
 using Pz.Cli.Rendering;
@@ -130,7 +131,7 @@ internal static class StateCommand
             }
         }
 
-        var stores = new McpStateStores(backends.Watermarks, backends.SyncState, backends.Schemas, backends.Artifacts);
+        var stores = new StateReaders(backends.Watermarks, backends.SyncState, backends.Schemas, backends.Artifacts);
         try
         {
             SharedInputHelpers.WriteJson(CliJson.State(stores, key, out var corrupt));

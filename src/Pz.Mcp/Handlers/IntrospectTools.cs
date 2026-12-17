@@ -62,12 +62,12 @@ internal static class IntrospectTools
     /// names, with the registered connector's capability flags and its raw JSON Schemas for the
     /// connection block and per-dataset options — read verbatim off <see cref="IConnector"/>, never
     /// re-derived, so a caller always sees exactly what the connector itself publishes.</summary>
-    internal static async Task<string> ConnectorReferenceAsync(string projectDir, CliServices services, CancellationToken ct)
+    internal static async Task<string> ConnectorReferenceAsync(string projectDir, PzHost pz, CancellationToken ct)
     {
         try
         {
             var project = ProjectPhases.Load(projectDir);
-            var (registry, host) = await services.Host.OpenRegistryAsync(project, projectDir, ProjectPhases.RegistryOptions, ct).ConfigureAwait(false);
+            var (registry, host) = await pz.OpenRegistryAsync(project, projectDir, ProjectPhases.RegistryOptions, ct).ConfigureAwait(false);
             await using var connectorHost = host;
 
             var names = project.Connections.Select(c => c.Connector)
@@ -120,15 +120,15 @@ internal static class IntrospectTools
     /// state file is reported inline (<c>corrupt: true</c> on that section) rather than failing the
     /// whole tool — mirrors `pz state show`'s lenient-read/notice-callback contract. Bad `state:` config
     /// (e.g. a SQL Server backend that fails schema migration) is the one failure mode that DOES fail
-    /// the tool: <see cref="PzConfigException"/> from <see cref="CliServices.CreateStateStores"/>
+    /// the tool: <see cref="PzConfigException"/> from <see cref="PzHost.OpenReadyState"/>
     /// envelopes as a single error.</summary>
-    internal static string State(string projectDir, CliServices services)
+    internal static string State(string projectDir, PzHost pz)
     {
         try
         {
             var project = ProjectPhases.Load(projectDir);
-            var stores = services.CreateStateStores(project, projectDir);
-            return StateEnvelope(stores, null, out _);
+            var stores = pz.OpenReadyState(project, projectDir);
+            return StateEnvelope(stores.Readers, null, out _);
         }
         catch (PzValidationException ex)
         {
@@ -144,7 +144,7 @@ internal static class IntrospectTools
     /// writes. <paramref name="key"/> (CLI only) keeps just the entries stored under that
     /// <c>&lt;source&gt;.&lt;dataset&gt;</c> key; null keeps everything, as pz_state does.
     /// <paramref name="corrupt"/> reports whether any state file was unreadable.</summary>
-    internal static string StateEnvelope(McpStateStores stores, string? key, out bool corrupt)
+    internal static string StateEnvelope(StateReaders stores, string? key, out bool corrupt)
     {
         {
             var watermarksCorrupt = false;
@@ -296,7 +296,7 @@ internal static class IntrospectTools
     /// unknown-connection case above, rather than a misleading empty success.</summary>
     internal static async Task<string> EntitySchemaAsync(
         string projectDir, string connection, string entity, Dictionary<string, object?>? read,
-        CliServices services, CancellationToken ct)
+        PzHost pz, CancellationToken ct)
     {
         try
         {
@@ -333,7 +333,7 @@ internal static class IntrospectTools
             };
             filteredProject = ProjectPhases.InjectProjectDirectoryAnchor(filteredProject, projectDir);
 
-            var (registry, host) = await services.Host.OpenRegistryAsync(filteredProject, projectDir, ProjectPhases.RegistryOptions, ct)
+            var (registry, host) = await pz.OpenRegistryAsync(filteredProject, projectDir, ProjectPhases.RegistryOptions, ct)
                 .ConfigureAwait(false);
             await using var connectorHost = host;
 

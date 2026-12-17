@@ -18,13 +18,7 @@ namespace Pz.Mcp.Tests;
 /// them, and the suite was green throughout: the gap was the transport, not the logic.</summary>
 public class ConnectionAuthoringWireTests
 {
-    private static CliServices RealServices() => new()
-    {
-        Host = new Pz.Host.PzHost(),
-        CreateStateStores = (_, _) => throw new InvalidOperationException("not needed"),
-        InitProject = (_, _, _) => throw new InvalidOperationException("not needed"),
-        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed"),
-    };
+    private static Pz.Host.PzHost RealServices() => new();
 
     private static async Task<McpClient> Connect(string projectDir)
     {
@@ -148,13 +142,7 @@ public class ConnectionAuthoringWireTests
     public async Task Unclassified_handler_failure_answers_PZ0609_not_the_SDK_generic_text()
     {
         using var p = new TempProject();
-        var exploding = new CliServices
-        {
-            Host = ExplodingHost(),
-            CreateStateStores = (_, _) => throw new InvalidOperationException("not needed"),
-            InitProject = (_, _, _) => throw new InvalidOperationException("not needed"),
-            PreviewAsync = (_, _) => throw new InvalidOperationException("not needed"),
-        };
+        var exploding = ExplodingHost();
         Pipe c2s = new(), s2c = new();
         var server = McpServer.Create(
             new StreamServerTransport(c2s.Reader.AsStream(), s2c.Writer.AsStream()),

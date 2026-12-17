@@ -27,7 +27,16 @@ public sealed record StateStores(
     SqlEventSink? Events,
     string Description,
     Action EnsureSchema,
-    Action RequireCurrentSchema);
+    Action RequireCurrentSchema)
+{
+    /// <summary>The four read seams a state view (pz_state, `pz state show --json`) needs.</summary>
+    public StateReaders Readers => new(Watermarks, SyncState, Schemas, Artifacts);
+}
+
+/// <summary>The keyed-state stores and the run-artifact store, without the lifecycle members of
+/// <see cref="StateStores"/>.</summary>
+public sealed record StateReaders(
+    WatermarkStore Watermarks, SyncStateStore SyncState, SchemaBaselineStore Schemas, IRunArtifactStore Artifacts);
 
 /// <summary>Deliberately stateless/static: every construction below is pure/local (a
 /// <see cref="SqlStateConnection"/> only stores a connection string; the three SQL stores and the event

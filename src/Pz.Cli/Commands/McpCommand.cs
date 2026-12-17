@@ -19,10 +19,9 @@ using Pz.Mcp.ClientSetup;
 namespace Pz.Cli.Commands;
 
 /// <summary>`pz mcp`: serve this project over the Model Context Protocol on stdio.
-/// stdout belongs to the protocol from here on — Console.Out is parked onto stderr BEFORE the
-/// transport starts, so console-writing internals reused by handlers (InitCommand, a fresh preview) surface as
-/// client-side logs instead of corrupting the wire. A run's own console output (its NDJSON events, notes and
-/// summary lines) is written to stderr by name, by the run tools.</summary>
+/// stdout belongs to the protocol from here on. Nothing a tool handler reaches writes to the console on its
+/// own (the host returns data), so nothing parks <c>Console.Out</c>: what a tool says for a client's log (a run's
+/// NDJSON events, notes and summary lines, a scaffold's lines, advisories) it writes to stderr by name.</summary>
 internal static class McpCommand
 {
     public static Command Create()
@@ -289,97 +288,10 @@ internal static class McpCommand
 
     internal static async Task<int> Execute(string projectDir, bool allowRun, CancellationToken ct, bool allowData = false)
     {
-        Console.SetOut(Console.Error); // park stdout: the MCP transport owns the real stream
-        var services = BuildServices();
         await using var server = McpServer.Create(
             new StdioServerTransport("pz"),
-            PzMcpServer.CreateOptions(projectDir, services, allowRun, allowData: allowData));
+            PzMcpServer.CreateOptions(projectDir, new PzHost(), allowRun, allowData: allowData));
         await server.RunAsync(ct);
         return ExitCodes.Ok;
-    }
-
-    /// <summary>The real (non-fake) <see cref="CliServices"/> wiring -- extracted so `pz mcp` itself and
-    /// tests/Pz.Mcp.Tests's execution-tool tests share exactly one construction.</summary>
-    internal static CliServices BuildServices() => new()
-    {
-        Host = new PzHost(),
-        CreateStateStores = (project, dir) =>
-        {
-            var stores = new PzHost().OpenState(project, dir);
-            stores.EnsureSchema();
-            return new McpStateStores(stores.Watermarks, stores.SyncState, stores.Schemas, stores.Artifacts);
-        },
-        InitProject = InitProject,
-        PreviewAsync = PreviewAsync,
-    };
-
-    /// <summary>The <see cref="CliServices.PreviewAsync"/> wiring: <see cref="PreviewFresh"/> with its notices
-    /// dropped (stdout is the protocol, and a note has no field in the result), every failure mapped to the
-    /// same PZ error `pz preview --fresh` prints.</summary>
-    private static async Task<McpPreviewOutcome> PreviewAsync(McpPreviewRequest request, CancellationToken ct)
-    {
-        try
-        {
-            var result = await PreviewFresh.RunAsync(
-                request.ProjectDir, request.VarsJson, request.Node, request.Limit, request.Slice, _ => { }, ct)
-                .ConfigureAwait(false);
-            return new McpPreviewOutcome(result, []);
-        }
-        catch (PzValidationException ex)
-        {
-            return new McpPreviewOutcome(null, ex.Errors);
-        }
-        catch (PreviewNodeFailedException ex)
-        {
-            return new McpPreviewOutcome(null, [ex.Error]);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return new McpPreviewOutcome(null, [EngineFailureMapper.TryMap(ex) ?? new PzError(
-                PzErrorCode.UnexpectedEngineFailure, $"pz preview failed: {ex.Message}", null, null, null)]);
-        }
-    }
-
-    /// <summary>The <see cref="CliServices.InitProject"/> wiring: validates <paramref name="templateId"/>
-    /// against <see cref="TemplateCatalog"/> (PZ0131, <see cref="PzErrorCode.InitTemplateUnknown"/>) and
-    /// pre-checks "directory is empty" itself (PZ0603, <see cref="PzErrorCode.McpInitDirNotEmpty"/>) --
-    /// both BEFORE calling <see cref="InitCommand"/>'s internals or touching the filesystem, and both
-    /// against the caller's own arguments, so an invalid call fails on what it got wrong rather than on
-    /// whatever <see cref="InitCommand.Execute"/> happens to check first. InitCommand's own not-empty
-    /// check exists for the CLI's own PZ0130/console-error path, which doesn't produce a
-    /// <see cref="PzError"/> this seam can return, and its own unknown-template check exists for the
-    /// CLI's own PZ0131/console-error path for the same reason. Once past both checks, this calls
-    /// <see cref="InitCommand.Execute"/> with exactly the arguments `pz init &lt;name&gt;` (or
-    /// `pz init &lt;name&gt; --template &lt;id&gt;`) would receive if run from <paramref name="dir"/>'s
-    /// parent directory -- <paramref name="name"/> is <paramref name="dir"/>'s own leaf, so
-    /// <c>Path.GetFullPath(name, workingDir)</c> resolves back to <paramref name="dir"/> exactly, and
-    /// project-name derivation (sanitization) stays InitCommand's, never reimplemented here.
-    /// <paramref name="templateId"/> is looked up against the same <see cref="TemplateCatalog"/> the
-    /// CLI's own `--template` flag selects, so the two front doors scaffold identically and default
-    /// identically.</summary>
-    private static IReadOnlyList<PzError> InitProject(string dir, string name, string templateId)
-    {
-        if (TemplateCatalog.Find(templateId) is null)
-        {
-            var known = string.Join(", ", TemplateCatalog.All.Select(t => t.Id));
-            return [new PzError(PzErrorCode.InitTemplateUnknown,
-                $"no built-in template named '{templateId}'.", null, null,
-                $"pick one of: {known}")];
-        }
-
-        if (File.Exists(dir) || (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any()))
-        {
-            return [new PzError(PzErrorCode.McpInitDirNotEmpty,
-                $"target directory '{dir}' already exists and is not empty.", dir, null,
-                "call pz_init_project against an empty project directory, or clear it first")];
-        }
-
-        var workingDir = Path.GetDirectoryName(dir) ?? dir;
-        var exitCode = InitCommand.Execute(name, workingDir, templateId);
-        return exitCode == ExitCodes.Ok
-            ? []
-            : [new PzError(PzErrorCode.McpInitDirNotEmpty,
-                $"pz_init_project failed for '{dir}' (exit code {exitCode}) -- see server logs for details",
-                dir, null, "check the directory path and try again")];
     }
 }

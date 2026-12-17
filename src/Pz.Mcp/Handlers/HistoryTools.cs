@@ -1,3 +1,4 @@
+using Pz.Host;
 using Pz.Contracts;
 using Pz.Core.Validation;
 using Pz.Engine.Artifacts;
@@ -11,7 +12,7 @@ internal static class HistoryTools
 {
     internal const int DefaultLimit = 20;
 
-    internal static string Runs(string projectDir, int limit, CliServices services)
+    internal static string Runs(string projectDir, int limit, PzHost pz)
     {
         if (limit < 1)
         {
@@ -23,10 +24,15 @@ internal static class HistoryTools
         try
         {
             var project = ProjectPhases.Load(projectDir);
-            var stores = services.CreateStateStores(project, projectDir);
+            var stores = pz.OpenReadyState(project, projectDir);
             // The store is read lazily, so a remote one can fail part-way through: nothing is written
             // until every row is in hand, since half a history reads as the whole of it.
-            var runs = stores.Artifacts.ReadAllNewestFirst().Take(limit).Select(RunSummaries.From).ToList();
+            var listed = pz.ListRuns(stores.Artifacts, limit);
+            if (listed.Value is not { } runs)
+            {
+                return ToolEnvelope.Errors(listed.Errors);
+            }
+
             return ToolEnvelope.Ok(json =>
             {
                 json.WriteStartObject("result");

@@ -1,9 +1,9 @@
-namespace Pz.Cli.Commands;
+namespace Pz.Host;
 
 /// <summary>What a scaffolded template needs before `pz run` does anything useful. Drives both the
 /// `--list-templates` marker and how far the test suite can exercise each template: only
 /// <see cref="Offline"/> ones can be run in CI, the rest get compile-level coverage.</summary>
-internal enum TemplateRunnability
+public enum TemplateRunnability
 {
     /// <summary>No pipelines: it loads and compiles, but there is nothing to execute.</summary>
     Nothing,
@@ -15,7 +15,7 @@ internal enum TemplateRunnability
 /// <summary><paramref name="NextSteps"/> is printed verbatim after scaffolding, with
 /// <c>{0}</c> replaced by the sanitized project name. It is per-template because the single
 /// hardcoded hint this replaced named a pipeline that only one template contains.</summary>
-internal sealed record TemplateInfo(
+public sealed record TemplateInfo(
     string Id,
     string Summary,
     TemplateRunnability Runnability,
@@ -29,7 +29,7 @@ internal sealed record TemplateInfo(
 /// fifth required file that must then be excluded from the copy, and it would stop each directory
 /// from being a plain pz project -- which is the property that lets the test suite compile the real
 /// scaffold source rather than a copy of it.</summary>
-internal static class TemplateCatalog
+public static class TemplateCatalog
 {
     /// <summary>What `pz init &lt;name&gt;` scaffolds with no `--template`. Minimal because that is what
     /// someone starting their own project wants: the sample's demo files COMPILE, so until they are

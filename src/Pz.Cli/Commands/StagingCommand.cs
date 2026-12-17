@@ -64,15 +64,17 @@ internal static partial class StagingCommand
 
         try
         {
-            var result = await StagingQueryRunner.RunAsync(
+            var outcome = await new PzHost().QueryStagingAsync(
                 args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
-                args.RunId, args.Sql!, args.Limit, ct);
+                args.RunId, args.Sql!, args.Limit, refuseRedactedRuns: false, ct);
+            if (!outcome.Ok)
+            {
+                return Fail(args, outcome.Errors[0], ExitCodes.ConfigError);
+            }
+
+            var result = outcome.Value!;
             Console.Out.Write(args.Json ? StagingQueryOutput.ToJson(result) + "\n" : StagingQueryOutput.ToTable(result));
             return ExitCodes.Ok;
-        }
-        catch (PzValidationException ex)
-        {
-            return Fail(args, ex.Errors[0], ExitCodes.ConfigError);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

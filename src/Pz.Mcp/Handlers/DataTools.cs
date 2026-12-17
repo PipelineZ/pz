@@ -1,3 +1,4 @@
+using Pz.Host;
 using Pz.Contracts;
 using System.Globalization;
 using System.Text.Json;
@@ -15,7 +16,7 @@ namespace Pz.Mcp.Handlers;
 /// see production data.
 ///
 /// Both do what the CLI verbs do, over the same Pz.Engine code (<see cref="PreviewRunReader"/>,
-/// <see cref="StagingQueryRunner"/>, and <see cref="CliServices.PreviewAsync"/> for the fresh path), with the
+/// <see cref="StagingQueryRunner"/>, and <see cref="PzHost.PreviewFreshAsync"/> for the fresh path), with the
 /// same bounds and the same redaction. Cells are written by <see cref="PreviewJson"/>, the writer the CLI
 /// uses. A refusal is an envelope <c>errors</c> entry with its <c>next_step</c>, never a hint folded into the
 /// message.
@@ -32,7 +33,7 @@ internal static partial class DataTools
 
     internal static async Task<string> PreviewAsync(
         string projectDir, string node, string? runId, bool fresh, int? limit, int? slice, string? varsJson,
-        CliServices services, CancellationToken ct)
+        PzHost pz, CancellationToken ct)
     {
         var effectiveLimit = limit ?? PreviewLimits.DefaultLimit;
         if (ValidatePreview(runId, fresh, effectiveLimit, slice, varsJson) is { Count: > 0 } invalid)
@@ -45,14 +46,15 @@ internal static partial class DataTools
             PreviewResult result;
             if (fresh)
             {
-                // The fresh path loads the project inside Pz.Cli, which never routes through ProjectPhases:
+                // The fresh path loads the project inside the host, which never routes through ProjectPhases:
                 // the path-escape guard has to run here, before anything computes.
                 // The guard runs on the configuration that will execute: this project with the caller's vars.
                 ProjectPhases.LoadAndCompile(projectDir, anchor: false, varsJson);
-                var outcome = await services.PreviewAsync(
-                    new McpPreviewRequest(projectDir, node, effectiveLimit, slice ?? PreviewLimits.DefaultSlice, varsJson),
+                var outcome = await pz.PreviewFreshAsync(
+                    new PreviewFreshRequest(projectDir, node, effectiveLimit, slice ?? PreviewLimits.DefaultSlice, varsJson,
+                        OnMessage: ProjectPhases.EmitAdvisory),
                     ct).ConfigureAwait(false);
-                if (outcome.Result is not { } sample)
+                if (outcome.Value is not { } sample)
                 {
                     return ToolEnvelope.Errors(outcome.Errors);
                 }
@@ -61,9 +63,15 @@ internal static partial class DataTools
             }
             else
             {
-                var id = ResolveRunId(projectDir, runId, services, "pz_preview");
-                result = await PreviewRunReader.ReadAsync(RunDir(projectDir, id), id, node, effectiveLimit, ct)
+                var id = ResolveRunId(projectDir, runId, pz, "pz_preview");
+                var read = await pz.PreviewRunAsync(RunDir(projectDir, id), id, node, effectiveLimit, ct)
                     .ConfigureAwait(false);
+                if (read.Value is not { } rows)
+                {
+                    return ToolEnvelope.Errors(read.Errors);
+                }
+
+                result = rows;
             }
 
             return ToolEnvelope.Ok(json =>
@@ -109,7 +117,7 @@ internal static partial class DataTools
     }
 
     internal static async Task<string> StagingQueryAsync(
-        string projectDir, string sql, string? runId, int? limit, CliServices services, CancellationToken ct)
+        string projectDir, string sql, string? runId, int? limit, PzHost pz, CancellationToken ct)
     {
         var effectiveLimit = limit ?? DefaultStagingLimit;
         var invalid = new List<PzError>();
@@ -136,10 +144,17 @@ internal static partial class DataTools
 
         try
         {
-            var id = ResolveRunId(projectDir, runId, services, "pz_staging_query");
-            var result = await StagingQueryRunner.RunAsync(
-                    RunDir(projectDir, id), id, sql, effectiveLimit, ct, refuseRedactedRuns: true)
+            var id = ResolveRunId(projectDir, runId, pz, "pz_staging_query");
+            // The refusal of a run with redacted columns is this server's policy, not the host's: a query cannot
+            // honour marks, and an agent must never see a column the operator marked.
+            var queried = await pz.QueryStagingAsync(
+                    RunDir(projectDir, id), id, sql, effectiveLimit, refuseRedactedRuns: true, ct)
                 .ConfigureAwait(false);
+            if (queried.Value is not { } result)
+            {
+                return ToolEnvelope.Errors(queried.Errors);
+            }
+
             return ToolEnvelope.Ok(json =>
             {
                 json.WriteStartObject("result");
@@ -215,7 +230,7 @@ internal static partial class DataTools
 
     /// <summary>The run to read: the one named, else the latest the state store knows. A project that has never
     /// run has none, which is PZ0502 with the way to make one.</summary>
-    private static string ResolveRunId(string projectDir, string? runId, CliServices services, string tool)
+    private static string ResolveRunId(string projectDir, string? runId, PzHost pz, string tool)
     {
         if (runId is not null)
         {
@@ -223,7 +238,7 @@ internal static partial class DataTools
         }
 
         var project = ProjectPhases.Load(projectDir);
-        var latest = services.CreateStateStores(project, projectDir).Artifacts.ReadLatest();
+        var latest = pz.OpenReadyState(project, projectDir).Artifacts.ReadLatest();
         return latest?.RunId ?? throw new PzValidationException([new PzError(PzErrorCode.NoPriorRun,
             $"{tool}: this project has no run to read.", null, null,
             tool == "pz_preview"

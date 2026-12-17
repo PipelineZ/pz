@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.CommandLine;
 using Pz.Core.Validation;
 using Pz.Mcp;
@@ -53,7 +54,7 @@ internal static class ExplainCommand
 
         if (all)
         {
-            foreach (var entry in PzErrorCatalog.All)
+            foreach (var entry in PzHost.Explain(null, all: true).Entries)
             {
                 Console.WriteLine($"{entry.Code}  {entry.Area,-12} {entry.Name}");
             }
@@ -61,12 +62,14 @@ internal static class ExplainCommand
             return ExitCodes.Ok;
         }
 
-        if (PzErrorCatalog.Find(code) is not { } found)
+        var explained = PzHost.Explain(code, all: false);
+        if (explained.Error is { } unknown)
         {
-            Console.Error.WriteLine($"error {CliJson.UnknownCode(code!)}");
+            Console.Error.WriteLine($"error {unknown}");
             return ExitCodes.ConfigError;
         }
 
+        var found = explained.Entries[0];
         Console.WriteLine($"{found.Code}  {found.Name}  ({found.Area})");
         Console.WriteLine();
         Console.WriteLine(found.Description);

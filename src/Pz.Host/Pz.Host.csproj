@@ -37,14 +37,27 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- `pz init`'s ONLY template source, and simultaneously the browsable, in-place-runnable
+         projects the test suite compiles. One copy exists: a second would drift, which is exactly
+         what happened to the hand-maintained copy this replaces.
+         Linked in from outside the project directory so the templates can live at the repo root
+         where a reader finds them; an installed tool still carries them with no source tree on disk.
+         The Exclude is load-bearing: these directories are runnable in place, so anyone who runs one
+         leaves .pz/ and out/ behind, and without it those artifacts would ship inside the tool.
+         LogicalName is forced to forward slashes on every OS (RecursiveDir/Filename/Extension can
+         come back with backslashes from a Windows-hosted build) so ProjectScaffolder's "Templates/" prefix
+         match and relative-path reconstruction are platform-independent. -->
+    <EmbeddedResource Include="..\..\templates\**\*"
+                      Exclude="..\..\templates\**\.pz\**;..\..\templates\**\out\**">
+      <LogicalName>Templates/$([System.String]::new('%(RecursiveDir)%(Filename)%(Extension)').Replace('\', '/'))</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Pz.Host.Tests" />
     <!-- Pz.Cli.Tests and Pz.Mcp.Tests exercise the real registry factory end to end rather than a fake. -->
     <InternalsVisibleTo Include="Pz.Cli.Tests" />
     <InternalsVisibleTo Include="Pz.Mcp.Tests" />
-    <!-- Temporary: `pz clean` (ByteSizeFormat), `pz preview` fresh mode (ReadOnlyRun) and the CLI's state-backend wrapper
-         (SqlEventRenderer) still use three helpers that moved here with the run core; the follow-up that moves
-         those verbs into the host deletes this. -->
-    <InternalsVisibleTo Include="Pz.Cli" />
   </ItemGroup>
 
 </Project>

@@ -2,12 +2,12 @@ using System.Globalization;
 
 namespace Pz.Host;
 
-internal static class ByteSizeFormat
+public static class ByteSizeFormat
 {
     /// <summary>Human-readable sizes for the report. Deliberately not culture-sensitive: pz's console
     /// output is invariant everywhere else too. One formatter for `pz clean` and `pz run`'s automatic
     /// retention line, so there is one spelling of "1.2 GB".</summary>
-    internal static string Format(long bytes)
+    public static string Format(long bytes)
     {
         string[] units = ["B", "KB", "MB", "GB", "TB"];
         double value = bytes;
