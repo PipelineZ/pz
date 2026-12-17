@@ -34,7 +34,7 @@ public sealed class PostgresConnector : ISourceConnector, ISinkConnector, IOutpu
         ConnectorCapabilities.NestedTypes;
 
     public string ConnectionConfigSchema =>
-        """{ "type": "object", "required": ["host","database"], "properties": { "host": { "type": "string" }, "port": { "type": "integer", "minimum": 1, "maximum": 65535 }, "database": { "type": "string" }, "user": { "type": "string" }, "password": { "type": "string" }, "ssl_mode": { "type": "string" }, "connect_timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 3600 }, "command_timeout_seconds": { "type": "integer", "minimum": 0, "maximum": 86400 } }, "additionalProperties": false }""";
+        """{ "type": "object", "required": ["host","database"], "properties": { "host": { "type": "string" }, "port": { "type": "integer", "minimum": 1, "maximum": 65535 }, "database": { "type": "string" }, "user": { "type": "string" }, "password": { "type": "string", "writeOnly": true }, "ssl_mode": { "type": "string" }, "connect_timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 3600 }, "command_timeout_seconds": { "type": "integer", "minimum": 0, "maximum": 86400 } }, "additionalProperties": false }""";
 
     // "columns" is not read by PostgresSource today (its schema is inferred from the ADO.NET reader,
     // not a declared contract), but the dataset-level columns: block is a generic mechanism --

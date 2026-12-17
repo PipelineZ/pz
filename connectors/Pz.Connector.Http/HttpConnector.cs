@@ -84,8 +84,8 @@ public sealed class HttpConnector : ISourceConnector, ISinkConnector, IOutputCon
             "check_path": { "type": "string" },
             "auth": { "type": "object", "properties": {
                 "type": { "enum": ["api_key", "bearer", "basic", "azure_ad", "oauth2_client_credentials", "oauth2_refresh_token", "session"] },
-                "token": { "type": "string" }, "user": { "type": "string" },
-                "password": { "type": "string" }, "key": { "type": "string" },
+                "token": { "type": "string", "writeOnly": true }, "user": { "type": "string" },
+                "password": { "type": "string", "writeOnly": true }, "key": { "type": "string", "writeOnly": true },
                 "header": { "type": "string" }, "param": { "type": "string" },
                 "method": { "enum": ["service_principal", "managed_identity", "credential_chain"] },
                 "tenant_id": { "type": "string" }, "client_id": { "type": "string" },

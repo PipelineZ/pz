@@ -25,7 +25,7 @@ public sealed class AzureConnector : ISourceConnector, ISinkConnector, INativeOn
         ConnectorCapabilities.GatedOperations | ConnectorCapabilities.NestedTypes;
 
     public string ConnectionConfigSchema =>
-        """{ "type": "object", "required": ["auth"], "properties": { "auth": { "enum": ["connection_string","account_key","service_principal","credential_chain","managed_identity"] }, "connection_string": { "type": "string" }, "account_name": { "type": "string" }, "account_key": { "type": "string" }, "tenant_id": { "type": "string" }, "client_id": { "type": "string" }, "client_secret": { "type": "string" }, "chain": { "type": "string" }, "endpoint": { "type": "string" } }, "additionalProperties": false }""";
+        """{ "type": "object", "required": ["auth"], "properties": { "auth": { "enum": ["connection_string","account_key","service_principal","credential_chain","managed_identity"] }, "connection_string": { "type": "string", "writeOnly": true }, "account_name": { "type": "string" }, "account_key": { "type": "string", "writeOnly": true }, "tenant_id": { "type": "string" }, "client_id": { "type": "string" }, "client_secret": { "type": "string", "writeOnly": true }, "chain": { "type": "string" }, "endpoint": { "type": "string" } }, "additionalProperties": false }""";
 
     // Strict source-dataset schema: unknown/typo'd options fail `pz validate` with PZ0301 instead of
     // being silently ignored — parity with postgres/localfiles. Mirrors what AzureUrl.ParseDataset/

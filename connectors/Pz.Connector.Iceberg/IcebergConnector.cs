@@ -30,20 +30,20 @@ public sealed class IcebergConnector : ISourceConnector, ISinkConnector, INative
         { "type": "object", "properties": {
           "catalog": { "enum": ["rest", "glue", "s3_tables", "files"] },
           "endpoint": { "type": "string" }, "warehouse": { "type": "string" },
-          "token": { "type": "string" },
-          "client_id": { "type": "string" }, "client_secret": { "type": "string" },
+          "token": { "type": "string", "writeOnly": true },
+          "client_id": { "type": "string" }, "client_secret": { "type": "string", "writeOnly": true },
           "oauth2_server_uri": { "type": "string" }, "oauth2_scope": { "type": "string" },
           "nested_namespaces": { "type": "boolean" },
           "root": { "type": "string" },
-          "storage_key_id": { "type": "string" }, "storage_secret_key": { "type": "string" },
+          "storage_key_id": { "type": "string", "writeOnly": true }, "storage_secret_key": { "type": "string", "writeOnly": true },
           "storage_region": { "type": "string" }, "storage_endpoint": { "type": "string" },
           "storage_url_style": { "enum": ["vhost", "path"] }, "storage_use_ssl": { "type": "boolean" },
           "storage_scope": { "type": "string" },
           "storage": { "enum": ["s3", "azure"] },
           "storage_auth": { "enum": ["connection_string", "account_key", "service_principal", "credential_chain"] },
-          "storage_connection_string": { "type": "string" }, "storage_account_name": { "type": "string" },
-          "storage_account_key": { "type": "string" }, "storage_tenant_id": { "type": "string" },
-          "storage_client_id": { "type": "string" }, "storage_client_secret": { "type": "string" },
+          "storage_connection_string": { "type": "string", "writeOnly": true }, "storage_account_name": { "type": "string" },
+          "storage_account_key": { "type": "string", "writeOnly": true }, "storage_tenant_id": { "type": "string" },
+          "storage_client_id": { "type": "string" }, "storage_client_secret": { "type": "string", "writeOnly": true },
           "storage_chain": { "type": "string" }
         }, "additionalProperties": false }
         """;

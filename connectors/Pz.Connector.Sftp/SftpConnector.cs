@@ -21,7 +21,7 @@ public sealed class SftpConnector : ISourceConnector, ISinkConnector, IOutputCon
         ConnectorCapabilities.SpoolWrites;
 
     public string ConnectionConfigSchema =>
-        """{ "type": "object", "required": ["host","username"], "properties": { "host": { "type": "string" }, "port": { "type": "integer" }, "username": { "type": "string" }, "password": { "type": "string" }, "private_key_path": { "type": "string" }, "private_key_passphrase": { "type": "string" }, "host_key_fingerprint": { "type": "string" }, "root": { "type": "string" }, "connect_timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 3600 } }, "additionalProperties": false }""";
+        """{ "type": "object", "required": ["host","username"], "properties": { "host": { "type": "string" }, "port": { "type": "integer" }, "username": { "type": "string" }, "password": { "type": "string", "writeOnly": true }, "private_key_path": { "type": "string" }, "private_key_passphrase": { "type": "string", "writeOnly": true }, "host_key_fingerprint": { "type": "string" }, "root": { "type": "string" }, "connect_timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 3600 } }, "additionalProperties": false }""";
 
     // Strict source-dataset schema (the azureblob/s3 parity shape): unknown/typo'd options fail
     // `pz validate` with PZ0301 instead of being silently ignored. files_per_partition is genuinely

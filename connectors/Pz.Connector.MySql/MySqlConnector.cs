@@ -32,7 +32,7 @@ public sealed class MySqlConnector : ISourceConnector, ISinkConnector, INativeOn
         ConnectorCapabilities.BoundedWindow | ConnectorCapabilities.InclusiveWatermarkBound;
 
     public string ConnectionConfigSchema =>
-        """{ "type": "object", "required": ["host","database"], "properties": { "host": { "type": "string" }, "port": { "type": "integer", "minimum": 1, "maximum": 65535 }, "database": { "type": "string" }, "user": { "type": "string" }, "password": { "type": "string" }, "ssl_mode": { "type": "string" } }, "additionalProperties": false }""";
+        """{ "type": "object", "required": ["host","database"], "properties": { "host": { "type": "string" }, "port": { "type": "integer", "minimum": 1, "maximum": 65535 }, "database": { "type": "string" }, "user": { "type": "string" }, "password": { "type": "string", "writeOnly": true }, "ssl_mode": { "type": "string" } }, "additionalProperties": false }""";
 
     public string DatasetConfigSchema =>
         """{ "type": "object", "properties": { "query": { "type": "string" }, "columns": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } } }, "additionalProperties": false }""";

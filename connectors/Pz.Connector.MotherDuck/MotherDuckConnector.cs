@@ -24,7 +24,7 @@ public sealed class MotherDuckConnector : ISourceConnector, ISinkConnector, INat
         ConnectorCapabilities.BoundedWindow | ConnectorCapabilities.InclusiveWatermarkBound;
 
     public string ConnectionConfigSchema =>
-        """{ "type": "object", "required": ["database", "token"], "properties": { "database": { "type": "string" }, "token": { "type": "string" } }, "additionalProperties": false }""";
+        """{ "type": "object", "required": ["database", "token"], "properties": { "database": { "type": "string" }, "token": { "type": "string", "writeOnly": true } }, "additionalProperties": false }""";
 
     public string DatasetConfigSchema =>
         """{ "type": "object", "properties": { "columns": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } } }, "additionalProperties": false }""";
