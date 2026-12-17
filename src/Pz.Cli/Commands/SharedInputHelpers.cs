@@ -8,6 +8,7 @@ using Pz.Core.Validation;
 using Pz.DuckDb;
 using Pz.Engine.Execution;
 using Pz.Engine.Validation;
+using Pz.Mcp;
 using Pz.PackageManagement.Hosting;
 
 namespace Pz.Cli.Commands;
@@ -133,11 +134,19 @@ internal static class SharedInputHelpers
 
     /// <summary>The `project.yml is missing` refusal shared by the verbs that read only the <c>state:</c>
     /// key (`pz state`, `pz runs`, `pz clean`): they must not be pointable at a stray `.pz`.</summary>
-    internal static bool ProjectYmlExists(string verb, string projectDir)
+    internal static bool ProjectYmlExists(string verb, string projectDir, bool json = false)
     {
         if (File.Exists(Path.Combine(projectDir, "project.yml")))
         {
             return true;
+        }
+
+        if (json)
+        {
+            WriteJson(CliJson.Errors([new PzError(
+                PzErrorCode.YamlShape, "project.yml is missing", Path.Combine(projectDir, "project.yml"), null,
+                $"run pz {verb} from a project directory or pass --project <dir>")]));
+            return false;
         }
 
         Console.Error.WriteLine(
@@ -149,7 +158,8 @@ internal static class SharedInputHelpers
     /// <summary>Resolves the state backends from project.yml's <c>state:</c> key alone
     /// (<see cref="ProjectLoader.LoadStateOnly"/>), so a broken pipeline or connections file never stops
     /// a state-only verb. Prints the error and returns <c>false</c> when resolution fails.</summary>
-    internal static bool TryResolveStateBackends(string projectDir, TimeProvider time, out StateBackends backends)
+    internal static bool TryResolveStateBackends(
+        string projectDir, TimeProvider time, out StateBackends backends, bool json = false)
     {
         backends = null!;
         try
@@ -160,11 +170,11 @@ internal static class SharedInputHelpers
         }
         catch (PzValidationException ex)
         {
-            WriteErrors(ex.Errors);
+            if (json) { WriteJson(CliJson.Errors(ex.Errors)); } else { WriteErrors(ex.Errors); }
         }
         catch (PzConfigException ex)
         {
-            Console.Error.WriteLine($"error {ex.Error}");
+            if (json) { WriteJson(CliJson.Errors([ex.Error])); } else { Console.Error.WriteLine($"error {ex.Error}"); }
         }
 
         return false;
@@ -173,7 +183,8 @@ internal static class SharedInputHelpers
     /// <summary>Loads and compiles the project without anchoring or state overrides -- the read-only
     /// verbs' (`pz compile`, `pz ls`) start -- printing the compile notices as <c>note:</c> lines. Load and
     /// compile failures surface as <see cref="PzValidationException"/>.</summary>
-    internal static (PzProject Project, CompiledDag Dag) LoadAndCompile(string projectDir, string? varsJson)
+    internal static (PzProject Project, CompiledDag Dag) LoadAndCompile(
+        string projectDir, string? varsJson, List<string>? notices = null)
     {
         var env = SnapshotEnvironment();
         var project = ProjectLoader.Load(projectDir, env, ParseVars(varsJson));
@@ -181,6 +192,12 @@ internal static class SharedInputHelpers
         var compileNotices = new List<string>();
         using var sqlAst = new DuckDbSqlAstReader();
         var dag = DagCompiler.Compile(project, renderCtx, compileNotices, sqlAst);
+        if (notices is not null)
+        {
+            notices.AddRange(compileNotices);
+            return (project, dag);
+        }
+
         foreach (var notice in compileNotices)
         {
             Console.WriteLine($"note: {notice}");
@@ -203,6 +220,9 @@ internal static class SharedInputHelpers
         WriteErrors(dry.Errors);
         return false;
     }
+
+    /// <summary>The one stdout line a `--json` verb writes.</summary>
+    internal static void WriteJson(string envelope) => Console.Out.WriteLine(envelope);
 
     /// <summary>Prints each error to stderr as <c>error CODE: message</c>, one per line -- the shape every
     /// verb uses for a failed load, compile or validation.</summary>

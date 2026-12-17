@@ -4,6 +4,7 @@ using Pz.Core.Loading;
 using Pz.Core.Model;
 using Pz.Core.Templating;
 using Pz.Core.Validation;
+using Pz.Mcp;
 using Pz.Engine.Artifacts;
 using Pz.Engine.Dispatch;
 using Pz.Engine.Execution;
@@ -37,6 +38,7 @@ internal static class PlanCommand
         command.Options.Add(SharedOptions.Select);
         command.Options.Add(SharedOptions.All);
         command.Options.Add(SharedOptions.NoLockCheck);
+        command.Options.Add(SharedOptions.Json);
         command.SetAction((parseResult, ct) => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
@@ -44,13 +46,14 @@ internal static class PlanCommand
             parseResult.GetValue(SharedOptions.Select),
             parseResult.GetValue(SharedOptions.All),
             parseResult.GetValue(SharedOptions.NoLockCheck),
-            ct));
+            ct,
+            parseResult.GetValue(SharedOptions.Json)));
         return command;
     }
 
     internal static async Task<int> Execute(
         string projectDir, string? varsJson, string[] names, string? select, bool all,
-        bool noLockCheck, CancellationToken ct)
+        bool noLockCheck, CancellationToken ct, bool json = false)
     {
         try
         {
@@ -62,10 +65,13 @@ internal static class PlanCommand
             var compileNotices = new List<string>();
             using var sqlAst = new Pz.DuckDb.DuckDbSqlAstReader();
             var fullDag = DagCompiler.Compile(project, renderCtx, compileNotices, sqlAst);
-            SharedInputHelpers.WriteWarnings(fullDag.Warnings);
-            foreach (var notice in compileNotices)
+            if (!json)
             {
-                Console.WriteLine($"note: {notice}");
+                SharedInputHelpers.WriteWarnings(fullDag.Warnings);
+                foreach (var notice in compileNotices)
+                {
+                    Console.WriteLine($"note: {notice}");
+                }
             }
 
             var runDag = new CompiledDag([.. fullDag.Nodes.Where(n => n.Kind != NodeKind.Check)]);
@@ -81,6 +87,25 @@ internal static class PlanCommand
                 .PlanAsync(runDag, project.Engine.ForceUniversal, ct, project.Engine,
                     RunOrchestrator.EffectiveNodeIds(runDag, selection));
             var rows = selection is null ? plan.Nodes : [.. plan.Nodes.Where(n => selection.Contains(n.Id))];
+
+            // --json: the envelope carries the same rows the table would (retry/max_concurrency lines are
+            // text-only), with the notes and warnings inside it. plan.json is still written.
+            if (json)
+            {
+                if (selection is not null)
+                {
+                    compileNotices.Add("table filtered by selection; plan.json covers the full project");
+                }
+
+                if (plan.MemoryBudget.DuckDbThreadsDisclaimer is { } disclaimer)
+                {
+                    compileNotices.Add(disclaimer);
+                }
+
+                PlanWriter.Write(plan, Path.Combine(projectDir, ".pz", "target"));
+                SharedInputHelpers.WriteJson(CliJson.Plan(rows, plan, compileNotices, fullDag.Warnings));
+                return ExitCodes.Ok;
+            }
 
             // Selection (positional names, --select, or --all) only narrows what
             // this table prints; plan.json (written below regardless) always covers the full project,
@@ -166,7 +191,14 @@ internal static class PlanCommand
         }
         catch (PzValidationException ex)
         {
-            SharedInputHelpers.WriteErrors(ex.Errors);
+            if (json)
+            {
+                SharedInputHelpers.WriteJson(CliJson.Errors(ex.Errors));
+            }
+            else
+            {
+                SharedInputHelpers.WriteErrors(ex.Errors);
+            }
 
             return ExitCodes.ForPlanFailure(ex);
         }

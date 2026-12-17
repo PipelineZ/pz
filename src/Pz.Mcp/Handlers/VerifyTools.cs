@@ -30,20 +30,78 @@ internal static class VerifyTools
         try
         {
             var (_, dag, notices) = ProjectPhases.LoadAndCompile(projectDir);
-            return Task.FromResult(ToolEnvelope.Ok(json =>
-            {
-                json.WriteStartObject("result");
-                EnvelopeJson.WriteDagNodes(json, dag.Nodes);
-                EnvelopeJson.WriteStringArray(json, "notices", notices);
-                EnvelopeJson.WriteWarnings(json, dag.Warnings);
-                json.WriteEndObject();
-            }));
+            return Task.FromResult(CompileEnvelope(dag.Nodes, notices, dag.Warnings));
         }
         catch (PzValidationException ex)
         {
             return Task.FromResult(ToolEnvelope.Errors(ex.Errors));
         }
     }
+
+    /// <summary>The pz_compile envelope; also what `pz compile --json` writes (one writer per shape).</summary>
+    internal static string CompileEnvelope(
+        IReadOnlyList<DagNode> nodes, IReadOnlyList<string> notices, IReadOnlyList<PzWarning> warnings) =>
+        ToolEnvelope.Ok(json =>
+        {
+            json.WriteStartObject("result");
+            EnvelopeJson.WriteDagNodes(json, nodes);
+            EnvelopeJson.WriteStringArray(json, "notices", notices);
+            EnvelopeJson.WriteWarnings(json, warnings);
+            json.WriteEndObject();
+        });
+
+    /// <summary>The pz_validate success envelope; also what `pz validate --json` writes. The CLI passes
+    /// <paramref name="extras"/> (notices, warnings) so nothing it would print rides outside the
+    /// envelope; pz_validate passes none and its bytes are unchanged.</summary>
+    internal static string ValidateEnvelope(
+        int pipelines, int connectionsChecked, IReadOnlyList<string> undeclaredDatasets,
+        IReadOnlyList<string>? notices = null, IReadOnlyList<PzWarning>? warnings = null) =>
+        ToolEnvelope.Ok(json =>
+        {
+            json.WriteStartObject("result");
+            json.WriteNumber("pipelines", pipelines);
+            json.WriteNumber("connections_checked", connectionsChecked);
+            EnvelopeJson.WriteStringArray(json, "undeclared_datasets", undeclaredDatasets);
+            if (notices is not null) { EnvelopeJson.WriteStringArray(json, "notices", notices); }
+            if (warnings is not null) { EnvelopeJson.WriteWarnings(json, warnings); }
+            json.WriteEndObject();
+        });
+
+    /// <summary>The pz_plan envelope; also what `pz plan --json` writes (with notices/warnings added).</summary>
+    internal static string PlanEnvelope(
+        IReadOnlyList<PlannedNode> nodes, long memoryBudgetBytes,
+        IReadOnlyList<string>? notices = null, IReadOnlyList<PzWarning>? warnings = null) =>
+        ToolEnvelope.Ok(json =>
+        {
+            json.WriteStartObject("result");
+            json.WriteStartArray("nodes");
+            foreach (var node in nodes)
+            {
+                json.WriteStartObject();
+                json.WriteString("node", node.Name);
+                json.WriteString("strategy", StrategyName(node.Strategy));
+                json.WriteString("reason", node.Reason);
+                if (node.Pushdown is { } pushdown)
+                {
+                    json.WriteStartObject("pushdown");
+                    if (pushdown.ColumnsPushed is { } columns)
+                    {
+                        json.WriteNumber("columns_pushed", columns);
+                    }
+
+                    json.WriteBoolean("predicate_pushed", pushdown.PredicatePushed);
+                    json.WriteEndObject();
+                }
+
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+            json.WriteNumber("memory_budget_bytes", memoryBudgetBytes);
+            if (notices is not null) { EnvelopeJson.WriteStringArray(json, "notices", notices); }
+            if (warnings is not null) { EnvelopeJson.WriteWarnings(json, warnings); }
+            json.WriteEndObject();
+        });
 
     /// <summary>pz_validate: tiers 1-4 always, tier 5 (live connectivity + schema drift) only when
     /// <paramref name="connect"/> is true — tiers run cheapest-first exactly like `pz validate`, so a
@@ -93,14 +151,7 @@ internal static class VerifyTools
             var connectionsChecked = project.Connections.Count(
                 c => registry.TryGetSource(c.Connector, out _) || registry.TryGetSink(c.Connector, out _));
 
-            return ToolEnvelope.Ok(json =>
-            {
-                json.WriteStartObject("result");
-                json.WriteNumber("pipelines", project.Pipelines.Count);
-                json.WriteNumber("connections_checked", connectionsChecked);
-                EnvelopeJson.WriteStringArray(json, "undeclared_datasets", dry.UndeclaredDatasets);
-                json.WriteEndObject();
-            });
+            return ValidateEnvelope(project.Pipelines.Count, connectionsChecked, dry.UndeclaredDatasets);
         }
         catch (PzValidationException ex)
         {
@@ -127,35 +178,7 @@ internal static class VerifyTools
             var plan = await new ExecutionPlanner(registry)
                 .PlanAsync(runDag, project.Engine.ForceUniversal, ct, project.Engine).ConfigureAwait(false);
 
-            return ToolEnvelope.Ok(json =>
-            {
-                json.WriteStartObject("result");
-                json.WriteStartArray("nodes");
-                foreach (var node in plan.Nodes)
-                {
-                    json.WriteStartObject();
-                    json.WriteString("node", node.Name);
-                    json.WriteString("strategy", StrategyName(node.Strategy));
-                    json.WriteString("reason", node.Reason);
-                    if (node.Pushdown is { } pushdown)
-                    {
-                        json.WriteStartObject("pushdown");
-                        if (pushdown.ColumnsPushed is { } columns)
-                        {
-                            json.WriteNumber("columns_pushed", columns);
-                        }
-
-                        json.WriteBoolean("predicate_pushed", pushdown.PredicatePushed);
-                        json.WriteEndObject();
-                    }
-
-                    json.WriteEndObject();
-                }
-
-                json.WriteEndArray();
-                json.WriteNumber("memory_budget_bytes", plan.MemoryBudget.TotalBytes);
-                json.WriteEndObject();
-            });
+            return PlanEnvelope(plan.Nodes, plan.MemoryBudget.TotalBytes);
         }
         catch (PzValidationException ex)
         {

@@ -8,6 +8,12 @@ public static class SharedOptions
     public static Option<string?> Select { get; } =
         new("--select") { Description = "dbt-style node selector expression restricting which nodes are processed" };
 
+    /// <summary>`--json` for the verbs with an MCP counterpart (validate, compile, plan, ls, state show) and
+    /// for `connectors`: stdout holds exactly one JSON line, the MCP envelope; notes and warnings ride
+    /// inside it, errors become <c>ok:false</c> with <c>errors[]</c>, and exit codes are unchanged.</summary>
+    public static Option<bool> Json { get; } =
+        new("--json") { Description = "Print the result as one JSON object (the MCP envelope) on stdout instead of text" };
+
     /// <summary>The explicit whole-project spelling for `run`/`plan`. Mutually exclusive with positional
     /// flow names and --select (PZ0216).</summary>
     public static Option<bool> All { get; } =

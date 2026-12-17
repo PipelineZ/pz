@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Pz.Core.Dag;
+using Pz.Core.Model;
 using Pz.Core.Validation;
 
 namespace Pz.Mcp;
@@ -68,7 +69,10 @@ internal static class EnvelopeJson
     }
 
     /// <summary>The compiled DAG's <c>nodes</c> array: id/name/kind/dependsOn.</summary>
-    internal static void WriteDagNodes(Utf8JsonWriter json, IReadOnlyList<DagNode> nodes)
+    /// <param name="listing">True for the `pz ls` superset: each node also carries tags (pipelines only,
+    /// else empty) and the declaring file (omitted when the node has none). pz_compile never sets it, so
+    /// its bytes are unchanged.</param>
+    internal static void WriteDagNodes(Utf8JsonWriter json, IReadOnlyList<DagNode> nodes, bool listing = false)
     {
         json.WriteStartArray("nodes");
         foreach (var node in nodes)
@@ -84,9 +88,26 @@ internal static class EnvelopeJson
             }
 
             json.WriteEndArray();
+            if (listing)
+            {
+                var tags = node.Definition is PipelineDef pipeline ? pipeline.Tags : [];
+                WriteStringArray(json, "tags", tags);
+                if (DeclaringFile(node, nodes) is { } file) { json.WriteString("file", file); }
+            }
+
             json.WriteEndObject();
         }
 
         json.WriteEndArray();
     }
+
+    private static string? DeclaringFile(DagNode node, IReadOnlyList<DagNode> all) => node.Definition switch
+    {
+        PipelineDef pipeline => pipeline.FilePath,
+        SourceDatasetDef source => source.Source.FilePath,
+        SinkOutputDef sink => sink.Sink.FilePath,
+        CheckNodeDef check => all.Select(n => n.Definition).OfType<PipelineDef>()
+            .FirstOrDefault(p => p.Name == check.PipelineName)?.FilePath,
+        _ => null,
+    };
 }

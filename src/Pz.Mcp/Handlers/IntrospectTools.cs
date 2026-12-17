@@ -127,14 +127,40 @@ internal static class IntrospectTools
         {
             var project = ProjectPhases.Load(projectDir);
             var stores = services.CreateStateStores(project, projectDir);
+            return StateEnvelope(stores, null, out _);
+        }
+        catch (PzValidationException ex)
+        {
+            return ToolEnvelope.Errors(ex.Errors);
+        }
+        catch (PzConfigException ex)
+        {
+            return ToolEnvelope.Errors([ex.Error]);
+        }
+    }
 
+    /// <summary>The pz_state envelope over already-resolved stores; also what `pz state show --json`
+    /// writes. <paramref name="key"/> (CLI only) keeps just the entries stored under that
+    /// <c>&lt;source&gt;.&lt;dataset&gt;</c> key; null keeps everything, as pz_state does.
+    /// <paramref name="corrupt"/> reports whether any state file was unreadable.</summary>
+    internal static string StateEnvelope(McpStateStores stores, string? key, out bool corrupt)
+    {
+        {
             var watermarksCorrupt = false;
             var syncStateCorrupt = false;
             var schemasCorrupt = false;
             var watermarks = stores.Watermarks.ListAll(_ => watermarksCorrupt = true);
             var syncState = stores.SyncState.ListAll(_ => syncStateCorrupt = true);
             var schemas = stores.Schemas.ListAll(_ => schemasCorrupt = true);
+            if (key is not null)
+            {
+                watermarks = watermarks?.Where(e => e.Key == key).ToList();
+                syncState = syncState?.Where(e => e.Key == key).ToList();
+                schemas = schemas?.Where(e => e.Key == key).ToList();
+            }
+
             var latestRun = stores.Artifacts.ReadLatest();
+            corrupt = watermarksCorrupt || syncStateCorrupt || schemasCorrupt;
 
             return ToolEnvelope.Ok(json =>
             {
@@ -219,14 +245,6 @@ internal static class IntrospectTools
 
                 json.WriteEndObject();
             });
-        }
-        catch (PzValidationException ex)
-        {
-            return ToolEnvelope.Errors(ex.Errors);
-        }
-        catch (PzConfigException ex)
-        {
-            return ToolEnvelope.Errors([ex.Error]);
         }
     }
 
