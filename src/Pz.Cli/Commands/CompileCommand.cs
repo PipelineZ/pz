@@ -1,7 +1,7 @@
 using System.CommandLine;
-using Pz.Core.Artifacts;
 using Pz.Core.Dag;
 using Pz.Core.Validation;
+using Pz.Host;
 using Pz.Mcp;
 
 namespace Pz.Cli.Commands;
@@ -29,9 +29,22 @@ internal static class CompileCommand
     {
         try
         {
-            var notices = json ? new List<string>() : null;
-            var (project, dag) = SharedInputHelpers.LoadAndCompile(projectDir, varsJson, notices);
+            var opened = new PzHost().Open(projectDir, new OpenOptions(
+                SharedInputHelpers.ParseVars(varsJson), OnMessage: json ? null : SharedInputHelpers.PrintNotice));
+            if (!opened.Ok)
+            {
+                return SharedInputHelpers.FailLoad(json, opened.Errors);
+            }
 
+            var session = opened.Value!;
+            var compile = session.Compile();
+            if (!compile.Ok)
+            {
+                return SharedInputHelpers.FailLoad(json, compile.Errors);
+            }
+
+            var compiled = compile.Value!;
+            var dag = compiled.Dag;
             var nodesToWrite = dag.Nodes;
             if (!string.IsNullOrWhiteSpace(select))
             {
@@ -39,27 +52,19 @@ internal static class CompileCommand
                 nodesToWrite = [.. dag.Nodes.Where(n => selected.Contains(n.Id))];
             }
 
-            var targetDir = Path.Combine(projectDir, ".pz", "target");
-            ManifestWriter.Write(dag, nodesToWrite, project, targetDir);
+            session.WriteManifest(compiled, nodesToWrite);
             if (json)
             {
-                SharedInputHelpers.WriteJson(CliJson.Compile(nodesToWrite, notices!, dag.Warnings));
+                SharedInputHelpers.WriteJson(CliJson.Compile(nodesToWrite, [.. compile.Notices], dag.Warnings));
                 return ExitCodes.Ok;
             }
 
-            Console.WriteLine($"Compiled {nodesToWrite.Count} nodes -> {targetDir}");
+            Console.WriteLine($"Compiled {nodesToWrite.Count} nodes -> {Path.Combine(projectDir, ".pz", "target")}");
             return ExitCodes.Ok;
         }
         catch (PzValidationException ex)
         {
-            if (json)
-            {
-                SharedInputHelpers.WriteJson(CliJson.Errors(ex.Errors));
-                return ExitCodes.ConfigError;
-            }
-
-            SharedInputHelpers.WriteErrors(ex.Errors);
-            return ExitCodes.ConfigError;
+            return SharedInputHelpers.FailLoad(json, ex.Errors);
         }
     }
 }

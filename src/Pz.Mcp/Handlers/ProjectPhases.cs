@@ -1,82 +1,84 @@
-using System.Collections;
 using Pz.Core.Dag;
-using Pz.Core.Loading;
-using Pz.PackageManagement.Hosting;
 using Pz.Core.Model;
-using Pz.Core.Templating;
 using Pz.Core.Validation;
+using Pz.Host;
 
 namespace Pz.Mcp.Handlers;
 
-/// <summary>The load→compile composition every CLI verb that loads a project performs
-/// (CompileCommand/ValidateCommand/PlanCommand's own opening lines), stripped of every
-/// <c>Console.*</c> call (handlers must be console-free — notices/warnings ride the envelope
-/// result instead). Pz.Mcp cannot reference Pz.Cli (Pz.Cli references Pz.Mcp, not the reverse), so
-/// this deliberately duplicates the shape of <c>Pz.Cli.Commands.SharedInputHelpers.SnapshotEnvironment</c>
-/// rather than calling it — same semantics (a plain foreach over
-/// <see cref="Environment.GetEnvironmentVariables()"/>, last-value-wins per key), not the same
-/// assembly.</summary>
+/// <summary>The load→compile composition every MCP handler that touches a project performs, as a decorator
+/// over <see cref="ProjectSession"/>: the host loads and compiles, this adds what only an MCP server needs --
+/// the <see cref="PathGuard"/> refusals (on the loaded project, then on the compiled DAG), the MCP rewrite of
+/// load-error hints, and the MCP wording of a bad <c>vars</c>. Handlers must be console-free except for
+/// <see cref="EmitAdvisory"/>: notices/warnings ride the envelope result instead.</summary>
 internal static class ProjectPhases
 {
-    /// <summary>Phases load→compile exactly as the CLI verbs compose them (ProjectLoader.Load →
-    /// DagCompiler.Compile with the DuckDB AST reader). Throws PzValidationException with the
-    /// aggregate error list — callers turn that into an error envelope. With <paramref name="anchor"/> the
-    /// project is anchored to <paramref name="projectDir"/> before it compiles, as `pz plan` does: the DAG's nodes
-    /// carry their connection's config, so a handler that opens connectors from them needs the anchor in the DAG,
-    /// not only in the returned project.</summary>
-    internal static (PzProject Project, CompiledDag Dag, IReadOnlyList<string> Notices) LoadAndCompile(
-        string projectDir, bool anchor = false, string? varsJson = null)
+    private static readonly PzHost DefaultHost = new();
+
+    /// <summary>Registry options for a handler that opens connectors: the registry's advisories
+    /// (<c>--no-lock-check</c>, a connector package's own <c>warn</c>) go to the server's stderr, as they always
+    /// have, never to the protocol stream.</summary>
+    internal static readonly RegistryOptions RegistryOptions = new(OnMessage: EmitAdvisory);
+
+    internal static void EmitAdvisory(HostMessage message)
     {
-        var env = SnapshotEnvironment();
-        var project = LoadWithMcpHints(projectDir, env, ParseVars(varsJson));
-        ThrowOnPathEscapes(project, projectDir);
-        if (anchor)
+        if (message.Kind == HostMessageKind.Advisory)
         {
-            project = InjectProjectDirectoryAnchor(project, projectDir);
+            Console.Error.WriteLine($"warning: {message.Text}");
+        }
+    }
+
+    /// <summary>Loads the project through <paramref name="host"/> (hints rewritten for a caller with no shell)
+    /// and refuses an escaping localfiles path in it. Throws <see cref="PzValidationException"/> with the
+    /// aggregate error list -- callers turn that into an error envelope.</summary>
+    internal static ProjectSession Open(PzHost host, string projectDir, string? varsJson = null)
+    {
+        var opened = host.Open(projectDir, new OpenOptions(ParseVars(varsJson), RewriteHint, EmitAdvisory));
+        if (!opened.Ok)
+        {
+            throw new PzValidationException(opened.Errors);
         }
 
-        var ctx = new RenderContext(project, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow) { Env = env };
-        var notices = new List<string>();
-        using var sqlAst = new Pz.DuckDb.DuckDbSqlAstReader();
-        var dag = DagCompiler.Compile(project, ctx, notices, sqlAst);
-        // The compiled DAG is what executes: a pipeline's own source()/sink() options, and anything a vars
-        // override feeds into them, are only visible here.
-        if (PathGuard.FindEscapes(dag, projectDir) is { Count: > 0 } escapes)
+        var session = opened.Value!;
+        ThrowOnPathEscapes(session.Project, projectDir);
+        return session;
+    }
+
+    /// <summary>Compiles an opened session, then refuses an escaping path in the DAG: a pipeline's own
+    /// source()/sink() options, and anything a vars override feeds into them, are only visible there. With
+    /// <paramref name="anchor"/> the project is anchored to its directory before it compiles, as `pz plan`
+    /// does.</summary>
+    internal static (CompiledProject Compiled, IReadOnlyList<string> Notices) Compile(ProjectSession session, bool anchor)
+    {
+        var compiled = session.Compile(new CompileOptions(anchor));
+        if (!compiled.Ok)
+        {
+            throw new PzValidationException(compiled.Errors);
+        }
+
+        if (PathGuard.FindEscapes(compiled.Value!.Dag, session.ProjectDir) is { Count: > 0 } escapes)
         {
             throw new PzValidationException(escapes);
         }
 
-        return (project, dag, notices);
+        return (compiled.Value!, [.. compiled.Notices]);
     }
 
-    /// <summary>Bare load, no compile — for handlers that only need connections/pipelines metadata
+    /// <summary>Phases load→compile exactly as the CLI verbs compose them, over the default host. Throws
+    /// PzValidationException with the aggregate error list. With <paramref name="anchor"/> the returned
+    /// project (and the DAG's nodes) carry the project-directory anchor.</summary>
+    internal static (PzProject Project, CompiledDag Dag, IReadOnlyList<string> Notices) LoadAndCompile(
+        string projectDir, bool anchor = false, string? varsJson = null)
+    {
+        var session = Open(DefaultHost, projectDir, varsJson);
+        var (compiled, notices) = Compile(session, anchor);
+        return (compiled.Project, compiled.Dag, notices);
+    }
+
+    /// <summary>Bare load, no compile -- for handlers that only need connections/pipelines metadata
     /// (pz_connector_reference, pz_state) or want project-level info even when compile itself would
     /// fail (pz_project_overview's fallback). Throws PzValidationException on a broken project.yml/
-    /// connections.yml, exactly like <see cref="LoadAndCompile"/>'s first step.</summary>
-    internal static PzProject Load(string projectDir)
-    {
-        var project = LoadWithMcpHints(projectDir, SnapshotEnvironment());
-        ThrowOnPathEscapes(project, projectDir);
-        return project;
-    }
-
-    /// <summary><see cref="ProjectLoader.Load"/> with the load-path hints that name a CLI verb
-    /// rewritten for a caller that has no shell. An MCP client cannot act on "run 'pz init &lt;name&gt;'"
-    /// — it can only call a tool, or ask its human — so the hint has to say which. The rewrite is
-    /// keyed on the hint text the loader writes; if that text ever changes the agent simply gets the
-    /// CLI phrasing back, which is a worse hint rather than a wrong one.</summary>
-    private static PzProject LoadWithMcpHints(
-        string projectDir, Dictionary<string, string> env, IReadOnlyDictionary<string, object?>? varOverrides = null)
-    {
-        try
-        {
-            return ProjectLoader.Load(projectDir, env, varOverrides);
-        }
-        catch (PzValidationException ex)
-        {
-            throw new PzValidationException([.. ex.Errors.Select(RewriteHint)]);
-        }
-    }
+    /// connections.yml, exactly like <see cref="Open"/>.</summary>
+    internal static PzProject Load(string projectDir) => Open(DefaultHost, projectDir).Project;
 
     /// <summary>The raw <c>vars</c> JSON object as the overrides <see cref="ProjectLoader.Load"/> takes; null
     /// when absent. Anything but an object is PZ0102, as <c>--vars</c> is on the CLI.</summary>
@@ -149,31 +151,7 @@ internal static class ProjectPhases
         }
     }
 
-    /// <summary>The same project-directory anchor Run/Plan/Validate/Retry apply, through the same two
-    /// helpers rather than a second copy of the rule: which connectors get one is declared (a builtin
-    /// in <see cref="ProjectDirectoryAnchor.BuiltinAnchoredConnectors"/>, a package connector in its own
-    /// manifest), never matched by name here.</summary>
+    /// <summary>The same project-directory anchor Run/Plan/Validate/Retry apply: one rule, owned by the host.</summary>
     internal static PzProject InjectProjectDirectoryAnchor(PzProject project, string projectDir) =>
-        ProjectDirectoryAnchor.Inject(
-            project, projectDir,
-            PackageManifests.AnchoredConnectorNames(Path.Combine(projectDir, ".pz", "packages")));
-
-    /// <summary>Same semantics as Pz.Cli.Commands.SharedInputHelpers.SnapshotEnvironment: a plain
-    /// foreach over every environment variable visible to this process into a string-to-string map
-    /// (not a LINQ ToDictionary, which throws on a duplicate key — a real possibility on Windows,
-    /// where env var names are case-insensitive but GetEnvironmentVariables can still yield two
-    /// differently-cased entries for the same logical variable).</summary>
-    private static Dictionary<string, string> SnapshotEnvironment()
-    {
-        var env = new Dictionary<string, string>();
-        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
-        {
-            if (entry.Key is string key)
-            {
-                env[key] = entry.Value?.ToString() ?? string.Empty;
-            }
-        }
-
-        return env;
-    }
+        ProjectSession.AnchorTo(project, projectDir);
 }

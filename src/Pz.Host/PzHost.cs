@@ -1,4 +1,6 @@
+using Pz.Core.Loading;
 using Pz.Core.Model;
+using Pz.Core.Validation;
 using Pz.Engine.Execution;
 using Pz.PackageManagement.Hosting;
 using Pz.PackageManagement.ProcessHosting;
@@ -7,17 +9,25 @@ namespace Pz.Host;
 
 /// <summary>What a <see cref="PzHost"/> is built over. <see cref="Time"/> null means
 /// <see cref="TimeProvider.System"/>.</summary>
-public sealed record HostOptions(TimeProvider? Time = null);
+public sealed record HostOptions(TimeProvider? Time = null)
+{
+    /// <summary>Test seam: replaces <see cref="PzHost.OpenRegistryAsync"/>'s construction so a test can make
+    /// the registry throw or return a fake. Internal on purpose; production code never sets it.</summary>
+    internal Func<PzProject, string, RegistryOptions?, CancellationToken, Task<RegistryLease>>? RegistryFactory { get; init; }
+}
 
 /// <summary>How the connector registry is opened. <see cref="NoLockCheck"/> skips pz.lock.json drift
 /// verification; <see cref="RunId"/> scopes out-of-process connectors' sockets to the run directory (null
 /// gets a temp root the lease owns and deletes); <see cref="Telemetry"/> is what spawned connectors receive
 /// in their handshake (null means none, tagged with <see cref="RunId"/>); <see cref="ConnectorLog"/>
-/// receives each process-hosted connector's log as <c>(connection, level, message)</c>, null drops them.</summary>
+/// receives each process-hosted connector's log as <c>(connection, level, message)</c>, null drops them;
+/// <see cref="OnMessage"/> receives the <see cref="HostMessageKind.Advisory"/> messages (the
+/// <c>--no-lock-check</c> notice, a connector package's own <c>warn</c>) as they happen, null drops them.</summary>
 public sealed record RegistryOptions(
     bool NoLockCheck = false, string? RunId = null,
     HostTelemetry? Telemetry = null,
-    Action<string, string, string>? ConnectorLog = null);
+    Action<string, string, string>? ConnectorLog = null,
+    Action<HostMessage>? OnMessage = null);
 
 /// <summary>A connector registry and the connector hosts it spawned. Disposing the lease shuts those
 /// hosts down and removes the temp socket root made for them; <see cref="Hosts"/> is null when every
@@ -44,23 +54,57 @@ public sealed class RegistryLease : IAsyncDisposable
 }
 
 /// <summary>The composition root the CLI and the MCP server share: connector registry construction and
-/// state-backend resolution. Not sealed so a test can swap the registry seam.</summary>
-public class PzHost
+/// state-backend resolution, project open/compile/validate/plan. It never writes to the console: what a
+/// front end must tell its user arrives as <see cref="HostMessage"/>s.</summary>
+public sealed class PzHost
 {
     private readonly TimeProvider _time;
+    private readonly Func<PzProject, string, RegistryOptions?, CancellationToken, Task<RegistryLease>>? _registryFactory;
 
-    public PzHost(HostOptions? options = null) => _time = options?.Time ?? TimeProvider.System;
+    public PzHost(HostOptions? options = null)
+    {
+        _time = options?.Time ?? TimeProvider.System;
+        _registryFactory = options?.RegistryFactory;
+    }
+
+    internal TimeProvider Time => _time;
+
+    /// <summary>Loads the project (never compiles). The environment is snapshotted here. A
+    /// <see cref="PzValidationException"/> from the loader becomes <see cref="HostResult{T}.Errors"/>, after
+    /// <see cref="OpenOptions.RewriteLoadError"/> has seen each error; any other exception propagates.</summary>
+    public HostResult<ProjectSession> Open(string projectDir, OpenOptions? options = null)
+    {
+        var env = ProjectSession.SnapshotEnvironment();
+        try
+        {
+            var project = ProjectLoader.Load(projectDir, env, options?.VarOverrides);
+            return new HostResult<ProjectSession>(
+                new ProjectSession(this, project, projectDir, env, options?.OnMessage), [], []);
+        }
+        catch (PzValidationException ex)
+        {
+            IReadOnlyList<PzError> errors = options?.RewriteLoadError is { } rewrite
+                ? [.. ex.Errors.Select(rewrite)]
+                : ex.Errors;
+            return new HostResult<ProjectSession>(null, errors, [], ex.IsFatal);
+        }
+    }
 
     /// <summary>Builtins plus the restored external connectors (drift check, PZ0360 runtime check, PCP host
-    /// spawn). Throws <see cref="Pz.Core.Validation.PzValidationException"/> on lock/host problems. The
-    /// <c>--no-lock-check</c> and PCP <c>warn</c> advisories are written to stderr as
-    /// <c>warning: ...</c>.</summary>
-    public virtual async Task<RegistryLease> OpenRegistryAsync(
+    /// spawn). Throws <see cref="PzValidationException"/> on lock/host problems. The
+    /// <c>--no-lock-check</c> and PCP <c>warn</c> advisories go to <see cref="RegistryOptions.OnMessage"/>.</summary>
+    public async Task<RegistryLease> OpenRegistryAsync(
         PzProject project, string projectDir, RegistryOptions? options, CancellationToken ct)
     {
+        if (_registryFactory is not null)
+        {
+            return await _registryFactory(project, projectDir, options, ct).ConfigureAwait(false);
+        }
+
         options ??= new RegistryOptions();
         var (registry, hosts) = await ConnectorRegistryFactory.CreateAsync(
-            project, projectDir, options.NoLockCheck, ct, options.RunId, options.Telemetry, options.ConnectorLog)
+            project, projectDir, options.NoLockCheck, ct, options.RunId, options.Telemetry, options.ConnectorLog,
+            options.OnMessage)
             .ConfigureAwait(false);
         return new RegistryLease(registry, hosts);
     }

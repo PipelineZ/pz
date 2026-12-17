@@ -1,0 +1,37 @@
+using Pz.Core.Validation;
+
+namespace Pz.Host;
+
+/// <summary>What a <see cref="HostMessage"/> is. <see cref="Notice"/> is a compile or validation
+/// <c>note:</c>; <see cref="Warning"/> a non-blocking <see cref="PzWarning"/> (carried in
+/// <see cref="HostMessage.Warning"/>); <see cref="Advisory"/> a note about how the host was set up
+/// (<c>--no-lock-check</c>, a connector package's own <c>warn</c>) that no result envelope carries.</summary>
+public enum HostMessageKind
+{
+    Notice,
+    Warning,
+    Advisory,
+}
+
+/// <summary>One thing the host has to say besides errors. <see cref="Text"/> is the bare message: no
+/// <c>note:</c>/<c>warning:</c> prefix, which is how a front end renders it.</summary>
+public sealed record HostMessage(HostMessageKind Kind, string Text, PzWarning? Warning = null);
+
+/// <summary>The outcome of a host call. <see cref="Messages"/> is every message in the order it was
+/// produced; the same messages reach <see cref="OpenOptions.OnMessage"/> as they are produced, so a front
+/// end that prints as it goes and one that reads the list afterwards see the same sequence.
+/// <see cref="IsFatal"/> carries <see cref="PzValidationException.IsFatal"/> of the failure that made
+/// <see cref="Errors"/> non-empty.</summary>
+public sealed record HostResult<T>(
+    T? Value, IReadOnlyList<PzError> Errors, IReadOnlyList<HostMessage> Messages, bool IsFatal = false)
+{
+    public bool Ok => Errors.Count == 0;
+
+    /// <summary>The <see cref="HostMessageKind.Notice"/> messages, in order.</summary>
+    public IEnumerable<string> Notices =>
+        Messages.Where(m => m.Kind == HostMessageKind.Notice).Select(m => m.Text);
+
+    /// <summary>The <see cref="HostMessageKind.Warning"/> messages' warnings, in order.</summary>
+    public IReadOnlyList<PzWarning> Warnings =>
+        [.. Messages.Where(m => m.Kind == HostMessageKind.Warning && m.Warning is not null).Select(m => m.Warning!)];
+}

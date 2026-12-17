@@ -191,7 +191,8 @@ internal static class CdcCommand
                 return (ExitCodes.ConfigError, null!, null!, null, null!);
             }
 
-            var (registry, host) = await new PzHost().OpenRegistryAsync(project, projectDir, null, ct);
+            var (registry, host) = await new PzHost().OpenRegistryAsync(
+                project, projectDir, new RegistryOptions(OnMessage: SharedInputHelpers.PrintAdvisory), ct);
             var backends = StateBackendFactory.Create(project, projectDir, TimeProvider.System, ct: ct);
             return (null, project, registry, host, backends);
         }

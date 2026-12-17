@@ -1,7 +1,7 @@
 using Pz.Core.Dag;
 using Pz.Core.Validation;
 
-namespace Pz.Cli.Commands;
+namespace Pz.Host;
 
 /// <summary>Shared node-selection resolution for verbs that operate on a full DAG. A null result
 /// means "everything". In the 5-arg overload, positional flow names (exact-match, `+name+` closure),
@@ -10,7 +10,7 @@ namespace Pz.Cli.Commands;
 /// 2+-component project (PZ0215) while `plan` stays ungated. Throws
 /// <see cref="PzValidationException"/> — callers wrap this in their own error-printing/exit-code
 /// convention.</summary>
-internal static class RunSelection
+public static class RunSelection
 {
     /// <summary>`pz test`'s --select-only path (no positional-name surface): a null/blank
     /// <c>--select</c> means "everything"; otherwise <see cref="Selector.Apply"/> expands the

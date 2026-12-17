@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Text.Json;
 using Pz.Core.Dag;
 using Pz.Core.Loading;
@@ -8,6 +7,7 @@ using Pz.Core.Validation;
 using Pz.DuckDb;
 using Pz.Engine.Execution;
 using Pz.Engine.Validation;
+using Pz.Host;
 using Pz.Mcp;
 using Pz.PackageManagement.Hosting;
 
@@ -19,29 +19,54 @@ namespace Pz.Cli.Commands;
 /// <see cref="SharedOptions"/>'s precedent, so the command files cannot drift apart.</summary>
 internal static class SharedInputHelpers
 {
-    /// <summary>Applies the project-directory anchor every verb applies before compiling, with the
-    /// package-manifest half looked up from this project's own <c>.pz/packages</c> — see
-    /// <see cref="ProjectDirectoryAnchor"/> for which connectors get one and why it is declared rather
-    /// than matched by name.</summary>
+    /// <summary>The project-directory anchor every verb applies before compiling; the rule lives in
+    /// <see cref="ProjectSession.AnchorTo"/>.</summary>
     internal static Pz.Core.Model.PzProject AnchorToProjectDir(Pz.Core.Model.PzProject project, string projectDir) =>
-        ProjectDirectoryAnchor.Inject(
-            project, projectDir,
-            PackageManifests.AnchoredConnectorNames(Path.Combine(projectDir, ".pz", "packages")));
+        ProjectSession.AnchorTo(project, projectDir);
 
     /// <summary>Snapshots every environment variable visible to this process into a plain
     /// string-to-string map.</summary>
-    internal static Dictionary<string, string> SnapshotEnvironment()
+    internal static Dictionary<string, string> SnapshotEnvironment() => ProjectSession.SnapshotEnvironment();
+
+    /// <summary>The sink for a registry's <see cref="HostMessageKind.Advisory"/> messages (the
+    /// <c>--no-lock-check</c> notice, a connector package's own <c>warn</c>): a <c>warning:</c> line on stderr,
+    /// printed as it happens and also under <c>--json</c>. Other kinds are the caller's to render.</summary>
+    internal static void PrintAdvisory(HostMessage message)
     {
-        var env = new Dictionary<string, string>();
-        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        if (message.Kind == HostMessageKind.Advisory)
         {
-            if (entry.Key is string key)
-            {
-                env[key] = entry.Value?.ToString() ?? string.Empty;
-            }
+            Console.Error.WriteLine($"warning: {message.Text}");
+        }
+    }
+
+    /// <summary>The sink for the read-only verbs (`pz compile`, `pz ls`) in text mode: each compile notice as a
+    /// <c>note:</c> line, the registry's advisories as <c>warning:</c> lines. Warnings are not printed.</summary>
+    internal static void PrintNotice(HostMessage message)
+    {
+        if (message.Kind == HostMessageKind.Notice)
+        {
+            Console.WriteLine($"note: {message.Text}");
+        }
+        else
+        {
+            PrintAdvisory(message);
+        }
+    }
+
+    /// <summary>Reports a load or compile failure the way the verb's mode says (the <c>ok:false</c> envelope on
+    /// stdout under --json, else <c>error</c> lines on stderr) and returns <see cref="ExitCodes.ConfigError"/>.</summary>
+    internal static int FailLoad(bool json, IEnumerable<PzError> errors)
+    {
+        if (json)
+        {
+            WriteJson(CliJson.Errors([.. errors]));
+        }
+        else
+        {
+            WriteErrors(errors);
         }
 
-        return env;
+        return ExitCodes.ConfigError;
     }
 
     /// <summary>Parses `--vars`'s raw JSON text into the override map <c>ProjectLoader.Load</c>
@@ -178,32 +203,6 @@ internal static class SharedInputHelpers
         }
 
         return false;
-    }
-
-    /// <summary>Loads and compiles the project without anchoring or state overrides -- the read-only
-    /// verbs' (`pz compile`, `pz ls`) start -- printing the compile notices as <c>note:</c> lines. Load and
-    /// compile failures surface as <see cref="PzValidationException"/>.</summary>
-    internal static (PzProject Project, CompiledDag Dag) LoadAndCompile(
-        string projectDir, string? varsJson, List<string>? notices = null)
-    {
-        var env = SnapshotEnvironment();
-        var project = ProjectLoader.Load(projectDir, env, ParseVars(varsJson));
-        var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow) { Env = env };
-        var compileNotices = new List<string>();
-        using var sqlAst = new DuckDbSqlAstReader();
-        var dag = DagCompiler.Compile(project, renderCtx, compileNotices, sqlAst);
-        if (notices is not null)
-        {
-            notices.AddRange(compileNotices);
-            return (project, dag);
-        }
-
-        foreach (var notice in compileNotices)
-        {
-            Console.WriteLine($"note: {notice}");
-        }
-
-        return (project, dag);
     }
 
     /// <summary>The implicit pre-run SQL dry-compile (validation tier 4): prints any errors and returns
