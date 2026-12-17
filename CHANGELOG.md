@@ -7,6 +7,8 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-17
+
 ### Changed
 
 - **DuckDB.NET 2.0.1 stable.** pz now depends on the released DuckDB.NET 2.0.1 binding instead of 2.0.1-preview.1.
