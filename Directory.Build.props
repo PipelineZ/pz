@@ -19,12 +19,14 @@
     <MinVerTagPrefix>v</MinVerTagPrefix>
   </PropertyGroup>
 
-  <!-- Shared NuGet package metadata for every packable project. Exactly five ids publish today, and
+  <!-- Shared NuGet package metadata for every packable project. Exactly seven ids publish today, and
        each has a real consumer: pz (the product; the Pz.Cli project publishes under that id, see its
        PackageId override), Pz.Connectors.Abstractions (the ABI a connector
        author compiles against), Pz.Connectors.Toolkit (shared codecs and format helpers),
-       Pz.Connectors.TestKit (the acceptance suite a connector runs against), and
-       Pz.Connectors.Sdk (the out-of-process connector SDK).
+       Pz.Connectors.TestKit (the acceptance suite a connector runs against),
+       Pz.Connectors.Sdk (the out-of-process connector SDK), Pz.Contracts (the wire shapes tools read)
+       and Pz.Host (the in-process host; it carries the engine and builtin connectors as private
+       assemblies, see its csproj).
        Packability is opt-OUT: every other project sets <IsPackable>false</IsPackable> explicitly in
        its own .csproj, which flips this Condition off for them. That includes all the builtin
        connectors, which ship inside the `pz` tool package; publishing them separately produced

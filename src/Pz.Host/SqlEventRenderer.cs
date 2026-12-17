@@ -11,6 +11,7 @@ namespace Pz.Host;
 /// <see cref="Dropped"/> and <see cref="DisposeAsync"/> forward straight through so the composition site
 /// (<c>RunCommand.ExecuteRun</c>) can dispose the sink and read its final drop count without knowing it
 /// is looking at a <see cref="SqlEventSink"/> underneath a <see cref="CompositeEventRenderer"/>.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed class SqlEventRenderer(SqlEventSink sink) : IEventRenderer, IAsyncDisposable
 {
     /// <summary><see cref="NodeSqlEvent"/> is never persisted (it can carry a value <c>env()</c> inlined); the sink

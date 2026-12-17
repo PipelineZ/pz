@@ -3,6 +3,11 @@
        Directory.Build.props, so this one imports the root file first. -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
+  <!-- Tests exercise Pz.Host, whose public types are [Experimental("PZHOST001")]. -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);PZHOST001</NoWarn>
+  </PropertyGroup>
+
   <!-- Test assemblies run their classes in parallel, and several of them block thread-pool threads
        (process waits, synchronous connects, Task.WaitAll in shutdown paths). On a 4-vCPU Windows runner the
        pool starts at 4 threads and adds about one a second, so a 200 ms timer has fired six seconds late.

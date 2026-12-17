@@ -19,6 +19,7 @@ namespace Pz.Host;
 /// PZ0518/PZ0519 surface before any node executes rather than at the first watermark write.
 /// <see cref="RequireCurrentSchema"/> is the same check for a caller that must not migrate (`pz test`): it
 /// refuses (PZ0549) a SQL Server store that is not at this build's version instead of migrating it.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record StateStores(
     WatermarkStore Watermarks,
     SchemaBaselineStore Schemas,
@@ -35,6 +36,7 @@ public sealed record StateStores(
 
 /// <summary>The keyed-state stores and the run-artifact store, without the lifecycle members of
 /// <see cref="StateStores"/>.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record StateReaders(
     WatermarkStore Watermarks, SyncStateStore SyncState, SchemaBaselineStore Schemas, IRunArtifactStore Artifacts);
 

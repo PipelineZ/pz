@@ -2,6 +2,7 @@ using System.Globalization;
 
 namespace Pz.Host;
 
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public static class ByteSizeFormat
 {
     /// <summary>Human-readable sizes for the report. Deliberately not culture-sensitive: pz's console

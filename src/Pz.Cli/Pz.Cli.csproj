@@ -47,6 +47,8 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- Pz.Host is an experimental published API (PZHOST001); the CLI is its first consumer. -->
+    <NoWarn>$(NoWarn);PZHOST001</NoWarn>
     <!-- The packable tool: this is the project that ships as the `pz` command. -->
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>pz</ToolCommandName>

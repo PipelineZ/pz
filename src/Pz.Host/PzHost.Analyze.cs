@@ -19,6 +19,7 @@ namespace Pz.Host;
 /// resolves every name to a placeholder instead, so a project whose variables are supplied elsewhere (by a
 /// platform, or on the machine that runs it) still analyses; the names asked for are reported in
 /// <see cref="Manifest.ReferencedVariables"/>.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public enum EnvPolicy
 {
     Strict,
@@ -29,6 +30,7 @@ public enum EnvPolicy
 /// <see cref="EnvPolicy.Permissive"/>, which reads none of it). <paramref name="RunId"/> and
 /// <paramref name="RenderTime"/> are what templates see as the run's identity and start time; the defaults are fixed
 /// so an analysis, and every node id derived from it, is the same every time.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record AnalyzeOptions(
     IReadOnlyDictionary<string, string>? Environment = null,
     EnvPolicy Env = EnvPolicy.Strict,

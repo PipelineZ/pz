@@ -98,6 +98,11 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - run: scripts/verify-tool-install.sh
+      # Pz.Host and Pz.Contracts are published libraries: this packs them (plus the two published
+      # packages Host depends on) into a local feed, checks the nuspec dependency set against the
+      # carried projects' PackageReferences, and builds and runs a consumer that references only the
+      # packages. Cheap (CoreCLR, no AOT toolchain), so it gates every PR.
+      - run: scripts/verify-host-package.sh
       # The offline VM bundle is the install path for a machine with no nuget.org access, and it was
       # only ever run by hand when cutting a release -- so its packable-set guard drifted unnoticed
       # until it failed outright (it asserted 8 packages against an actual 12, once the MySQL and

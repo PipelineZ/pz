@@ -1,16 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- The wire shapes every consumer reads: BCL only, no project or package references. Internal
-         for now (ships inside the Pz.Cli tool package); it becomes a published package when the
-         host contracts are released. -->
-    <IsPackable>false</IsPackable>
+    <Description>The wire shapes PipelineZ (pz) writes and reads: run_results.json, manifest, run events, the MCP envelope and diagnostics, with byte-stable writers, AOT-safe readers and JSON Schemas. BCL only, no dependencies.</Description>
     <!-- Writers are hand-written Utf8JsonWriter; the one reader is source-generated, so nothing here may
          reflect over a type at run time. -->
     <IsAotCompatible>true</IsAotCompatible>
     <IsTrimmable>true</IsTrimmable>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Own README instead of the repo-root one Directory.Build.props packs (same in-package path). -->
+    <None Remove="..\..\README.md" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Pz.Contracts.Tests" />

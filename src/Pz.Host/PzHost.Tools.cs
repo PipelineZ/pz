@@ -10,12 +10,14 @@ namespace Pz.Host;
 /// <summary>A fresh preview: <see cref="VarsJson"/> is the raw <c>--vars</c> object (parsed by
 /// <see cref="VarOverrides.Parse"/>), <see cref="OnNotice"/> receives each engine and connector note as it
 /// happens (null drops them), <see cref="OnMessage"/> the registry's advisories.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record PreviewFreshRequest(
     string ProjectDir, string Node, int Limit, int Slice, string? VarsJson = null,
     Action<string>? OnNotice = null, Action<HostMessage>? OnMessage = null);
 
 /// <summary>One thing <see cref="PzHost.Explain"/> found: the catalog entries asked for, or the error
 /// naming the unknown code.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record ExplainResult(IReadOnlyList<PzErrorCatalogEntry> Entries, PzError? Error);
 
 /// <summary>The read-only operations the CLI verbs and the MCP tools share. Each returns data and

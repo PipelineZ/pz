@@ -33,6 +33,7 @@ namespace Pz.Host;
 /// <see cref="Pz.Core.Loading.ProjectDirectoryAnchor"/>, which every verb applies before compiling,
 /// since only the host knows the project directory.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public static class BuiltinConnectors
 {
     /// <summary>Package ids satisfied in-process by <see cref="CreateRegistry"/>: a connector requirement

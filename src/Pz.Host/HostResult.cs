@@ -8,6 +8,7 @@ namespace Pz.Host;
 /// (<c>--no-lock-check</c>, a connector package's own <c>warn</c>) that no result envelope carries;
 /// <see cref="Summary"/> a verbatim line (the run's own result line, the retention line) a front end prints
 /// as it is, without a prefix.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public enum HostMessageKind
 {
     Notice,
@@ -18,6 +19,7 @@ public enum HostMessageKind
 
 /// <summary>One thing the host has to say besides errors. <see cref="Text"/> is the bare message: no
 /// <c>note:</c>/<c>warning:</c> prefix, which is how a front end renders it.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record HostMessage(HostMessageKind Kind, string Text, PzWarning? Warning = null);
 
 /// <summary>The outcome of a host call. <see cref="Messages"/> is every message in the order it was
@@ -28,6 +30,7 @@ public sealed record HostMessage(HostMessageKind Kind, string Text, PzWarning? W
 /// (a malformed <see cref="OpenOptions.StateUrl"/>): the bare message, which a front end words as its own
 /// usage error. <see cref="NodeFailed"/> marks a failure that is a node's own (a fresh preview whose node
 /// failed), which a front end exits differently from a configuration error.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record HostResult<T>(
     T? Value, IReadOnlyList<PzError> Errors, IReadOnlyList<HostMessage> Messages, bool IsFatal = false,
     string? Usage = null, bool NodeFailed = false)

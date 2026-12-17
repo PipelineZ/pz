@@ -10,6 +10,7 @@ namespace Pz.Host;
 
 /// <summary>What a restore did: <see cref="Restored"/> is the number of packages in the lock it wrote (0 when every
 /// declared connector is builtin and nothing was written).</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record RestoreOutcome(int Restored);
 
 public sealed partial class PzHost

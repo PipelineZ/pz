@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A consumer of the published packages, exactly as a stranger's project (px, an agent host) would be:
+       PackageReferences only, restored from a feed. scripts/verify-host-package.sh copies this directory
+       to a temp location outside the repository, so no repo-level Directory.Build.props applies, and
+       passes the feed and the version. Not part of Pz.slnx. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Deliberate: every public Pz.Host type is [Experimental("PZHOST001")]; using the package at all is
+         the opt-in, and this fixture is that consumer. -->
+    <NoWarn>$(NoWarn);PZHOST001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Pz.Host" Version="$(PzPackageVersion)" />
+    <PackageReference Include="Pz.Contracts" Version="$(PzPackageVersion)" />
+  </ItemGroup>
+
+</Project>

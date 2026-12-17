@@ -4,6 +4,8 @@
     <!-- Same packable-set decision as Pz.Engine/Pz.Diagnostics/Pz.State.Http: internal assembly,
          ships inside the Pz.Cli tool package (the `pz mcp` verb) rather than as its own NuGet. -->
     <IsPackable>false</IsPackable>
+    <!-- Pz.Host is an experimental published API (PZHOST001); the CLI is its first consumer. -->
+    <NoWarn>$(NoWarn);PZHOST001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

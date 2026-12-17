@@ -14,6 +14,7 @@ namespace Pz.Host;
 /// (<see cref="RunOutcome.Note"/> says so, and no run directory was made); the other three are the engine's own
 /// verdict, or an exception that escaped the run (<see cref="Fatal"/>, with the mapped error in
 /// <see cref="HostResult{T}.Errors"/>).</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public enum RunExit
 {
     Succeeded,
@@ -28,6 +29,7 @@ public enum RunExit
 /// (no replication slot is touched), schema baselines are compared but never written, no watermark or sync token
 /// advances, no retention sweep runs, no plan.json is written, the state schema is required rather than migrated,
 /// and the run results say <c>"command": "test"</c> so a retry looks past them.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public enum RunMode
 {
     Run,
@@ -42,6 +44,7 @@ public enum RunMode
 /// off); the caller owns the exporters of its own process and starts them before the call.
 /// <see cref="TraceParent"/>/<see cref="TraceState"/> are the raw <c>TRACEPARENT</c>/<c>TRACESTATE</c> values
 /// the caller was started with.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record RunRequest
 {
     public RunMode Mode { get; init; } = RunMode.Run;
@@ -74,6 +77,7 @@ public sealed record RunRequest
 
 /// <summary>Where a run's events go. Ownership of the renderer transfers to the host: it is created after the
 /// plan phase, pumped from the event bus, drained under a timeout and disposed (async first).</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record RunObserver(Func<IEventRenderer> CreateRenderer);
 
 /// <summary><see cref="RunId"/> is the run directory's name, null when no run directory was made.
@@ -81,6 +85,7 @@ public sealed record RunObserver(Func<IEventRenderer> CreateRenderer);
 /// <see cref="RunWarnings"/> are the non-blocking facts the run's events carried (schema drift under
 /// <c>warn</c>, duplicate merge keys, lossy integer or ambiguous date inference), in the wording the console
 /// prints them with; <see cref="Note"/> is a successful outcome that is not a run (<see cref="RunExit.NothingToRun"/>).</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record RunOutcome(
     string? RunId, RunExit Exit, RunStatus? Status, IReadOnlyList<NodeResult> Nodes)
 {
@@ -96,10 +101,12 @@ public sealed record RunOutcome(
 
 /// <summary>`pz retry`'s input. <see cref="FullRefresh"/> ignores stored watermarks and sync state, so staged data
 /// is not reused either.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record RetryOptions(bool FullRefresh);
 
 /// <summary>A retry that has something to run: the prior run, the nodes to execute, the staged data to reuse and
 /// the sink writes to carry forward. Hand it to <see cref="RunRequest.Retry"/>.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record RetryPlan(
     PriorRun Prior, IReadOnlySet<NodeId> Selection, ReuseManifest Reuse, IReadOnlyList<NodeResult> CarriedForward);
 
@@ -107,5 +114,6 @@ public sealed record RetryPlan(
 /// the prior run succeeded, or every node to retry has since changed). <see cref="ChangedNodeNotices"/> keep their
 /// literal <c>note: </c> prefix and are data, not <see cref="HostMessage"/>s: a front end prints them as they are,
 /// on both outcomes, before anything else about the retry.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record RetryPlanResult(
     RetryPlan? Plan, string? NothingToRetry, IReadOnlyList<string> ChangedNodeNotices);
