@@ -19,5 +19,7 @@ public in the IL but unsupported: bind only to `PzHost` and the types in the `Pz
 Their third-party dependencies (DuckDB.NET, the cloud SDKs, database drivers) are declared as normal
 package dependencies, so DuckDB's native library arrives through `DuckDB.NET.Bindings.Full`.
 
-The library is not trim- or AOT-compatible: connectors are discovered by reflection. Use it from a
-CoreCLR application.
+The package does not declare itself trim- or AOT-compatible. pz's own code is warning-free under
+Native AOT, and the `pz` CLI ships as a Native AOT image built from it. But several third-party
+dependencies (the NuGet client, SqlClient, DuckDB.NET, the Google stack) produce trim warnings, which pz
+proves safe only for its own published binary. Use the package from a CoreCLR application.
