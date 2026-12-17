@@ -56,7 +56,8 @@ public class ExecutionToolsTests
 
         var doc = JsonDocument.Parse(envelope);
         var runId = doc.RootElement.GetProperty("result").GetProperty("run_id").GetString()!;
-        var ours = stderr.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        // Console writes Environment.NewLine, so lines end in \r\n on Windows.
+        var ours = stderr.ToString().Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
             .Where(l => l.Contains(runId, StringComparison.Ordinal)).ToList();
 
         var events = ours.Where(l => l.StartsWith('{')).Select(l => JsonDocument.Parse(l).RootElement).ToList();
