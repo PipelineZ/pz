@@ -16,6 +16,7 @@ public class ServerRoundTripTests
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for listing"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for listing"),
         RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for listing"),
+        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for listing"),
     };
 
     /// <summary>The real registry wiring (same one VerifyToolsTests uses) — needed only by the test
@@ -28,16 +29,17 @@ public class ServerRoundTripTests
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for verify tools"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
         RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for verify tools"),
+        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
     };
 
     private static async Task<McpClient> Connect(
-        bool allowRun, string? projectDir = null, CliServices? services = null)
+        bool allowRun, string? projectDir = null, CliServices? services = null, bool allowData = false)
     {
         Pipe c2s = new(), s2c = new();
         var server = McpServer.Create(
             new StreamServerTransport(c2s.Reader.AsStream(), s2c.Writer.AsStream()),
             PzMcpServer.CreateOptions(
-                projectDir ?? Directory.GetCurrentDirectory(), services ?? FakeServices(), allowRun));
+                projectDir ?? Directory.GetCurrentDirectory(), services ?? FakeServices(), allowRun, allowData: allowData));
         _ = server.RunAsync();
         return await McpClient.CreateAsync(
             new StreamClientTransport(c2s.Writer.AsStream(), s2c.Reader.AsStream()));
@@ -62,6 +64,60 @@ public class ServerRoundTripTests
         Assert.Contains("pz_run", names);
     }
 
+    // Data tools are absent (not refused) without --allow-data, and independent of --allow-run.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Tool_listing_gates_each_capability_on_its_own_flag(bool allowRun, bool allowData)
+    {
+        await using var client = await Connect(allowRun, allowData: allowData);
+        var names = (await client.ListToolsAsync()).Select(t => t.Name).ToHashSet();
+
+        Assert.Equal(allowData, names.Contains("pz_preview"));
+        Assert.Equal(allowData, names.Contains("pz_staging_query"));
+        Assert.Equal(allowRun, names.Contains("pz_run"));
+        Assert.Equal(allowRun, names.Contains("pz_retry"));
+        Assert.Equal(allowRun, names.Contains("pz_run_results"));
+        Assert.Contains("pz_runs", names);
+    }
+
+    [Fact]
+    public async Task Data_tool_and_pz_run_schemas_publish_the_documented_inputs()
+    {
+        await using var client = await Connect(allowRun: true, allowData: true);
+        var tools = (await client.ListToolsAsync()).ToDictionary(t => t.Name);
+
+        static (HashSet<string> Props, HashSet<string> Required) Shape(ModelContextProtocol.Client.McpClientTool tool)
+        {
+            var schema = tool.JsonSchema;
+            var props = schema.GetProperty("properties").EnumerateObject().Select(x => x.Name).ToHashSet();
+            var required = schema.TryGetProperty("required", out var r)
+                ? r.EnumerateArray().Select(x => x.GetString()!).ToHashSet()
+                : [];
+            return (props, required);
+        }
+
+        var preview = Shape(tools["pz_preview"]);
+        Assert.Equal(new HashSet<string> { "node", "run_id", "fresh", "limit", "slice", "vars" }, preview.Props);
+        Assert.Equal(new HashSet<string> { "node" }, preview.Required);
+
+        var query = Shape(tools["pz_staging_query"]);
+        Assert.Equal(new HashSet<string> { "sql", "run_id", "limit" }, query.Props);
+        Assert.Equal(new HashSet<string> { "sql" }, query.Required);
+
+        var runs = Shape(tools["pz_runs"]);
+        Assert.Equal(new HashSet<string> { "limit" }, runs.Props);
+        Assert.Empty(runs.Required);
+
+        var run = Shape(tools["pz_run"]);
+        Assert.Contains("select", run.Props);
+        Assert.Contains("vars", run.Props);
+        Assert.DoesNotContain("select", run.Required);
+        Assert.DoesNotContain("vars", run.Required);
+    }
+
     // ---- The published input schema IS the stability contract ------------------------------------
     // https://pipelinez.dev/reference/mcp-contract/ documents snake_case input names and marks several optional; the
     // SDK emits C# parameter names verbatim and marks only defaulted parameters optional, so nothing
@@ -74,7 +130,7 @@ public class ServerRoundTripTests
         var tools = (await client.ListToolsAsync()).ToDictionary(t => t.Name, t => t.ProtocolTool.InputSchema);
 
         Assert.Equal(
-            ["all", "flow_names", "full_refresh"],
+            ["all", "flow_names", "full_refresh", "select", "vars"],
             PropertyNames(tools["pz_run"]));
         Assert.Equal(
             ["checks_yaml", "name", "sql"],

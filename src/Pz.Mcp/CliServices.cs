@@ -2,6 +2,7 @@ using Pz.Core.Model;
 using Pz.Core.Validation;
 using Pz.Engine.Artifacts;
 using Pz.Engine.Execution;
+using Pz.Engine.Preview;
 using Pz.Engine.State;
 using Pz.PackageManagement.Hosting;
 
@@ -50,14 +51,30 @@ public sealed class CliServices
     /// is empty, and <see cref="McpRunOutcome.Note"/> carries the same message `pz retry` would have
     /// printed to stdout.</summary>
     public required Func<string /*projectDir*/, bool /*fullRefresh*/, CancellationToken, Task<McpRunOutcome>> RetryAsync { get; init; }
+
+    /// <summary>Wired by McpCommand to Pz.Cli's <c>PreviewFresh</c>, which compiles the current project and
+    /// computes one node in a throwaway in-memory DuckDB (never a sink, never state). Only the fresh path
+    /// lives behind this seam; reading a finished run's staging is Pz.Engine code the handler calls directly.
+    /// A failure comes back in <see cref="McpPreviewOutcome.Errors"/>, never as an exception.</summary>
+    public required Func<McpPreviewRequest, CancellationToken, Task<McpPreviewOutcome>> PreviewAsync { get; init; }
 }
+
+/// <summary>The fresh-preview request shape shared with <see cref="CliServices.PreviewAsync"/>: the bounds are
+/// already validated by <see cref="Handlers.DataTools"/>. <see cref="VarsJson"/> is the raw JSON object of var
+/// overrides, as <c>pz preview --vars</c> takes it.</summary>
+public sealed record McpPreviewRequest(string ProjectDir, string Node, int Limit, int Slice, string? VarsJson);
+
+/// <summary>Exactly one of <see cref="Result"/> (a sample) or a non-empty <see cref="Errors"/>.</summary>
+public sealed record McpPreviewOutcome(PreviewResult? Result, IReadOnlyList<PzError> Errors);
 
 /// <summary>The pz_run/pz_retry request shape shared with <see cref="CliServices.RunAsync"/> --
 /// <see cref="FlowNames"/> mirrors `pz run <name>...`'s positional argument (empty means none given),
 /// <see cref="All"/> mirrors `--all`. Passing both non-empty is a <see cref="PzErrorCode.SelectionConflict"/>
 /// the underlying <c>RunSelection.Resolve</c> call already reports -- this record does not itself
-/// validate that; it is a plain data carrier.</summary>
-public sealed record McpRunRequest(string ProjectDir, string[] FlowNames, bool All, bool FullRefresh);
+/// validate that; it is a plain data carrier. <see cref="Select"/> is <c>--select</c>'s grammar and
+/// <see cref="VarsJson"/> the raw <c>--vars</c> JSON object; both null when not given.</summary>
+public sealed record McpRunRequest(
+    string ProjectDir, string[] FlowNames, bool All, bool FullRefresh, string? Select = null, string? VarsJson = null);
 
 /// <summary>The outcome <see cref="CliServices.RunAsync"/>/<see cref="CliServices.RetryAsync"/> hand back
 /// to <see cref="ExecutionTools"/>.

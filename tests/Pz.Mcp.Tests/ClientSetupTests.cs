@@ -33,8 +33,10 @@ public sealed class ClientSetupTests : IDisposable
         try { Directory.Delete(dir, recursive: true); } catch { /* best-effort cleanup */ }
     }
 
-    private int RunInit(string[] clients, bool all = false, bool allowRun = false, string? skillLocations = null) =>
-        McpCommand.Init(clients, all, allowRun, skillLocations, _project, _home);
+    private int RunInit(
+        string[] clients, bool all = false, bool allowRun = false, string? skillLocations = null,
+        bool allowData = false) =>
+        McpCommand.Init(clients, all, allowRun, skillLocations, _project, _home, allowData);
 
     // Scenario 1: vscode init on a fresh project creates .vscode/mcp.json with exactly the documented
     // entry, and re-running is byte-identical (idempotent).
@@ -240,6 +242,34 @@ public sealed class ClientSetupTests : IDisposable
             Assert.Equal(1, args.GetArrayLength());
             Assert.Equal("mcp", args[0].GetString());
         }
+    }
+
+    // --allow-data is baked in like --allow-run, independently of it, in every client's shape.
+    [Fact]
+    public void AllowData_flag_is_baked_into_every_client_entry_independently_of_allow_run()
+    {
+        RunInit([], all: true, allowData: true, skillLocations: "none");
+
+        static List<string> Strings(JsonElement array) => [.. array.EnumerateArray().Select(a => a.GetString()!)];
+        using var claude = JsonDocument.Parse(File.ReadAllText(Path.Combine(_project, ".mcp.json")));
+        Assert.Equal(["mcp", "--allow-data"],
+            Strings(claude.RootElement.GetProperty("mcpServers").GetProperty("pz").GetProperty("args")));
+        using var vscode = JsonDocument.Parse(File.ReadAllText(Path.Combine(_project, ".vscode", "mcp.json")));
+        Assert.Equal(["mcp", "--allow-data"],
+            Strings(vscode.RootElement.GetProperty("servers").GetProperty("pz").GetProperty("args")));
+        using var copilot = JsonDocument.Parse(File.ReadAllText(Path.Combine(_home, ".copilot", "mcp-config.json")));
+        Assert.Equal(["mcp", "--allow-data"],
+            Strings(copilot.RootElement.GetProperty("mcpServers").GetProperty("pz").GetProperty("args")));
+        using var opencode = JsonDocument.Parse(File.ReadAllText(Path.Combine(_project, "opencode.json")));
+        Assert.Equal(["pz", "mcp", "--allow-data"],
+            Strings(opencode.RootElement.GetProperty("mcp").GetProperty("pz").GetProperty("command")));
+
+        TryDelete(_project);
+        Directory.CreateDirectory(_project);
+        RunInit(["claude-code"], allowRun: true, allowData: true, skillLocations: "none");
+        using var both = JsonDocument.Parse(File.ReadAllText(Path.Combine(_project, ".mcp.json")));
+        Assert.Equal(["mcp", "--allow-run", "--allow-data"],
+            Strings(both.RootElement.GetProperty("mcpServers").GetProperty("pz").GetProperty("args")));
     }
 
     // opencode's --allow-run shape: appended to the command array, not a separate args key.

@@ -14,6 +14,7 @@ public class VerifyToolsTests
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for verify tools"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
         RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for verify tools"),
+        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for verify tools"),
     };
 
     [Fact]

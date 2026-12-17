@@ -19,6 +19,7 @@ public class ConnectionAuthoringTests
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for connection authoring"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for connection authoring"),
         RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for connection authoring"),
+        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for connection authoring"),
     };
 
     [Fact]

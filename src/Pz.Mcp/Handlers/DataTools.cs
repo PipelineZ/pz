@@ -1,0 +1,252 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Pz.Core.Validation;
+using Pz.Engine.Preview;
+using Pz.Engine.Staging;
+
+namespace Pz.Mcp.Handlers;
+
+/// <summary>pz_preview / pz_staging_query -- the data-reading tools, registered ONLY under
+/// <c>--allow-data</c> (<see cref="PzMcpServer"/>): unlike every other tool, their result carries rows of the
+/// project's data, which enter the agent's context and its model provider. A capability separate from
+/// <c>--allow-run</c>: a run puts no rows in context, and an operator may let an agent author without letting it
+/// see production data.
+///
+/// Both do what the CLI verbs do, over the same Pz.Engine code (<see cref="PreviewRunReader"/>,
+/// <see cref="StagingQueryRunner"/>, and <see cref="CliServices.PreviewAsync"/> for the fresh path), with the
+/// same bounds and the same redaction. Cells are written by <see cref="PreviewJson"/>, the writer the CLI
+/// uses. A refusal is an envelope <c>errors</c> entry with its <c>next_step</c>, never a hint folded into the
+/// message.
+///
+/// A run is named by <c>run_id</c>, a plain directory name under <c>.pz/runs</c>; omitted, the latest run the
+/// state store knows is used.</summary>
+internal static partial class DataTools
+{
+    /// <summary>The row count `pz staging query` defaults to.</summary>
+    private const int DefaultStagingLimit = 50;
+
+    [GeneratedRegex("^[A-Za-z0-9._-]+$")]
+    private static partial Regex PlainRunId();
+
+    internal static async Task<string> PreviewAsync(
+        string projectDir, string node, string? runId, bool fresh, int? limit, int? slice, string? varsJson,
+        CliServices services, CancellationToken ct)
+    {
+        var effectiveLimit = limit ?? PreviewLimits.DefaultLimit;
+        if (ValidatePreview(runId, fresh, effectiveLimit, slice, varsJson) is { Count: > 0 } invalid)
+        {
+            return ToolEnvelope.Errors(invalid);
+        }
+
+        try
+        {
+            PreviewResult result;
+            if (fresh)
+            {
+                // The fresh path loads the project inside Pz.Cli, which never routes through ProjectPhases:
+                // the path-escape guard has to run here, before anything computes.
+                ProjectPhases.Load(projectDir);
+                var outcome = await services.PreviewAsync(
+                    new McpPreviewRequest(projectDir, node, effectiveLimit, slice ?? PreviewLimits.DefaultSlice, varsJson),
+                    ct).ConfigureAwait(false);
+                if (outcome.Result is not { } sample)
+                {
+                    return ToolEnvelope.Errors(outcome.Errors);
+                }
+
+                result = sample;
+            }
+            else
+            {
+                var id = ResolveRunId(projectDir, runId, services, "pz_preview");
+                result = await PreviewRunReader.ReadAsync(RunDir(projectDir, id), id, node, effectiveLimit, ct)
+                    .ConfigureAwait(false);
+            }
+
+            return ToolEnvelope.Ok(json =>
+            {
+                json.WriteStartObject("result");
+                json.WriteString("node", result.Node);
+                json.WriteString("mode", result.Mode);
+                WriteNullableString(json, "run_id", result.RunId);
+                json.WriteStartArray("columns");
+                foreach (var column in result.Columns)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("name", column.Name);
+                    json.WriteString("type", column.Type);
+                    json.WriteBoolean("redacted", column.Redacted);
+                    json.WriteEndObject();
+                }
+
+                json.WriteEndArray();
+                PreviewJson.WriteRows(json, result.Rows);
+                if (result.TotalRows is { } total)
+                {
+                    json.WriteNumber("total_rows", total);
+                }
+                else
+                {
+                    json.WriteNull("total_rows");
+                }
+
+                json.WriteNumber("limit", result.Limit);
+                json.WriteBoolean("sliced", result.Sliced);
+                json.WriteEndObject();
+            });
+        }
+        catch (PzValidationException ex)
+        {
+            return ToolEnvelope.Errors(ex.Errors);
+        }
+        catch (PzConfigException ex)
+        {
+            return ToolEnvelope.Errors([ex.Error]);
+        }
+    }
+
+    internal static async Task<string> StagingQueryAsync(
+        string projectDir, string sql, string? runId, int? limit, CliServices services, CancellationToken ct)
+    {
+        var effectiveLimit = limit ?? DefaultStagingLimit;
+        var invalid = new List<PzError>();
+        if (string.IsNullOrWhiteSpace(sql) || StagingQueryRunner.Normalize(sql).Length == 0)
+        {
+            invalid.Add(StagingOptions("sql takes one SELECT over the run's tables"));
+        }
+
+        if (effectiveLimit is < 1 or > StagingQueryRunner.MaxLimit)
+        {
+            invalid.Add(StagingOptions(
+                $"limit must be 1-{StagingQueryRunner.MaxLimit} (got {effectiveLimit.ToString(CultureInfo.InvariantCulture)})"));
+        }
+
+        if (runId is not null && !IsPlainRunId(runId))
+        {
+            invalid.Add(StagingOptions($"run_id takes a run id, a plain directory name under .pz/runs (got '{runId}')"));
+        }
+
+        if (invalid.Count > 0)
+        {
+            return ToolEnvelope.Errors(invalid);
+        }
+
+        try
+        {
+            var id = ResolveRunId(projectDir, runId, services, "pz_staging_query");
+            var result = await StagingQueryRunner.RunAsync(RunDir(projectDir, id), id, sql, effectiveLimit, ct)
+                .ConfigureAwait(false);
+            return ToolEnvelope.Ok(json =>
+            {
+                json.WriteStartObject("result");
+                WriteNullableString(json, "run_id", result.RunId);
+                json.WriteStartArray("columns");
+                foreach (var column in result.Columns)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("name", column.Name);
+                    json.WriteString("type", column.Type);
+                    json.WriteEndObject();
+                }
+
+                json.WriteEndArray();
+                PreviewJson.WriteRows(json, result.Rows);
+                json.WriteNumber("limit", result.Limit);
+                json.WriteBoolean("truncated", result.Truncated);
+                json.WriteEndObject();
+            });
+        }
+        catch (PzValidationException ex)
+        {
+            return ToolEnvelope.Errors(ex.Errors);
+        }
+        catch (PzConfigException ex)
+        {
+            return ToolEnvelope.Errors([ex.Error]);
+        }
+    }
+
+    /// <summary>The option rules `pz preview` applies, every break aggregated as PZ0539 naming the rule.</summary>
+    private static List<PzError> ValidatePreview(string? runId, bool fresh, int limit, int? slice, string? varsJson)
+    {
+        var errors = new List<PzError>();
+        if (fresh && runId is not null)
+        {
+            errors.Add(PreviewOptions("give run_id or fresh=true, not both"));
+        }
+
+        if (limit is < 1 or > PreviewLimits.MaxLimit)
+        {
+            errors.Add(PreviewOptions(
+                $"limit must be 1-{PreviewLimits.MaxLimit} (got {limit.ToString(CultureInfo.InvariantCulture)})"));
+        }
+
+        if (slice is { } s)
+        {
+            if (!fresh)
+            {
+                errors.Add(PreviewOptions("slice applies only with fresh=true"));
+            }
+            else if (s is < 1 or > PreviewLimits.MaxSlice)
+            {
+                errors.Add(PreviewOptions(
+                    $"slice must be 1-{PreviewLimits.MaxSlice} (got {s.ToString(CultureInfo.InvariantCulture)})"));
+            }
+        }
+
+        if (varsJson is not null && !fresh)
+        {
+            errors.Add(PreviewOptions("vars applies only with fresh=true; a run's values are already in its staging"));
+        }
+
+        if (runId is not null && !IsPlainRunId(runId))
+        {
+            errors.Add(PreviewOptions($"run_id takes a run id, a plain directory name under .pz/runs (got '{runId}')"));
+        }
+
+        return errors;
+    }
+
+    private static bool IsPlainRunId(string runId) => PlainRunId().IsMatch(runId) && runId is not ("." or "..");
+
+    /// <summary>The run to read: the one named, else the latest the state store knows. A project that has never
+    /// run has none, which is PZ0502 with the way to make one.</summary>
+    private static string ResolveRunId(string projectDir, string? runId, CliServices services, string tool)
+    {
+        if (runId is not null)
+        {
+            return runId;
+        }
+
+        var project = ProjectPhases.Load(projectDir);
+        var latest = services.CreateStateStores(project, projectDir).Artifacts.ReadLatest();
+        return latest?.RunId ?? throw new PzValidationException([new PzError(PzErrorCode.NoPriorRun,
+            $"{tool}: this project has no run to read.", null, null,
+            tool == "pz_preview"
+                ? "pass fresh=true to compute the node now, or run the project first (pz_run needs --allow-run)"
+                : "run the project first (pz_run needs --allow-run, or `pz run` in a shell), then query its staging")]);
+    }
+
+    private static string RunDir(string projectDir, string runId) => Path.Combine(projectDir, ".pz", "runs", runId);
+
+    private static void WriteNullableString(Utf8JsonWriter json, string name, string? value)
+    {
+        if (value is null)
+        {
+            json.WriteNull(name);
+        }
+        else
+        {
+            json.WriteString(name, value);
+        }
+    }
+
+    private static PzError PreviewOptions(string rule) =>
+        new(PzErrorCode.PreviewOptionsInvalid, $"pz_preview: {rule}.", null, null,
+            "fix the argument the message names; `pz_preview` reads a finished run (run_id, default the latest) or, with fresh=true, computes the node now");
+
+    private static PzError StagingOptions(string rule) =>
+        new(PzErrorCode.StagingQueryOptionsInvalid, $"pz_staging_query: {rule}.", null, null,
+            "pass one SELECT over the run's tables, named staging.<name>; `select * from duckdb_tables()` lists them");
+}

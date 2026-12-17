@@ -41,7 +41,7 @@ internal static class PreviewOutput
         }
 
         json.WriteEndArray();
-        WriteRows(json, result.Rows);
+        PreviewJson.WriteRows(json, result.Rows);
         if (result.TotalRows is { } total)
         {
             json.WriteNumber("totalRows", total);
@@ -55,39 +55,6 @@ internal static class PreviewOutput
         json.WriteBoolean("sliced", result.Sliced);
         json.WriteEndObject();
     });
-
-    /// <summary>The <c>rows</c> array: one array of cells per row, numbers and booleans as themselves, every
-    /// other value a string. Shared with <c>pz staging query</c>, whose rows are formatted the same way.</summary>
-    internal static void WriteRows(Utf8JsonWriter json, IReadOnlyList<IReadOnlyList<PreviewCell>> rows)
-    {
-        json.WriteStartArray("rows");
-        foreach (var row in rows)
-        {
-            json.WriteStartArray();
-            foreach (var cell in row)
-            {
-                switch (cell.Kind)
-                {
-                    case PreviewCellKind.Null:
-                        json.WriteNullValue();
-                        break;
-                    case PreviewCellKind.Number:
-                        json.WriteRawValue(cell.Text!, skipInputValidation: false);
-                        break;
-                    case PreviewCellKind.Boolean:
-                        json.WriteBooleanValue(cell.Text == "true");
-                        break;
-                    default:
-                        json.WriteStringValue(cell.Text);
-                        break;
-                }
-            }
-
-            json.WriteEndArray();
-        }
-
-        json.WriteEndArray();
-    }
 
     internal static string ErrorJson(PzError error) => Write(json =>
     {

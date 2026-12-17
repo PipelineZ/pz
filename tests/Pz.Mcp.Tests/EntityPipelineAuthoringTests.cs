@@ -24,6 +24,7 @@ public class EntityPipelineAuthoringTests
         InitProject = RealInitProject,
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),
         RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),
+        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for entity/pipeline authoring"),
     };
 
     /// <summary>Mirrors <c>McpCommand.InitProject</c> exactly: pre-check "directory is empty" (PZ0603)

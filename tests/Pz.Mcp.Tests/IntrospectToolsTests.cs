@@ -19,6 +19,7 @@ public class IntrospectToolsTests
         InitProject = (_, _, _) => throw new InvalidOperationException("not needed for introspect tools"),
         RunAsync = (_, _) => throw new InvalidOperationException("not needed for introspect tools"),
         RetryAsync = (_, _, _) => throw new InvalidOperationException("not needed for introspect tools"),
+        PreviewAsync = (_, _) => throw new InvalidOperationException("not needed for introspect tools"),
     };
 
     [Fact]
