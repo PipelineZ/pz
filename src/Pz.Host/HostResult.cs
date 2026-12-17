@@ -24,11 +24,14 @@ public sealed record HostMessage(HostMessageKind Kind, string Text, PzWarning? W
 /// produced; the same messages reach <see cref="OpenOptions.OnMessage"/> as they are produced, so a front
 /// end that prints as it goes and one that reads the list afterwards see the same sequence.
 /// <see cref="IsFatal"/> carries <see cref="PzValidationException.IsFatal"/> of the failure that made
-/// <see cref="Errors"/> non-empty.</summary>
+/// <see cref="Errors"/> non-empty. <see cref="Usage"/> is a refusal of the call itself that has no error code
+/// (a malformed <see cref="OpenOptions.StateUrl"/>): the bare message, which a front end words as its own
+/// usage error.</summary>
 public sealed record HostResult<T>(
-    T? Value, IReadOnlyList<PzError> Errors, IReadOnlyList<HostMessage> Messages, bool IsFatal = false)
+    T? Value, IReadOnlyList<PzError> Errors, IReadOnlyList<HostMessage> Messages, bool IsFatal = false,
+    string? Usage = null)
 {
-    public bool Ok => Errors.Count == 0;
+    public bool Ok => Errors.Count == 0 && Usage is null;
 
     /// <summary>The <see cref="HostMessageKind.Notice"/> messages, in order.</summary>
     public IEnumerable<string> Notices =>
