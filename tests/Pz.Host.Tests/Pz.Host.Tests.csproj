@@ -23,6 +23,15 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Pz.Host\Pz.Host.csproj" />
+    <!-- Pz.Host carries these privately (PrivateAssets="all" so its package does not expose them), so
+         they no longer flow to a referencing project; the tests assert on their types directly. -->
+    <ProjectReference Include="..\..\src\Pz.Core\Pz.Core.csproj" />
+    <ProjectReference Include="..\..\src\Pz.Engine\Pz.Engine.csproj" />
+    <ProjectReference Include="..\..\src\Pz.DuckDb\Pz.DuckDb.csproj" />
+    <ProjectReference Include="..\..\src\Pz.Diagnostics\Pz.Diagnostics.csproj" />
+    <ProjectReference Include="..\..\src\Pz.PackageManagement\Pz.PackageManagement.csproj" />
+    <ProjectReference Include="..\..\src\Pz.State.Http\Pz.State.Http.csproj" />
+    <ProjectReference Include="..\..\src\Pz.State.SqlServer\Pz.State.SqlServer.csproj" />
   </ItemGroup>
 
 </Project>

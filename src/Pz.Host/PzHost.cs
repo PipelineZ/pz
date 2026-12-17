@@ -12,6 +12,7 @@ namespace Pz.Host;
 
 /// <summary>What a <see cref="PzHost"/> is built over. <see cref="Time"/> null means
 /// <see cref="TimeProvider.System"/>.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record HostOptions(TimeProvider? Time = null)
 {
     /// <summary>Test seam: replaces <see cref="PzHost.OpenRegistryAsync"/>'s construction so a test can make
@@ -30,6 +31,7 @@ public sealed record HostOptions(TimeProvider? Time = null)
 /// receives each process-hosted connector's log as <c>(connection, level, message)</c>, null drops them;
 /// <see cref="OnMessage"/> receives the <see cref="HostMessageKind.Advisory"/> messages (the
 /// <c>--no-lock-check</c> notice, a connector package's own <c>warn</c>) as they happen, null drops them.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record RegistryOptions(
     bool NoLockCheck = false, string? RunId = null,
     HostTelemetry? Telemetry = null,
@@ -39,6 +41,7 @@ public sealed record RegistryOptions(
 /// <summary>A connector registry and the connector hosts it spawned. Disposing the lease shuts those
 /// hosts down and removes the temp socket root made for them; <see cref="Hosts"/> is null when every
 /// declared connector is builtin.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed class RegistryLease : IAsyncDisposable
 {
     internal RegistryLease(ConnectorRegistry registry, ConnectorHosts? hosts)
@@ -63,6 +66,7 @@ public sealed class RegistryLease : IAsyncDisposable
 /// <summary>The composition root the CLI and the MCP server share: connector registry construction and
 /// state-backend resolution, project open/compile/validate/plan. It never writes to the console: what a
 /// front end must tell its user arrives as <see cref="HostMessage"/>s.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed partial class PzHost
 {
     private readonly TimeProvider _time;

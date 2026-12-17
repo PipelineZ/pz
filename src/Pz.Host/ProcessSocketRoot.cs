@@ -13,6 +13,7 @@ namespace Pz.Host;
 /// leftovers are collected with the run rather than accumulating in the system temp directory. A verb
 /// with no run (<c>pz validate</c>, <c>pz plan</c>, <c>pz connectors</c>, <c>pz mcp</c>) still opens
 /// connectors, so it gets a temp directory the caller owns and deletes.</para></summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public static class ProcessSocketRoot
 {
     /// <summary>Longest root that can still serve a connector. A unix domain socket's path lives in

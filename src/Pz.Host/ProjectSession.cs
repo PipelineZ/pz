@@ -23,6 +23,7 @@ namespace Pz.Host;
 /// variable (a malformed one is <see cref="HostResult{T}.Usage"/>). <see cref="RecordPhases"/> makes the session
 /// time its own load and compile, for the run that adopts them (`pz run`); without it a run's load and compile
 /// are not timed.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record OpenOptions(
     IReadOnlyDictionary<string, object?>? VarOverrides = null,
     Func<PzError, PzError>? RewriteLoadError = null,
@@ -33,27 +34,33 @@ public sealed record OpenOptions(
 /// <summary><see cref="Anchor"/> applies the project-directory anchor before compiling (what `pz plan` does):
 /// every node carries its connection's config, so a caller that opens connectors from the DAG needs the anchor
 /// in the DAG, not only in the project.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record CompileOptions(bool Anchor = false);
 
 /// <summary>A compiled project. <see cref="Project"/> is anchored exactly when
 /// <see cref="CompileOptions.Anchor"/> was set.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record CompiledProject(PzProject Project, CompiledDag Dag);
 
 /// <summary>Tiers 3-5 of `pz validate`: <see cref="Connect"/> adds tier 5 (live connectivity and schema
 /// drift); <see cref="WriteSchemaCache"/> persists what tier 5 fetched to <c>.pz/target/schemas.json</c>.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record ValidateOptions(bool Connect, bool NoLockCheck = false, bool WriteSchemaCache = false);
 
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record ValidationReport(
     int Pipelines, int ConnectionsChecked, IReadOnlyList<string> UndeclaredDatasets);
 
 /// <summary>`pz plan`'s input. <see cref="Names"/>, <see cref="Select"/> and <see cref="All"/> choose the
 /// effective set exactly as `pz run` would (see <see cref="RunSelection"/>), without gating a bare
 /// multi-flow project.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record PlanOptions(string[]? Names = null, string? Select = null, bool All = false, bool NoLockCheck = false);
 
 /// <summary><see cref="Plan"/> always covers the full project; <see cref="Rows"/> is the part a selection
 /// narrows it to, and <see cref="FilteredBySelection"/> says whether one did. <see cref="Project"/> is the
 /// anchored project the plan was made over.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record PlanReport(
     PzProject Project, CompiledDag FullDag, ExecutionPlan Plan, IReadOnlyList<PlannedNode> Rows,
     bool FilteredBySelection);
@@ -61,6 +68,7 @@ public sealed record PlanReport(
 /// <summary>One loaded project and everything derived from it. Holds no unmanaged resource: the run lock, the
 /// staging database and the connector hosts live exactly as long as a <see cref="RunAsync"/> call, so
 /// <see cref="DisposeAsync"/> is a no-op, there so callers already <c>await using</c> a session.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed class ProjectSession : IAsyncDisposable
 {
     private readonly PzHost _host;

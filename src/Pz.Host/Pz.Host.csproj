@@ -1,39 +1,55 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <Import Project="PzHost.Dependencies.props" />
+
   <PropertyGroup>
-    <!-- The composition root the CLI and the MCP server share: it builds the connector registry and
-         resolves the state backend, and never writes to the console beyond the advisory lines its
-         callers have always seen. Internal assembly for now (ships inside the Pz.Cli tool package). -->
-    <IsPackable>false</IsPackable>
+    <Description>The in-process host behind the pz CLI and MCP server: open, compile, validate, plan and run a PipelineZ project, analyze it into a manifest, from .NET. Experimental (PZHOST001). Carries the engine and builtin connectors as private assemblies.</Description>
+    <!-- Every public type here is [Experimental("PZHOST001")]: the surface is real once published, so a
+         consumer opts in by suppressing the diagnostic. The compiler does report it for use inside the
+         declaring assembly too, so Host suppresses it for itself. -->
+    <NoWarn>$(NoWarn);PZHOST001</NoWarn>
+    <!-- The carried project assemblies (everything the ProjectReferences below mark PrivateAssets="all")
+         are copied into lib/ by _PzPackCarriedAssemblies; their third-party packages are declared in
+         PzHost.Dependencies.props because PrivateAssets="all" hides them from the nuspec too. -->
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PzPackCarriedAssemblies</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Pz.Core\Pz.Core.csproj" />
-    <ProjectReference Include="..\Pz.Engine\Pz.Engine.csproj" />
-    <ProjectReference Include="..\Pz.DuckDb\Pz.DuckDb.csproj" />
-    <ProjectReference Include="..\Pz.Diagnostics\Pz.Diagnostics.csproj" />
+    <!-- Own README instead of the repo-root one Directory.Build.props packs (same in-package path). -->
+    <None Remove="..\..\README.md" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pz.Core\Pz.Core.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Pz.Engine\Pz.Engine.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Pz.DuckDb\Pz.DuckDb.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Pz.Diagnostics\Pz.Diagnostics.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Pz.Contracts\Pz.Contracts.csproj" />
+    <!-- Real package dependencies (published ids), not carried: Contracts is the shape consumers read;
+         Abstractions and Toolkit are what the carried connectors compile against. -->
     <ProjectReference Include="..\Pz.Connectors.Abstractions\Pz.Connectors.Abstractions.csproj" />
-    <ProjectReference Include="..\Pz.PackageManagement\Pz.PackageManagement.csproj" />
+    <ProjectReference Include="..\Pz.Connectors.Toolkit\Pz.Connectors.Toolkit.csproj" />
+    <ProjectReference Include="..\Pz.PackageManagement\Pz.PackageManagement.csproj" PrivateAssets="all" />
     <!-- The state backends are composed directly, not through the connector ABI: management verbs
          (`pz state show`) must work without package restore. -->
-    <ProjectReference Include="..\Pz.State.Http\Pz.State.Http.csproj" />
-    <ProjectReference Include="..\Pz.State.SqlServer\Pz.State.SqlServer.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.LocalFiles\Pz.Connector.LocalFiles.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.MySql\Pz.Connector.MySql.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.S3\Pz.Connector.S3.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.Postgres\Pz.Connector.Postgres.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.Sqlite\Pz.Connector.Sqlite.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.DuckDb\Pz.Connector.DuckDb.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.DuckLake\Pz.Connector.DuckLake.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.Quack\Pz.Connector.Quack.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.MotherDuck\Pz.Connector.MotherDuck.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.Iceberg\Pz.Connector.Iceberg.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.SqlServer\Pz.Connector.SqlServer.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.AzureBlob\Pz.Connector.AzureBlob.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.Gcs\Pz.Connector.Gcs.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.Http\Pz.Connector.Http.csproj" />
-    <ProjectReference Include="..\..\connectors\Pz.Connector.Sftp\Pz.Connector.Sftp.csproj" />
+    <ProjectReference Include="..\Pz.State.Http\Pz.State.Http.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Pz.State.SqlServer\Pz.State.SqlServer.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.LocalFiles\Pz.Connector.LocalFiles.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.MySql\Pz.Connector.MySql.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.S3\Pz.Connector.S3.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Postgres\Pz.Connector.Postgres.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Sqlite\Pz.Connector.Sqlite.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.DuckDb\Pz.Connector.DuckDb.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.DuckLake\Pz.Connector.DuckLake.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Quack\Pz.Connector.Quack.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.MotherDuck\Pz.Connector.MotherDuck.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Iceberg\Pz.Connector.Iceberg.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.SqlServer\Pz.Connector.SqlServer.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.AzureBlob\Pz.Connector.AzureBlob.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Gcs\Pz.Connector.Gcs.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Http\Pz.Connector.Http.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\connectors\Pz.Connector.Sftp\Pz.Connector.Sftp.csproj" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
@@ -59,5 +75,15 @@
     <InternalsVisibleTo Include="Pz.Cli.Tests" />
     <InternalsVisibleTo Include="Pz.Mcp.Tests" />
   </ItemGroup>
+
+  <!-- Copies the first-party project assemblies the Host project references (directly or through the
+       carried projects) into lib/<tfm>/, except the ones that are real package dependencies. -->
+  <Target Name="_PzPackCarriedAssemblies" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <_PzCarried Include="@(ReferencePath)"
+                  Condition="'%(ReferencePath.ReferenceSourceTarget)' == 'ProjectReference' and '%(ReferencePath.Filename)' != 'Pz.Contracts' and '%(ReferencePath.Filename)' != 'Pz.Connectors.Abstractions' and '%(ReferencePath.Filename)' != 'Pz.Connectors.Toolkit'" />
+      <TfmSpecificPackageFile Include="@(_PzCarried)" PackagePath="lib/$(TargetFramework)/" />
+    </ItemGroup>
+  </Target>
 
 </Project>

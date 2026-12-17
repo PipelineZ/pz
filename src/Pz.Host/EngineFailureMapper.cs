@@ -11,6 +11,7 @@ namespace Pz.Host;
 /// misreading a network hiccup as "check your disk") replaces the real error. Anything that is not one
 /// of these three exact shapes stays PZ0500 with its own message: a defect in pz must stay a fatal error
 /// with the information needed to report it, not a friendly guess.</para></summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public static class EngineFailureMapper
 {
     // POSIX ENOSPC (no space left on device): .NET on Linux/macOS keeps the raw errno as the

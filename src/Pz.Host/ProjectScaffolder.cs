@@ -8,6 +8,7 @@ namespace Pz.Host;
 
 /// <summary>What a scaffold made: the project's sanitized name (what project.yml's <c>name:</c> says) and the
 /// absolute directory it was written into.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record ScaffoldOutcome(string ProjectName, string TargetDir);
 
 /// <summary>Scaffolds a new project from the embedded <c>Templates/**</c> resources (the single source of truth;

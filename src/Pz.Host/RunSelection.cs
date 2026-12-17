@@ -10,6 +10,7 @@ namespace Pz.Host;
 /// 2+-component project (PZ0215) while `plan` stays ungated. Throws
 /// <see cref="PzValidationException"/> — callers wrap this in their own error-printing/exit-code
 /// convention.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public static class RunSelection
 {
     /// <summary>`pz test`'s --select-only path (no positional-name surface): a null/blank

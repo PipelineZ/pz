@@ -2,12 +2,14 @@ using Pz.PackageManagement.ProcessHosting;
 
 namespace Pz.Host;
 
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public enum TelemetryProtocol { Grpc, HttpProtobuf }
 
 /// <summary>Where a run's telemetry goes. gRPC uses one <see cref="Endpoint"/> for both signals, as before 0.9.1;
 /// http/protobuf uses full per-signal URLs (no <c>/v1/...</c> appended) and may carry a headers file that is re-read
 /// before every export, so a caller can refresh a token while the run is going. The host only hands these to the
 /// connector processes it spawns; the caller owns the exporters of its own process.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record TelemetryOptions(
     TelemetryProtocol Protocol, Uri? Endpoint, Uri? TracesEndpoint, Uri? MetricsEndpoint, string? HeadersFile)
 {

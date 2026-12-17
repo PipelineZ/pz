@@ -6,6 +6,7 @@ namespace Pz.Host;
 /// <summary>Parses a front end's raw <c>--vars</c> JSON object into the override map
 /// <c>ProjectLoader.Load</c> consumes. A non-object root and non-JSON text both surface as one
 /// <see cref="PzValidationException"/> (PZ0102): the only exception type every caller already handles.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public static class VarOverrides
 {
     public static Dictionary<string, object?>? Parse(string? json)
