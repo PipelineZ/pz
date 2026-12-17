@@ -81,6 +81,28 @@ public class ServerRoundTripTests
         Assert.Equal(allowRun, names.Contains("pz_retry"));
         Assert.Equal(allowRun, names.Contains("pz_run_results"));
         Assert.Contains("pz_runs", names);
+        Assert.Contains("pz_explain", names);
+    }
+
+    [Fact]
+    public async Task Explain_round_trips_a_code_and_the_whole_catalog_and_publishes_an_optional_code()
+    {
+        await using var client = await Connect(allowRun: false);
+        var tool = (await client.ListToolsAsync()).Single(t => t.Name == "pz_explain");
+        Assert.Equal(["code"], tool.JsonSchema.GetProperty("properties").EnumerateObject().Select(x => x.Name));
+        Assert.False(tool.JsonSchema.TryGetProperty("required", out var required) && required.GetArrayLength() > 0);
+
+        var one = await client.CallToolAsync("pz_explain", new Dictionary<string, object?> { ["code"] = "0214" });
+        using var oneDoc = System.Text.Json.JsonDocument.Parse(((ModelContextProtocol.Protocol.TextContentBlock)one.Content[0]).Text);
+        Assert.Equal("PZ0214", oneDoc.RootElement.GetProperty("result").GetProperty("code").GetString());
+
+        var all = await client.CallToolAsync("pz_explain", new Dictionary<string, object?>());
+        using var allDoc = System.Text.Json.JsonDocument.Parse(((ModelContextProtocol.Protocol.TextContentBlock)all.Content[0]).Text);
+        Assert.True(allDoc.RootElement.GetProperty("result").GetProperty("codes").GetArrayLength() > 100);
+
+        var bad = await client.CallToolAsync("pz_explain", new Dictionary<string, object?> { ["code"] = "PZ0100" });
+        using var badDoc = System.Text.Json.JsonDocument.Parse(((ModelContextProtocol.Protocol.TextContentBlock)bad.Content[0]).Text);
+        Assert.False(badDoc.RootElement.GetProperty("ok").GetBoolean());
     }
 
     [Fact]

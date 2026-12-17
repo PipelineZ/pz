@@ -28,6 +28,12 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   effects (`.pz/target`, `plan.json`) are as in text mode. `ls` returns `{nodes:[{id,name,kind,dependsOn,tags,file}]}`
   in topological order; `connectors` returns `{connectors:[{name,package,version,builtin,sdk,capabilities,tiers}]}`;
   `state show <key> --json` keeps only that key's entries.
+- **`pz explain <code>` and `pz_explain`: every error code, offline.** `pz explain PZ0214` (also `pz0214` or `0214`)
+  prints the code's name, area, and what triggers it and how to fix it; `--all` lists every code, and `--json` prints the
+  MCP envelope (`result: {code,name,area,description}`, or `{codes:[...]}` for `--all`). `pz_explain(code?)` is the
+  same lookup over MCP, always registered; with no `code` it returns the whole catalog. An unknown code is PZ0613 with
+  the nearest code suggested (exit 2). The catalog is generated from `PzErrorCode.cs`, whose 26 undescribed codes now
+  have descriptions.
 
 ## [0.24.0] - 2026-12-07
 

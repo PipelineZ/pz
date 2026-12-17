@@ -203,6 +203,38 @@ public sealed class JsonOutputTests : IDisposable
         AssertErrorEnvelope(missing);
     }
 
+    [Theory]
+    [InlineData("PZ0214")]
+    [InlineData("pz0214")]
+    [InlineData("0214")]
+    public void Explain_json_returns_the_catalog_entry_for_any_spelling_of_a_code(string input)
+    {
+        var (exit, root) = Run("explain", input, "--json");
+
+        Assert.Equal(ExitCodes.Ok, exit);
+        var result = root.GetProperty("result");
+        Assert.Equal("PZ0214", result.GetProperty("code").GetString());
+        Assert.Equal("semantic", result.GetProperty("area").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(result.GetProperty("name").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(result.GetProperty("description").GetString()));
+    }
+
+    [Fact]
+    public void Explain_all_json_dumps_the_catalog_and_an_unknown_code_exits_two_with_a_suggestion()
+    {
+        var (exit, root) = Run("explain", "--all", "--json");
+        Assert.Equal(ExitCodes.Ok, exit);
+        Assert.True(root.GetProperty("result").GetProperty("codes").GetArrayLength() > 100);
+
+        var (badExit, bad) = Run("explain", "PZ0215x", "--json");
+        Assert.Equal(ExitCodes.ConfigError, badExit);
+        AssertErrorEnvelope(bad);
+
+        var (nearExit, near) = Run("explain", "PZ0100", "--json");
+        Assert.Equal(ExitCodes.ConfigError, nearExit);
+        Assert.Contains("did you mean PZ0101", near.GetProperty("errors")[0].GetProperty("next_step").GetString());
+    }
+
     private static void AssertErrorEnvelope(JsonElement root)
     {
         Assert.False(root.GetProperty("ok").GetBoolean());
