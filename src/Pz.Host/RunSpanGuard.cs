@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using Pz.Diagnostics.Otel;
 
-namespace Pz.Cli.Otel;
+namespace Pz.Host;
 
 /// <summary>Gives the run span its outcome. A run that reaches <see cref="Complete"/> carries its status and node
 /// counts; <see cref="Finish"/> marks the run as having reached its terminal snapshot. A run that leaves the run

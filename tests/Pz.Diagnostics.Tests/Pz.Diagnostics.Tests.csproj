@@ -16,6 +16,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Golden NDJSON fixture for JsonRendererTests (byte-compare); PZ_UPDATE_GOLDEN=1 regenerates it
+         in the source tree (see JsonRendererTests.SourceTreeDir), same convention as
+         Pz.Core.Tests/Artifacts/GoldenCompileTests. -->
+    <Content Include="Golden\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Pz.Engine\Pz.Engine.csproj" />
     <ProjectReference Include="..\..\src\Pz.Diagnostics\Pz.Diagnostics.csproj" />
   </ItemGroup>
 

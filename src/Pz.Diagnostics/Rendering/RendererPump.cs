@@ -1,6 +1,6 @@
 using Pz.Diagnostics.Events;
 
-namespace Pz.Cli.Rendering;
+namespace Pz.Diagnostics.Rendering;
 
 /// <summary>Single reader task over a <see cref="RunEventBus"/>: reads events in publish order and
 /// dispatches each one to a chosen <see cref="IEventRenderer"/>. Started once per run (composition root:

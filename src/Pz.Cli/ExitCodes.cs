@@ -29,7 +29,7 @@ public static class ExitCodes
     /// one cancelled during setup, before the dispatcher existed to turn it into skipped nodes (<see
     /// cref="Pz.Cli.Commands.RunCommand.ExecuteRun"/>'s own catch). Also reserved for an unanticipated
     /// exception that escaped every verb's own handling (generic PZ0500, or one of <see
-    /// cref="Pz.Cli.Commands.EngineFailureMapper"/>'s more specific codes).</summary>
+    /// cref="Pz.Host.EngineFailureMapper"/>'s more specific codes).</summary>
     public const int Fatal = 3;
 
     /// <summary>The exit code for a plan that failed: <see cref="Fatal"/> when the planner found something that is

@@ -1,3 +1,4 @@
+using Pz.Diagnostics.Rendering;
 using Pz.Cli.Rendering;
 using Pz.Core.Model;
 using Pz.Engine.Artifacts;

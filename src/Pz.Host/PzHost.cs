@@ -1,6 +1,8 @@
+using Pz.Core.Dag;
 using Pz.Core.Loading;
 using Pz.Core.Model;
 using Pz.Core.Validation;
+using Pz.Diagnostics.Otel;
 using Pz.Engine.Execution;
 using Pz.PackageManagement.Hosting;
 using Pz.PackageManagement.ProcessHosting;
@@ -14,6 +16,10 @@ public sealed record HostOptions(TimeProvider? Time = null)
     /// <summary>Test seam: replaces <see cref="PzHost.OpenRegistryAsync"/>'s construction so a test can make
     /// the registry throw or return a fake. Internal on purpose; production code never sets it.</summary>
     internal Func<PzProject, string, RegistryOptions?, CancellationToken, Task<RegistryLease>>? RegistryFactory { get; init; }
+
+    /// <summary>Test seam: wraps the state seams every <see cref="PzHost.OpenState(PzProject, string, string?, CancellationToken)"/>
+    /// hands out, so a test can record the order a run writes its artifacts in.</summary>
+    internal Func<StateStores, StateStores>? StateDecorator { get; init; }
 }
 
 /// <summary>How the connector registry is opened. <see cref="NoLockCheck"/> skips pz.lock.json drift
@@ -60,11 +66,13 @@ public sealed class PzHost
 {
     private readonly TimeProvider _time;
     private readonly Func<PzProject, string, RegistryOptions?, CancellationToken, Task<RegistryLease>>? _registryFactory;
+    private readonly Func<StateStores, StateStores>? _stateDecorator;
 
     public PzHost(HostOptions? options = null)
     {
         _time = options?.Time ?? TimeProvider.System;
         _registryFactory = options?.RegistryFactory;
+        _stateDecorator = options?.StateDecorator;
     }
 
     internal TimeProvider Time => _time;
@@ -74,12 +82,23 @@ public sealed class PzHost
     /// <see cref="OpenOptions.RewriteLoadError"/> has seen each error; any other exception propagates.</summary>
     public HostResult<ProjectSession> Open(string projectDir, OpenOptions? options = null)
     {
-        var env = ProjectSession.SnapshotEnvironment();
+        var phases = options?.RecordPhases == true ? new RunPhaseClock(TimeProvider.System) : null;
         try
         {
-            var project = ProjectLoader.Load(projectDir, env, options?.VarOverrides);
+            Dictionary<string, string> env;
+            PzProject project;
+            using (phases?.Begin(RunPhaseClock.Load))
+            {
+                env = ProjectSession.SnapshotEnvironment();
+                project = ProjectLoader.Load(projectDir, env, options?.VarOverrides);
+                if (!StateUrlOverride.TryApply(project, options?.StateUrl, env, out project, out var stateUrlError))
+                {
+                    return new HostResult<ProjectSession>(null, [], [], Usage: stateUrlError);
+                }
+            }
+
             return new HostResult<ProjectSession>(
-                new ProjectSession(this, project, projectDir, env, options?.OnMessage), [], []);
+                new ProjectSession(this, project, projectDir, env, options?.OnMessage, phases), [], []);
         }
         catch (PzValidationException ex)
         {
@@ -88,6 +107,18 @@ public sealed class PzHost
                 : ex.Errors;
             return new HostResult<ProjectSession>(null, errors, [], ex.IsFatal);
         }
+    }
+
+    /// <summary>Temporary: a session over a project somebody else already loaded, anchored and compiled, for the
+    /// verbs (`retry`, `test`, `pz mcp`) that resolve their own selection and reach <see cref="ProjectSession.RunAsync"/>
+    /// through <c>RunCommand.ExecuteRun</c>. Removed when those verbs open and compile through <see cref="Open"/>.</summary>
+    public ProjectSession OpenCompiled(
+        PzProject project, CompiledDag dag, string projectDir, Action<HostMessage>? onMessage = null)
+    {
+        var session = new ProjectSession(
+            this, project, projectDir, ProjectSession.SnapshotEnvironment(), onMessage);
+        session.SeedCompiled(new CompiledProject(project, dag));
+        return session;
     }
 
     /// <summary>Builtins plus the restored external connectors (drift check, PZ0360 runtime check, PCP host
@@ -114,12 +145,14 @@ public sealed class PzHost
     /// HTTP state endpoint.</summary>
     public StateStores OpenState(
         PzProject project, string projectDir, string? runId = null, CancellationToken ct = default) =>
-        StateStoreFactory.Create(project, projectDir, _time, runId, ct);
+        Decorated(StateStoreFactory.Create(project, projectDir, _time, runId, ct));
 
     /// <summary>The same composition from just the state config, for verbs that must not load a whole
     /// project to reach the state store (`pz state`, `pz runs`, `pz clean`).</summary>
     public StateStores OpenState(
         StateConfig state, string projectName, IReadOnlyList<ConnectionDef> connections, string projectDir,
         string? runId = null, CancellationToken ct = default) =>
-        StateStoreFactory.Create(state, projectName, connections, projectDir, _time, runId, ct);
+        Decorated(StateStoreFactory.Create(state, projectName, connections, projectDir, _time, runId, ct));
+
+    private StateStores Decorated(StateStores stores) => _stateDecorator?.Invoke(stores) ?? stores;
 }

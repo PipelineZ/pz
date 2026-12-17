@@ -1,3 +1,4 @@
+using Pz.Host;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Pz.Cli.Commands;
@@ -17,16 +18,16 @@ public sealed class TraceParentTests
     [Fact]
     public void Unset_resolves_to_null_without_a_note()
     {
-        Assert.Null(RunCommand.ResolveTraceParent(null, null, out var note));
+        Assert.Null(RunTrace.ResolveTraceParent(null, null, out var note));
         Assert.Null(note);
-        Assert.Null(RunCommand.ResolveTraceParent("  ", "k=v", out note));
+        Assert.Null(RunTrace.ResolveTraceParent("  ", "k=v", out note));
         Assert.Null(note);
     }
 
     [Fact]
     public void A_valid_traceparent_resolves_to_its_trace_and_parent_span()
     {
-        var context = RunCommand.ResolveTraceParent($" {Valid} ", "vendor=x", out var note);
+        var context = RunTrace.ResolveTraceParent($" {Valid} ", "vendor=x", out var note);
 
         Assert.Null(note);
         Assert.NotNull(context);
@@ -43,7 +44,7 @@ public sealed class TraceParentTests
     [InlineData("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01")]
     public void An_invalid_traceparent_is_ignored_with_a_note(string value)
     {
-        Assert.Null(RunCommand.ResolveTraceParent(value, null, out var note));
+        Assert.Null(RunTrace.ResolveTraceParent(value, null, out var note));
         Assert.NotNull(note);
         Assert.Contains("TRACEPARENT", note, StringComparison.Ordinal);
     }
@@ -54,8 +55,8 @@ public sealed class TraceParentTests
         var seen = new ConcurrentBag<Activity>();
         using var listener = Listen(seen);
 
-        var parent = RunCommand.ResolveTraceParent(Valid, null, out _);
-        using (RunCommand.StartRunActivity(parent)) { }
+        var parent = RunTrace.ResolveTraceParent(Valid, null, out _);
+        using (RunTrace.StartRunActivity(parent)) { }
 
         var run = Assert.Single(seen, a => a.TraceId.ToHexString() == TraceId);
         Assert.Equal("run", run.OperationName);
@@ -68,7 +69,7 @@ public sealed class TraceParentTests
         var seen = new ConcurrentBag<Activity>();
         using var listener = Listen(seen);
 
-        using var run = RunCommand.StartRunActivity(null);
+        using var run = RunTrace.StartRunActivity(null);
 
         Assert.NotNull(run);
         Assert.Equal(default, run!.ParentSpanId);

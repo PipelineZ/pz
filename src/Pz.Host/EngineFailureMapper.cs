@@ -1,9 +1,9 @@
 using Pz.Core.Validation;
 
-namespace Pz.Cli.Commands;
+namespace Pz.Host;
 
 /// <summary>Fingerprints an exception that escaped ordinary command handling (`pz run`, `pz retry`,
-/// `pz test`, `pz connector test`, and the `pz mcp` tools that share <see cref="RunCommand.ExecuteRun"/>)
+/// `pz test`, `pz connector test`, and the `pz mcp` tools that share the run composition)
 /// into one of three local I/O failures with a next step, instead of forwarding the raw .NET exception
 /// text under the generic <see cref="PzErrorCode.UnexpectedEngineFailure"/> (PZ0500).
 ///

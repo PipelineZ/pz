@@ -1,3 +1,4 @@
+using Pz.Diagnostics.Rendering;
 using Pz.Diagnostics.Events;
 using Spectre.Console;
 

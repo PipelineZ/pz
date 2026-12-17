@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using Pz.Cli.Rendering;
+using Pz.Diagnostics.Rendering;
 using Pz.Diagnostics.Events;
 
-namespace Pz.Cli.Tests.Rendering;
+namespace Pz.Diagnostics.Tests.Rendering;
 
 /// <summary>Golden NDJSON coverage: a scripted
 /// RunStarted -&gt; 2x(NodeStarted/Progress/Completed) -&gt; a bare partition-stats NodeCompleted
@@ -17,7 +17,7 @@ namespace Pz.Cli.Tests.Rendering;
 public class JsonRendererTests
 {
     private static string SourceTreeDir([CallerFilePath] string thisFile = "") =>
-        Path.GetDirectoryName(Path.GetDirectoryName(thisFile))!; // tests/Pz.Cli.Tests
+        Path.GetDirectoryName(Path.GetDirectoryName(thisFile))!; // tests/Pz.Diagnostics.Tests
 
     private static RunEvent[] ScriptedSequence()
     {

@@ -5,6 +5,7 @@ using Pz.Core.Loading;
 using Pz.Core.Model;
 using Pz.Core.Templating;
 using Pz.Core.Validation;
+using Pz.Diagnostics.Otel;
 using Pz.DuckDb;
 using Pz.Engine.Artifacts;
 using Pz.Engine.Dispatch;
@@ -17,11 +18,17 @@ namespace Pz.Host;
 /// <summary>How <see cref="PzHost.Open"/> loads. <see cref="VarOverrides"/> are already parsed (the CLI and
 /// the MCP server word a bad <c>vars</c> differently, so each parses its own). <see cref="RewriteLoadError"/>
 /// lets a front end rephrase a load error's hint for its audience. <see cref="OnMessage"/> receives every
-/// message the session produces, at the moment it is produced.</summary>
+/// message the session produces, at the moment it is produced. <see cref="StateUrl"/> is an explicit
+/// <c>--state-url</c>: it outranks project.yml's <c>state:</c> block and every inherited <c>PZ_STATE_*</c>
+/// variable (a malformed one is <see cref="HostResult{T}.Usage"/>). <see cref="RecordPhases"/> makes the session
+/// time its own load and compile, for the run that adopts them (`pz run`); without it a run's load and compile
+/// are not timed.</summary>
 public sealed record OpenOptions(
     IReadOnlyDictionary<string, object?>? VarOverrides = null,
     Func<PzError, PzError>? RewriteLoadError = null,
-    Action<HostMessage>? OnMessage = null);
+    Action<HostMessage>? OnMessage = null,
+    string? StateUrl = null,
+    bool RecordPhases = false);
 
 /// <summary><see cref="Anchor"/> applies the project-directory anchor before compiling (what `pz plan` does):
 /// every node carries its connection's config, so a caller that opens connectors from the DAG needs the anchor
@@ -51,7 +58,8 @@ public sealed record PlanReport(
     PzProject Project, CompiledDag FullDag, ExecutionPlan Plan, IReadOnlyList<PlannedNode> Rows,
     bool FilteredBySelection);
 
-/// <summary>One loaded project and everything derived from it. Holds no unmanaged resource yet:
+/// <summary>One loaded project and everything derived from it. Holds no unmanaged resource: the run lock, the
+/// staging database and the connector hosts live exactly as long as a <see cref="RunAsync"/> call, so
 /// <see cref="DisposeAsync"/> is a no-op, there so callers already <c>await using</c> a session.</summary>
 public sealed class ProjectSession : IAsyncDisposable
 {
@@ -62,14 +70,27 @@ public sealed class ProjectSession : IAsyncDisposable
 
     internal ProjectSession(
         PzHost host, PzProject project, string projectDir, IReadOnlyDictionary<string, string> env,
-        Action<HostMessage>? onMessage)
+        Action<HostMessage>? onMessage, RunPhaseClock? phases = null)
     {
         _host = host;
         Project = project;
         ProjectDir = projectDir;
         _env = env;
         _onMessage = onMessage;
+        Phases = phases;
     }
+
+    internal PzHost Host => _host;
+
+    internal Action<HostMessage>? OnMessage => _onMessage;
+
+    /// <summary>The clock that timed this session's load and compile, when it was opened with
+    /// <see cref="OpenOptions.RecordPhases"/>; a run adopts it.</summary>
+    internal RunPhaseClock? Phases { get; }
+
+    /// <summary>Records <paramref name="compiled"/> as this session's anchored compile, for a session built over a
+    /// project somebody else already loaded and compiled.</summary>
+    internal void SeedCompiled(CompiledProject compiled) => _compiled[true] = (compiled, []);
 
     /// <summary>The project as loaded, NOT anchored.</summary>
     public PzProject Project { get; }
@@ -122,14 +143,19 @@ public sealed class ProjectSession : IAsyncDisposable
 
         try
         {
-            var project = anchor ? Anchored(Project) : Project;
-            var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), _host.Time.GetUtcNow())
-            {
-                Env = _env,
-            };
+            PzProject project;
+            CompiledDag dag;
             var notices = new List<string>();
-            using var sqlAst = new DuckDbSqlAstReader();
-            var dag = DagCompiler.Compile(project, renderCtx, notices, sqlAst);
+            using (Phases?.Begin(RunPhaseClock.Compile))
+            {
+                project = anchor ? Anchored(Project) : Project;
+                var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), _host.Time.GetUtcNow())
+                {
+                    Env = _env,
+                };
+                using var sqlAst = new DuckDbSqlAstReader();
+                dag = DagCompiler.Compile(project, renderCtx, notices, sqlAst);
+            }
 
             var messages = new List<HostMessage>();
             DeliverWarnings(messages, dag.Warnings);
@@ -292,6 +318,24 @@ public sealed class ProjectSession : IAsyncDisposable
         {
             return Failed<PlanReport>(ex.Errors, messages, ex.IsFatal);
         }
+    }
+
+    /// <summary>Executes the project: the implicit pre-run dry-compile, the selection, then the run itself, whose
+    /// finalisation order is load-bearing (the terminal run-results snapshot is the last durable action, after
+    /// retention, the renderer drain, watermark and sync-state advancement). Compiles anchored when the caller has
+    /// not. What the run says besides errors arrives in <see cref="HostResult{T}.Messages"/> and, as it is raised,
+    /// at <see cref="OpenOptions.OnMessage"/>. <paramref name="observer"/> receives the run's events.
+    /// Cancellation is the caller's to report: it escapes as <see cref="OperationCanceledException"/>.</summary>
+    public async Task<HostResult<RunOutcome>> RunAsync(RunRequest request, RunObserver? observer, CancellationToken ct)
+    {
+        var compile = Compile(new CompileOptions(Anchor: true));
+        if (compile.Value is not { } compiled)
+        {
+            return new HostResult<RunOutcome>(
+                new RunOutcome(null, RunExit.Refused, null, []), compile.Errors, [], compile.IsFatal);
+        }
+
+        return await RunExecutor.ExecuteAsync(this, compiled, request, observer, ct).ConfigureAwait(false);
     }
 
     /// <summary>Writes <c>.pz/target/manifest.json</c> for <paramref name="nodes"/> of <paramref name="compiled"/>.</summary>

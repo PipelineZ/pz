@@ -11,7 +11,7 @@ namespace Pz.State.SqlServer;
 /// <summary>Persists the run-event stream into
 /// <c>{schema}.run_events</c>, batched and bounded so it can never stall the engine.
 ///
-/// **Not an <c>IEventRenderer</c>.** That interface lives in <c>Pz.Cli.Rendering</c>; this project
+/// **Not an <c>IEventRenderer</c>.** That interface lives in <c>Pz.Diagnostics.Rendering</c>; this project
 /// references only <c>Pz.Core</c>/<c>Pz.Engine</c>, so implementing it here would invert the
 /// strictly-downward layering rule. This is instead a plain sink -- <see cref="Write"/> plus
 /// <see cref="IAsyncDisposable"/> -- that the composition site inside <c>Pz.Cli</c> wraps in a
@@ -42,7 +42,7 @@ namespace Pz.State.SqlServer;
 /// outright failing. Together these are what keep a run's shutdown -- Ctrl-C included -- from hanging
 /// for minutes behind a broken or unreachable event store.
 ///
-/// **Payload shape.** <c>event</c>/<c>payload</c> mirror <c>Pz.Cli.Rendering.JsonRenderer</c>'s
+/// **Payload shape.** <c>event</c>/<c>payload</c> mirror <c>Pz.Diagnostics.Rendering.JsonRenderer</c>'s
 /// snake_case event names and camelCase per-event fields, so a consumer reading both the stdout NDJSON
 /// stream and this table never has to learn two shapes. Both call the same
 /// <see cref="Pz.Diagnostics.Events.RunEventFields"/>, which lives in the one BCL-only project that
@@ -423,7 +423,7 @@ public sealed class SqlEventSink : IAsyncDisposable
 
     /// <summary>The event-name mapping and per-event field writer live in
     /// <see cref="RunEventFields"/> -- a single source of truth both this sink and
-    /// <c>Pz.Cli.Rendering.JsonRenderer</c> call, so persisted rows and stdout NDJSON cannot drift
+    /// <c>Pz.Diagnostics.Rendering.JsonRenderer</c> call, so persisted rows and stdout NDJSON cannot drift
     /// apart.</summary>
     private static string SerializePayload(RunEvent evt)
     {

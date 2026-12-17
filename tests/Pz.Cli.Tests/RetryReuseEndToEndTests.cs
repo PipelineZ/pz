@@ -1,3 +1,4 @@
+using Pz.Diagnostics.Rendering;
 using System.Text.Json;
 using Pz.Cli;
 using Pz.Cli.Commands;
@@ -198,7 +199,7 @@ public sealed class RetryReuseEndToEndTests : IDisposable
     public async Task The_sql_event_renderer_skips_node_sql()
     {
         var connection = new Pz.State.SqlServer.SqlStateConnection("Server=unused;Database=unused;Connect Timeout=1;", "pz");
-        var renderer = new Pz.Cli.Rendering.SqlEventRenderer(
+        var renderer = new Pz.Host.SqlEventRenderer(
             new Pz.State.SqlServer.SqlEventSink(connection, "run-1", TimeProvider.System));
 
         renderer.Render(new Pz.Diagnostics.Events.NodeSqlEvent(DateTimeOffset.UnixEpoch, "run-1", "n1", "pipeline", "p", 1,

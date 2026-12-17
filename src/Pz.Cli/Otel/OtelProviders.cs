@@ -1,3 +1,4 @@
+using Pz.Host;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -10,7 +11,7 @@ namespace Pz.Cli.Otel;
 /// <summary>The ONLY place the OpenTelemetry SDK and OTLP exporter packages are referenced —
 /// Pz.Engine/Pz.Diagnostics stay package-free (BCL-only), so this composition
 /// root is where <see cref="PzActivitySource"/>/<see cref="PzMeters"/> actually get wired up to an
-/// exporter, and ONLY when the resolved <see cref="OtelOptions"/> are on. When they are off
+/// exporter, and ONLY when the resolved <see cref="TelemetryOptions"/> are on. When they are off
 /// (see <see cref="Create"/>), <see cref="NoOp"/> is returned: no
 /// listener is ever registered anywhere, so every <c>StartActivity</c>/<c>Counter.Add</c> call in the
 /// engine stays the documented zero-cost BCL no-op <see cref="PzActivitySource"/> relies on.</summary>
@@ -31,7 +32,7 @@ public sealed class OtelProviders : IAsyncDisposable
     public const int MaxSpanBatch = 256;
 
     /// <summary>The span batch per export: capped for HTTP (Azure Monitor's 1 MB request limit), the SDK default for gRPC.</summary>
-    internal static int SpanBatchSize(OtelProtocol protocol) => protocol == OtelProtocol.HttpProtobuf ? MaxSpanBatch : 512;
+    internal static int SpanBatchSize(TelemetryProtocol protocol) => protocol == TelemetryProtocol.HttpProtobuf ? MaxSpanBatch : 512;
 
     private static readonly TimeSpan DefaultExportTimeout = TimeSpan.FromSeconds(10);
 
@@ -41,11 +42,11 @@ public sealed class OtelProviders : IAsyncDisposable
     /// exponential <c>pz.node.duration</c> (the shape Application Insights' views expect), and caps span batches so a
     /// gzipped request stays under Azure Monitor's 1 MB limit. A signal with no URL is not exported. Every option is set
     /// here, so ambient OTEL_EXPORTER_OTLP_* protocol/endpoint variables cannot change it.</summary>
-    public static OtelProviders Create(OtelOptions options, Action<string> notice, TimeSpan? exportTimeout = null)
+    public static OtelProviders Create(TelemetryOptions options, Action<string> notice, TimeSpan? exportTimeout = null)
     {
         if (!options.IsOn) return NoOp;
         var resourceBuilder = ResourceBuilder.CreateDefault().AddService("pz");
-        var http = options.Protocol == OtelProtocol.HttpProtobuf;
+        var http = options.Protocol == TelemetryProtocol.HttpProtobuf;
         // One note per run, not one per signal: each exporter owns its own handler.
         var noted = 0;
         void NoteOnce(string text)

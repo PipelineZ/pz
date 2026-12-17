@@ -1,3 +1,4 @@
+using Pz.Host;
 using Pz.Cli.Commands;
 using Pz.Cli.Otel;
 
@@ -22,7 +23,7 @@ public sealed class OtelOptionsResolutionTests
     public void Grpc_endpoint_alone_is_today()
     {
         Assert.True(RunCommand.TryResolveOtel(NoFlags with { Endpoint = "http://c:4317" }, Env(), out var o, out _));
-        Assert.Equal(OtelProtocol.Grpc, o.Protocol);
+        Assert.Equal(TelemetryProtocol.Grpc, o.Protocol);
         Assert.Equal("http://c:4317/", o.Endpoint!.AbsoluteUri);
         Assert.True(o.IsOn);
     }
@@ -32,7 +33,7 @@ public sealed class OtelOptionsResolutionTests
     {
         var flags = new RunCommand.OtelRaw("http/protobuf", null, "https://t/v1/traces", "https://m/v1/metrics", "/tmp/h");
         Assert.True(RunCommand.TryResolveOtel(flags, Env(), out var o, out _));
-        Assert.Equal(OtelProtocol.HttpProtobuf, o.Protocol);
+        Assert.Equal(TelemetryProtocol.HttpProtobuf, o.Protocol);
         Assert.Equal("https://t/v1/traces", o.TracesEndpoint!.AbsoluteUri);
         Assert.Equal("https://m/v1/metrics", o.MetricsEndpoint!.AbsoluteUri);
         Assert.Equal(Path.GetFullPath("/tmp/h"), o.HeadersFile);
@@ -53,7 +54,7 @@ public sealed class OtelOptionsResolutionTests
         var env = Env(("PZ_OTEL_PROTOCOL", "http/protobuf"), ("PZ_OTEL_TRACES_ENDPOINT", "https://env-t/x"),
             ("PZ_OTEL_METRICS_ENDPOINT", "https://env-m/x"), ("PZ_OTEL_HEADERS_FILE", "/env/h"));
         Assert.True(RunCommand.TryResolveOtel(NoFlags, env, out var o, out _));
-        Assert.Equal(OtelProtocol.HttpProtobuf, o.Protocol);
+        Assert.Equal(TelemetryProtocol.HttpProtobuf, o.Protocol);
         Assert.Equal("https://env-m/x", o.MetricsEndpoint!.AbsoluteUri);
         Assert.Equal(Path.GetFullPath("/env/h"), o.HeadersFile);
     }
@@ -66,13 +67,13 @@ public sealed class OtelOptionsResolutionTests
         var env = Env(("PZ_OTEL_ENDPOINT", "http://ambient:4317"), ("PZ_OTEL_PROTOCOL", "grpc"), ("PZ_OTEL_HEADERS_FILE", "/env/h"));
         var flags = NoFlags with { Protocol = "http/protobuf", TracesEndpoint = "https://flag-t/x" };
         Assert.True(RunCommand.TryResolveOtel(flags, env, out var o, out var e), e);
-        Assert.Equal(OtelProtocol.HttpProtobuf, o.Protocol);
+        Assert.Equal(TelemetryProtocol.HttpProtobuf, o.Protocol);
         Assert.Null(o.Endpoint);
         Assert.Null(o.HeadersFile);
 
         Assert.True(RunCommand.TryResolveOtel(NoFlags with { Endpoint = "http://c:4317" },
             Env(("PZ_OTEL_PROTOCOL", "http/protobuf")), out var g, out var ge), ge);
-        Assert.Equal(OtelProtocol.Grpc, g.Protocol);
+        Assert.Equal(TelemetryProtocol.Grpc, g.Protocol);
     }
 
     [Fact]
@@ -107,6 +108,6 @@ public sealed class OtelOptionsResolutionTests
     {
         Assert.True(RunCommand.TryResolveOtel(NoFlags with { Endpoint = "http://c:4317" },
             Env(("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")), out var o, out _));
-        Assert.Equal(OtelProtocol.Grpc, o.Protocol);
+        Assert.Equal(TelemetryProtocol.Grpc, o.Protocol);
     }
 }
