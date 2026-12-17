@@ -21,6 +21,13 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 - **`pz_runs`**: the run history over MCP (`run_id`, `command`, `status`, `started_at`, `finished_at`, `duration_ms`,
   node counts), the facts `pz runs --json` prints. Always registered; metadata only.
 - **`pz_run` takes `select` and `vars`**, the MCP counterparts of `--select` and `--vars`.
+- **`--json` on `pz validate`, `compile`, `plan`, `ls`, `connectors` and `state show`.** Stdout holds exactly one
+  line, the MCP envelope (`ok`, `result`, `errors[]`), with the same `result` as `pz_validate`, `pz_compile`, `pz_plan`
+  and `pz_state`; the compile notes and warnings that text mode prints ride inside it as `notices` and `warnings`
+  (the verify tools gain them on the CLI only: `pz_validate` and `pz_plan` bytes are unchanged). Exit codes and side
+  effects (`.pz/target`, `plan.json`) are as in text mode. `ls` returns `{nodes:[{id,name,kind,dependsOn,tags,file}]}`
+  in topological order; `connectors` returns `{connectors:[{name,package,version,builtin,sdk,capabilities,tiers}]}`;
+  `state show <key> --json` keeps only that key's entries.
 
 ## [0.24.0] - 2026-12-07
 

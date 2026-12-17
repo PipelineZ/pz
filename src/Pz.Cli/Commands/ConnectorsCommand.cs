@@ -4,6 +4,7 @@ using Pz.Connectors.Abstractions;
 using Pz.Core.Loading;
 using Pz.Core.Model;
 using Pz.Core.Validation;
+using Pz.Mcp;
 using Pz.Engine.Execution;
 using Pz.PackageManagement.Hosting;
 
@@ -23,10 +24,12 @@ internal static class ConnectorsCommand
         var command = new Command("connectors", "List every registered connector (builtin + restored) and its capabilities/tiers");
         command.Options.Add(projectOption);
         command.Options.Add(varsOption);
+        command.Options.Add(SharedOptions.Json);
         command.SetAction((parseResult, ct) => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
-            ct));
+            ct,
+            parseResult.GetValue(SharedOptions.Json)));
         return command;
     }
 
@@ -34,7 +37,7 @@ internal static class ConnectorsCommand
         typeof(ConnectorsCommand).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
             ?.InformationalVersion ?? "unknown";
 
-    internal static async Task<int> Execute(string projectDir, string? varsJson, CancellationToken ct)
+    internal static async Task<int> Execute(string projectDir, string? varsJson, CancellationToken ct, bool json = false)
     {
         try
         {
@@ -54,7 +57,7 @@ internal static class ConnectorsCommand
                 .Union(registry.Sinks.Keys, StringComparer.Ordinal)
                 .OrderBy(n => n, StringComparer.Ordinal);
 
-            Console.WriteLine($"{"name",-14} {"package",-28} {"version",-16} {"tiers",-18} {"sdk",-24} capabilities");
+            var entries = new List<ConnectorRow>();
             foreach (var name in names)
             {
                 registry.Sources.TryGetValue(name, out var source);
@@ -62,24 +65,103 @@ internal static class ConnectorsCommand
                 IConnector? connector = source is not null ? source : sink;
                 var capabilities = connector?.Capabilities ?? ConnectorCapabilities.None;
 
-                var (package, version) = hostedVersions.TryGetValue(name, out var hostedVersion)
-                    ? (hostedPackage, hostedVersion)
-                    : ("pz (builtin)", PzInformationalVersion);
+                var builtin = !hostedVersions.ContainsKey(name);
+                var (package, version) = builtin
+                    ? ("pz (builtin)", PzInformationalVersion)
+                    : (hostedPackage, hostedVersions[name]);
+                entries.Add(new ConnectorRow(name, package, version, builtin,
+                    FormatSdk(hostedSdks.GetValueOrDefault(name)), source, sink, capabilities));
+            }
 
-                var sdk = FormatSdk(hostedSdks.GetValueOrDefault(name));
-                var tiers = FormatTiers(source, sink, capabilities);
+            if (json)
+            {
+                SharedInputHelpers.WriteJson(ToJson(entries));
+                return ExitCodes.Ok;
+            }
+
+            Console.WriteLine($"{"name",-14} {"package",-28} {"version",-16} {"tiers",-18} {"sdk",-24} capabilities");
+            foreach (var e in entries)
+            {
+                var tiers = FormatTiers(e.Source, e.Sink, e.Capabilities);
                 Console.WriteLine(
-                    $"{name,-14} {package,-28} {version,-16} {tiers,-18} {sdk,-24} {FormatCapabilities(capabilities)}");
+                    $"{e.Name,-14} {e.Package,-28} {e.Version,-16} {tiers,-18} {e.Sdk,-24} {FormatCapabilities(e.Capabilities)}");
             }
 
             return ExitCodes.Ok;
         }
         catch (PzValidationException ex)
         {
-            SharedInputHelpers.WriteErrors(ex.Errors);
+            if (json)
+            {
+                SharedInputHelpers.WriteJson(CliJson.Errors(ex.Errors));
+            }
+            else
+            {
+                SharedInputHelpers.WriteErrors(ex.Errors);
+            }
+
             return ExitCodes.ConfigError;
         }
     }
+
+    private sealed record ConnectorRow(
+        string Name, string Package, string Version, bool Builtin, string Sdk,
+        ISourceConnector? Source, ISinkConnector? Sink, ConnectorCapabilities Capabilities);
+
+    /// <summary>The `connectors` envelope: <c>{connectors:[{name, package, version, builtin, sdk,
+    /// capabilities:[…], tiers:{source?, sink?}}]}</c>, the same facts as the text table. <c>sdk</c> is
+    /// null for a builtin (or a manifest that predates the field); a side the connector is not
+    /// registered under is absent from <c>tiers</c>; <c>tiers</c> values are the table's
+    /// <c>native+universal</c> / <c>native-only</c> / <c>universal</c> tokens.</summary>
+    private static string ToJson(IReadOnlyList<ConnectorRow> rows) =>
+        ToolEnvelope.Ok(json =>
+        {
+            json.WriteStartObject("result");
+            json.WriteStartArray("connectors");
+            foreach (var row in rows)
+            {
+                json.WriteStartObject();
+                json.WriteString("name", row.Name);
+                json.WriteString("package", row.Package);
+                json.WriteString("version", row.Version);
+                json.WriteBoolean("builtin", row.Builtin);
+                if (row.Sdk == "-") { json.WriteNull("sdk"); } else { json.WriteString("sdk", row.Sdk); }
+                json.WriteStartArray("capabilities");
+                foreach (var flag in Enum.GetValues<ConnectorCapabilities>()
+                    .Where(f => f != ConnectorCapabilities.None && row.Capabilities.HasFlag(f)))
+                {
+                    json.WriteStringValue(flag.ToString());
+                }
+
+                json.WriteEndArray();
+                json.WriteStartObject("tiers");
+                if (row.Source is not null)
+                {
+                    json.WriteString("source", SourceTier(row.Source, row.Capabilities));
+                }
+
+                if (row.Sink is not null)
+                {
+                    json.WriteString("sink", SinkTier(row.Sink, row.Capabilities));
+                }
+
+                json.WriteEndObject();
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+            json.WriteEndObject();
+        });
+
+    private static string SourceTier(ISourceConnector source, ConnectorCapabilities capabilities) =>
+        capabilities.HasFlag(ConnectorCapabilities.NativeScan)
+            ? (source is INativeOnlySource ? "native-only" : "native+universal")
+            : "universal";
+
+    private static string SinkTier(ISinkConnector sink, ConnectorCapabilities capabilities) =>
+        capabilities.HasFlag(ConnectorCapabilities.NativeCopy)
+            ? (sink is INativeOnlySink ? "native-only" : "native+universal")
+            : "universal";
 
     /// <summary>Tiers rule: source side -- <see cref="ConnectorCapabilities.NativeScan"/>
     /// gives "native+universal" unless the connector is <see cref="INativeOnlySource"/>, in which case
@@ -94,20 +176,12 @@ internal static class ConnectorsCommand
         var parts = new List<string>();
         if (source is not null)
         {
-            var hasNative = capabilities.HasFlag(ConnectorCapabilities.NativeScan);
-            var token = hasNative
-                ? (source is INativeOnlySource ? "native-only" : "native+universal")
-                : "universal";
-            parts.Add("src:" + token);
+            parts.Add("src:" + SourceTier(source, capabilities));
         }
 
         if (sink is not null)
         {
-            var hasNative = capabilities.HasFlag(ConnectorCapabilities.NativeCopy);
-            var token = hasNative
-                ? (sink is INativeOnlySink ? "native-only" : "native+universal")
-                : "universal";
-            parts.Add("snk:" + token);
+            parts.Add("snk:" + SinkTier(sink, capabilities));
         }
 
         return string.Join(" ", parts);

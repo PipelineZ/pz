@@ -4,6 +4,7 @@ using Pz.Core.Loading;
 using Pz.Core.Model;
 using Pz.Core.Templating;
 using Pz.Core.Validation;
+using Pz.Mcp;
 using Pz.Engine.Artifacts;
 using Pz.Engine.Execution;
 using Pz.Engine.Validation;
@@ -39,18 +40,33 @@ internal static class ValidateCommand
         command.Options.Add(varsOption);
         command.Options.Add(connectOption);
         command.Options.Add(SharedOptions.NoLockCheck);
+        command.Options.Add(SharedOptions.Json);
         command.SetAction((parseResult, ct) => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
             parseResult.GetValue(connectOption),
             parseResult.GetValue(SharedOptions.NoLockCheck),
-            ct));
+            ct,
+            parseResult.GetValue(SharedOptions.Json)));
         return command;
     }
 
     internal static async Task<int> Execute(
-        string projectDir, string? varsJson, bool connect, bool noLockCheck, CancellationToken ct)
+        string projectDir, string? varsJson, bool connect, bool noLockCheck, CancellationToken ct, bool json = false)
     {
+        // With --json nothing is printed but the one envelope: notes and warnings are held for it.
+        var notices = new List<string>();
+        var warnings = new List<PzWarning>();
+        void Warn(IReadOnlyList<PzWarning> found)
+        {
+            if (json) { warnings.AddRange(found); } else { SharedInputHelpers.WriteWarnings(found); }
+        }
+
+        void Note(string note)
+        {
+            if (json) { notices.Add(note); } else { Console.WriteLine($"note: {note}"); }
+        }
+
         PzProject project;
         CompiledDag dag;
         var compileNotices = new List<string>();
@@ -72,16 +88,14 @@ internal static class ValidateCommand
         }
         catch (PzValidationException ex)
         {
-            SharedInputHelpers.WriteErrors(ex.Errors);
-
-            return ExitCodes.ConfigError;
+            return Fail(json, ex.Errors);
         }
 
-        SharedInputHelpers.WriteWarnings(dag.Warnings);
+        Warn(dag.Warnings);
 
         foreach (var notice in compileNotices)
         {
-            Console.WriteLine($"note: {notice}");
+            Note(notice);
         }
 
         ConnectorRegistry registry;
@@ -92,9 +106,7 @@ internal static class ValidateCommand
         }
         catch (PzValidationException ex)
         {
-            SharedInputHelpers.WriteErrors(ex.Errors);
-
-            return ExitCodes.ConfigError;
+            return Fail(json, ex.Errors);
         }
 
         await using var connectorHost = host;
@@ -104,30 +116,25 @@ internal static class ValidateCommand
         var tier3Warnings = new List<PzWarning>();
         var tier3Errors = await ConnectorConfigValidator.ValidateAsync(project, registry, ct, tier3Warnings,
             SharedInputHelpers.AnchorToProjectDir(project, projectDir));
-        SharedInputHelpers.WriteWarnings(tier3Warnings);
+        Warn(tier3Warnings);
         if (tier3Errors.Count > 0)
         {
-            SharedInputHelpers.WriteErrors(tier3Errors);
-
-            return ExitCodes.ConfigError;
+            return Fail(json, tier3Errors);
         }
 
         // Tier 4: SQL dry-compile against contract-derived empty tables (throwaway DuckDB session).
         var dry = await SqlDryCompiler.RunAsync(dag, project.Extensions, ct);
         if (dry.Errors.Count > 0)
         {
-            SharedInputHelpers.WriteErrors(dry.Errors);
-
-            return ExitCodes.ConfigError;
+            return Fail(json, dry.Errors);
         }
 
-        SharedInputHelpers.WriteWarnings(dry.Warnings);
+        Warn(dry.Warnings);
 
         foreach (var dataset in dry.UndeclaredDatasets)
         {
             var affected = CountSkippedDependents(dag, dataset, dry.SkippedPipelines);
-            Console.WriteLine(
-                $"note: dataset '{dataset}' has no columns: contract — {affected} pipeline(s) not dry-compiled");
+            Note($"dataset '{dataset}' has no columns: contract — {affected} pipeline(s) not dry-compiled");
         }
 
         if (connect)
@@ -141,14 +148,12 @@ internal static class ValidateCommand
 
             foreach (var note in connectivity.Notes)
             {
-                Console.WriteLine($"note: {note}");
+                Note(note);
             }
 
             if (connectivity.Errors.Count > 0)
             {
-                SharedInputHelpers.WriteErrors(connectivity.Errors);
-
-                return ExitCodes.ConfigError;
+                return Fail(json, connectivity.Errors);
             }
         }
 
@@ -156,10 +161,34 @@ internal static class ValidateCommand
         // localfiles) would otherwise report every connection twice.
         var connectionsChecked = project.Connections.Count(
             c => registry.TryGetSource(c.Connector, out _) || registry.TryGetSink(c.Connector, out _));
+        if (json)
+        {
+            SharedInputHelpers.WriteJson(CliJson.Validate(
+                project.Pipelines.Count, connectionsChecked, dry.UndeclaredDatasets, notices, warnings));
+            return ExitCodes.Ok;
+        }
+
         Console.WriteLine($"validation passed ({project.Pipelines.Count} pipelines, {connectionsChecked} connections checked)");
         return ExitCodes.Ok;
     }
 
+
+    /// <summary>Reports a validation failure (all of <paramref name="errors"/>) the way the verb's mode
+    /// says: the <c>ok:false</c> envelope on stdout under --json, else <c>error</c> lines on stderr. Exit
+    /// code 2 either way.</summary>
+    private static int Fail(bool json, IEnumerable<PzError> errors)
+    {
+        if (json)
+        {
+            SharedInputHelpers.WriteJson(CliJson.Errors([.. errors]));
+        }
+        else
+        {
+            SharedInputHelpers.WriteErrors(errors);
+        }
+
+        return ExitCodes.ConfigError;
+    }
 
     /// <summary>Approximates how many pipelines a given undeclared "source.dataset" notice covers: every
     /// pipeline reachable downstream (direct or transitive) from that source's SourceLoad node that ended

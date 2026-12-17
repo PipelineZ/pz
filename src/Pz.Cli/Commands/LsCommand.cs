@@ -2,6 +2,7 @@ using System.CommandLine;
 using Pz.Core.Dag;
 using Pz.Core.Model;
 using Pz.Core.Validation;
+using Pz.Mcp;
 
 namespace Pz.Cli.Commands;
 
@@ -18,24 +19,33 @@ internal static class LsCommand
         command.Options.Add(projectOption);
         command.Options.Add(varsOption);
         command.Options.Add(SharedOptions.Select);
+        command.Options.Add(SharedOptions.Json);
         command.SetAction(parseResult => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
-            parseResult.GetValue(SharedOptions.Select)));
+            parseResult.GetValue(SharedOptions.Select),
+            parseResult.GetValue(SharedOptions.Json)));
         return command;
     }
 
-    internal static int Execute(string projectDir, string? varsJson, string? select = null)
+    internal static int Execute(string projectDir, string? varsJson, string? select = null, bool json = false)
     {
         try
         {
-            var (_, dag) = SharedInputHelpers.LoadAndCompile(projectDir, varsJson);
+            var notices = json ? new List<string>() : null;
+            var (_, dag) = SharedInputHelpers.LoadAndCompile(projectDir, varsJson, notices);
 
             IEnumerable<DagNode> rows = dag.TopologicalOrder();
             if (!string.IsNullOrWhiteSpace(select))
             {
                 var selected = Selector.Apply(dag, select);
                 rows = dag.TopologicalOrder().Where(n => selected.Contains(n.Id));
+            }
+
+            if (json)
+            {
+                SharedInputHelpers.WriteJson(CliJson.Ls([.. rows], notices!, dag.Warnings));
+                return ExitCodes.Ok;
             }
 
             Console.WriteLine($"{"kind",-10} {"name",-40} {"tags"}");
@@ -48,6 +58,12 @@ internal static class LsCommand
         }
         catch (PzValidationException ex)
         {
+            if (json)
+            {
+                SharedInputHelpers.WriteJson(CliJson.Errors(ex.Errors));
+                return ExitCodes.ConfigError;
+            }
+
             SharedInputHelpers.WriteErrors(ex.Errors);
             return ExitCodes.ConfigError;
         }

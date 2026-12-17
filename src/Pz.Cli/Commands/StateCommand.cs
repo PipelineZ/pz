@@ -6,6 +6,7 @@ using Pz.Core.Validation;
 using Pz.Engine.Artifacts;
 using Pz.Engine.Execution;
 using Pz.Engine.State;
+using Pz.Mcp;
 
 namespace Pz.Cli.Commands;
 
@@ -56,10 +57,12 @@ internal static class StateCommand
             "Report stored watermark and sync state. With a key, add that dataset's run-by-run history " +
             "and any manual changes. Exit 1 when a state file is corrupt.");
         command.Options.Add(projectOption);
+        command.Options.Add(SharedOptions.Json);
         command.Arguments.Add(keyArgument);
         command.SetAction(parseResult => Show(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
-            parseResult.GetValue(keyArgument)));
+            parseResult.GetValue(keyArgument),
+            parseResult.GetValue(SharedOptions.Json)));
         return command;
     }
 
@@ -87,22 +90,57 @@ internal static class StateCommand
         return false;
     }
 
-    internal static int Show(string projectDir, string? key)
+    internal static int Show(string projectDir, string? key, bool json = false)
     {
-        if (!ProjectExists(projectDir))
+        if (!SharedInputHelpers.ProjectYmlExists("state", projectDir, json))
         {
             return ExitCodes.ConfigError;
         }
 
-        if (!TryResolveBackends(projectDir, TimeProvider.System, out var backends, out var exitCode))
+        if (!SharedInputHelpers.TryResolveStateBackends(projectDir, TimeProvider.System, out var backends, json))
         {
-            return exitCode;
+            return ExitCodes.ConfigError;
+        }
+
+        if (json)
+        {
+            return ShowJson(backends, key);
         }
 
         Console.WriteLine($"state backend: {backends.Description}");
         Console.WriteLine();
 
         return key is null ? ShowAll(backends) : ShowOne(projectDir, backends, key);
+    }
+
+    /// <summary>`state show --json`: the pz_state envelope, with the same exit codes as text mode (1 when
+    /// a state file is corrupt, 2 for a key with no stored watermark).</summary>
+    private static int ShowJson(StateBackends backends, string? key)
+    {
+        if (key is not null)
+        {
+            var unreadable = false;
+            var stored = backends.Watermarks.Get(key, _ => unreadable = true);
+            if (stored is null && !unreadable)
+            {
+                SharedInputHelpers.WriteJson(CliJson.Errors([new PzError(
+                    PzErrorCode.StateKeyNotFound, $"no stored watermark for '{key}'", null, null,
+                    "run pz state show to list the keys that exist (for cdc sync state, use pz cdc status)")]));
+                return ExitCodes.ConfigError;
+            }
+        }
+
+        var stores = new McpStateStores(backends.Watermarks, backends.SyncState, backends.Schemas, backends.Artifacts);
+        try
+        {
+            SharedInputHelpers.WriteJson(CliJson.State(stores, key, out var corrupt));
+            return corrupt ? ExitCodes.NodeFailures : ExitCodes.Ok;
+        }
+        catch (PzConfigException ex)
+        {
+            SharedInputHelpers.WriteJson(CliJson.Errors([ex.Error]));
+            return ExitCodes.ConfigError;
+        }
     }
 
     /// <summary>The local backend's two entries are files under <c>.pz/state/</c>; a remote backend has
