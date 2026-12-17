@@ -14,6 +14,13 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **`Pz.Host` and `Pz.Contracts` NuGet packages (experimental API).** `Pz.Contracts` is the wire shapes (`run_results.json`,
+  manifest, run events, connector listing, MCP envelope, diagnostics) with byte-stable writers, AOT-safe readers and JSON
+  Schemas, and has no dependencies. `Pz.Host` is the in-process host the CLI and MCP server share (`PzHost.Open`,
+  `ProjectSession.Compile`/`PlanAsync`/`RunAsync`, `PzHost.Analyze`); it carries the engine and builtin connectors as
+  private assemblies and declares their third-party packages as ordinary dependencies. Every public `Pz.Host` type is
+  `[Experimental("PZHOST001")]`: using it means suppressing that diagnostic, and the surface may change between releases.
+  Nothing changes for `pz` users.
 - **Builtin connector schemas mark credential options `writeOnly`.** Every password, token, secret, key id, account key
   and connection string in the builtin connectors' connection schemas now carries JSON Schema `"writeOnly": true`, so the
   schema `pz_connector_reference` returns tells an agent or UI which fields to treat as secrets. Validation is unchanged.

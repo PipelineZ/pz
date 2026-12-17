@@ -86,7 +86,7 @@ repository is ever renamed, update it in the same change.
      Leave "Unlist or relist package versions" unchecked: `release.yml` only pushes, and unlisting
      is a manual, occasional act better done from the website than granted to a workflow.
    - **Packages**: the glob **`Pz.*`**, the glob **`pz.*`**, *and* the exact id **`pz`**. The field
-     is required (at least one glob or package). `Pz.*` covers the three connector-author packages
+     is required (at least one glob or package). `Pz.*` covers the connector-author packages, `Pz.Host`, `Pz.Contracts`
      and any future `Pz.`-prefixed id; the tool publishes as a bare `pz` (the pointer) plus one
      `pz.<rid>` sub-package per platform (hybrid Native AOT packaging — see `Pz.Cli.csproj`), and
      the case-sensitive `Pz.*` glob matches **neither**, so both must be listed in their own right
@@ -158,7 +158,7 @@ allowed to push, in addition to the tag's own `dotnet build`/`dotnet test`.
 
 ### What publishes, and what deliberately does not
 
-Five ids publish, and each has a real consumer:
+Seven ids publish, and each has a real consumer:
 
 | Package | Who installs it |
 |---|---|
@@ -167,6 +167,17 @@ Five ids publish, and each has a real consumer:
 | `Pz.Connectors.Toolkit` | a connector author, for the shared format codecs |
 | `Pz.Connectors.TestKit` | a connector author, for the acceptance suite |
 | `Pz.Connectors.Sdk` | a connector author, to serve and package an out-of-process connector |
+| `Pz.Contracts` | a tool that reads pz's artifacts (`run_results.json`, the manifest, run events) without the engine |
+| `Pz.Host` | a .NET tool that drives a project in process (open, compile, plan, run, analyze); experimental, every public type is `[Experimental("PZHOST001")]` |
+
+`Pz.Host` carries the engine, core, DuckDB interop and the builtin connectors as private assemblies
+inside its own `lib/` (they are not published ids), and declares their third-party packages in
+`src/Pz.Host/PzHost.Dependencies.props`. When a carried project adds or bumps a package, update that
+file; `scripts/verify-host-package.sh` fails PR CI otherwise.
+
+**Human step before the first release tag that contains `Pz.Host` and `Pz.Contracts`:** confirm the
+nuget.org trusted-publishing policy covers both ids (the `Pz.*` glob does, with the "Push new packages
+and package versions" scope), and that nobody has claimed either id since they were last checked free.
 
 **`Pz.Cli` publishes as `pz`.** The project keeps its name; `<PackageId>pz</PackageId>` in
 `src/Pz.Cli/Pz.Cli.csproj` is the only place a published id differs from a project name, and
