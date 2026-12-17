@@ -30,7 +30,8 @@ public static class FailureClass
     public const string BreakerOpen = "breaker_open";
     public const string Engine = "engine";
 
-    // Pz.Engine sits below Pz.PackageManagement, so the host's exception is recognised by name.
+    // Pz.Engine cannot reference Pz.PackageManagement, so the host's exception is recognised by its full type name.
+    // A rename would silently reclassify host failures as `engine`; Pz.Cli.Tests' FailureClassHostTests pins it.
     private const string ConnectorHostTypeName = "Pz.PackageManagement.Hosting.ConnectorHostException";
     private const int MaxDetailLength = 48;
 
