@@ -33,6 +33,7 @@ Fired once, before any node begins.
 | `nodeCount` | number | Size of the effective node set for this run (after `--select` expansion). A `pz retry` run may additionally emit `node_completed` events for carried-forward nodes that lie outside this set, so the count of `node_completed` events can exceed `nodeCount`. |
 | `mode` | string | Present only for a sandbox run: `sandbox`. Absent for `pz run`, `pz retry` and `pz test`. |
 | `slice` | number | Present only for a sandbox run: the most rows any source read landed. |
+| `approvedPlan` | string | Present only when the run was started with an approved plan (`--approved-plan`, MCP `approved_plan`) whose effects hash matched: the `sha256:` hash, so the stream records which reviewed plan the run executed. Absent otherwise. |
 
 ## `node_started`
 

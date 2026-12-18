@@ -61,7 +61,7 @@ internal static partial class PreviewCommand
             command.Options.Add(option);
         }
 
-        command.SetAction((parseResult, ct) => Execute(new PreviewArgs(
+        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(new PreviewArgs(
             parseResult.GetValue(nodeArgument)!,
             parseResult.GetValue(runOption),
             parseResult.GetValue(runDirOption),
@@ -70,7 +70,7 @@ internal static partial class PreviewCommand
             parseResult.GetValue(sliceOption),
             parseResult.GetValue(jsonOption),
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
-            parseResult.GetValue(varsOption)), ct));
+            parseResult.GetValue(varsOption)), ct)));
 
         return command;
     }
@@ -85,13 +85,20 @@ internal static partial class PreviewCommand
         try
         {
             var host = new PzHost();
+            var policy = host.ResolvePolicy(args.ProjectDir, PolicyArgs.EnvValue, PolicyArgs.ActorValue);
+            if (!policy.Ok)
+            {
+                return Fail(args, Pz.Host.DiagnosticMapper.ToError(policy.Errors[0]), ExitCodes.ConfigError);
+            }
+
             var outcome = args.Fresh
                 ? await host.PreviewFreshAsync(new PreviewFreshRequest(
                     args.ProjectDir, args.Node, args.Limit, args.Slice ?? DefaultSlice, args.VarsJson,
-                    message => Console.Error.WriteLine($"note: {message}"), SharedInputHelpers.PrintAdvisory), ct)
+                    message => Console.Error.WriteLine($"note: {message}"), SharedInputHelpers.PrintAdvisory)
+                    { Policy = policy.Value }, ct)
                 : await host.PreviewRunAsync(
                     args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
-                    args.RunId, args.Node, args.Limit, ct);
+                    args.RunId, args.Node, args.Limit, ct, policy.Value);
             if (!outcome.Ok)
             {
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(outcome.Errors[0]),

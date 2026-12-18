@@ -87,6 +87,7 @@
   System.Boolean Equals(Pz.Host.HostOptions other)
   System.Void Deconstruct(ref System.TimeProvider Time)
   ctor(System.TimeProvider Time = null)
+  property System.String Environment { get; init; }
   property System.TimeProvider Time { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
@@ -139,21 +140,24 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   virtual System.String ToString()
 [Experimental] sealed class Pz.Host.OpenOptions : System.IEquatable<Pz.Host.OpenOptions>
   System.Boolean Equals(Pz.Host.OpenOptions other)
-  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides, ref System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError, ref System.Action<Pz.Host.HostMessage> OnMessage, ref System.String StateUrl, ref System.Boolean RecordPhases)
-  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides = null, System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError = null, System.Action<Pz.Host.HostMessage> OnMessage = null, System.String StateUrl = null, System.Boolean RecordPhases = false)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides, ref System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError, ref System.Action<Pz.Host.HostMessage> OnMessage, ref System.String StateUrl, ref System.Boolean RecordPhases, ref System.String Environment, ref Pz.Core.Policy.PolicyActor? Actor)
+  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides = null, System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError = null, System.Action<Pz.Host.HostMessage> OnMessage = null, System.String StateUrl = null, System.Boolean RecordPhases = false, System.String Environment = null, Pz.Core.Policy.PolicyActor? Actor = null)
+  property Pz.Core.Policy.PolicyActor? Actor { get; init; }
   property System.Action<Pz.Host.HostMessage> OnMessage { get; init; }
   property System.Boolean RecordPhases { get; init; }
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides { get; init; }
   property System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError { get; init; }
+  property System.String Environment { get; init; }
   property System.String StateUrl { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
 [Experimental] sealed class Pz.Host.PlanOptions : System.IEquatable<Pz.Host.PlanOptions>
   System.Boolean Equals(Pz.Host.PlanOptions other)
-  System.Void Deconstruct(ref System.String[] Names, ref System.String Select, ref System.Boolean All, ref System.Boolean NoLockCheck)
-  ctor(System.String[] Names = null, System.String Select = null, System.Boolean All = false, System.Boolean NoLockCheck = false)
+  System.Void Deconstruct(ref System.String[] Names, ref System.String Select, ref System.Boolean All, ref System.Boolean NoLockCheck, ref System.Boolean FullRefresh)
+  ctor(System.String[] Names = null, System.String Select = null, System.Boolean All = false, System.Boolean NoLockCheck = false, System.Boolean FullRefresh = false)
   property System.Boolean All { get; init; }
+  property System.Boolean FullRefresh { get; init; }
   property System.Boolean NoLockCheck { get; init; }
   property System.String Select { get; init; }
   property System.String[] Names { get; init; }
@@ -168,14 +172,90 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   property Pz.Core.Model.PzProject Project { get; init; }
   property Pz.Engine.Planning.ExecutionPlan Plan { get; init; }
   property System.Boolean FilteredBySelection { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeEffectItem> Effects { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Engine.Planning.PlannedNode> Rows { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Host.Policy.PolicyDecision> PolicyDecisions { get; init; }
+  property System.String EffectsHash { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+[Experimental] static class Pz.Host.Policy.EffectCalculator
+  static System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeEffectItem> Items(System.Collections.Generic.IEnumerable<Pz.Core.Dag.DagNode> nodes, System.Boolean fullRefresh = false)
+  static System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeEffectItem> StateOp(System.String strategy, System.String target)
+  static System.Collections.Generic.IReadOnlyList<System.String> SinkConnections(System.Collections.Generic.IEnumerable<Pz.Core.Dag.DagNode> nodes)
+  static System.Collections.Generic.IReadOnlyList<System.String> SourceConnections(System.Collections.Generic.IEnumerable<Pz.Core.Dag.DagNode> nodes)
+[Experimental] sealed class Pz.Host.Policy.PolicyContext : System.IEquatable<Pz.Host.Policy.PolicyContext>
+  System.Boolean Equals(Pz.Host.Policy.PolicyContext other)
+  System.Void Deconstruct(ref Pz.Host.Policy.PolicyScope Scope, ref Pz.Host.Policy.PolicyOperation Operation, ref System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeEffectItem> Effects, ref System.Collections.Generic.IReadOnlyList<System.String> SourceConnections, ref System.Collections.Generic.IReadOnlyList<System.String> SinkConnections)
+  ctor(Pz.Host.Policy.PolicyScope Scope, Pz.Host.Policy.PolicyOperation Operation, System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeEffectItem> Effects, System.Collections.Generic.IReadOnlyList<System.String> SourceConnections, System.Collections.Generic.IReadOnlyList<System.String> SinkConnections)
+  property Pz.Host.Policy.PolicyOperation Operation { get; init; }
+  property Pz.Host.Policy.PolicyScope Scope { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeEffectItem> Effects { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> SinkConnections { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> SourceConnections { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.Policy.PolicyDecision : System.IEquatable<Pz.Host.Policy.PolicyDecision>
+  System.Boolean Equals(Pz.Host.Policy.PolicyDecision other)
+  System.Void Deconstruct(ref Pz.Host.Policy.Verdict Verdict, ref System.String Code, ref System.String Subject, ref System.String Rule, ref System.String Next)
+  ctor(Pz.Host.Policy.Verdict Verdict, System.String Code, System.String Subject, System.String Rule, System.String Next)
+  property Pz.Host.Policy.Verdict Verdict { get; init; }
+  property System.String Code { get; init; }
+  property System.String Next { get; init; }
+  property System.String Rule { get; init; }
+  property System.String Subject { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] static class Pz.Host.Policy.PolicyEvaluator
+  static System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> ToErrors(System.Collections.Generic.IReadOnlyList<Pz.Host.Policy.PolicyDecision> decisions, System.String effectsHash)
+  static System.Collections.Generic.IReadOnlyList<Pz.Host.Policy.PolicyDecision> Evaluate(Pz.Host.Policy.PolicyContext context)
+[Experimental] enum Pz.Host.Policy.PolicyOperation : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  Preview = 3
+  Retry = 2
+  Run = 0
+  Sandbox = 1
+  StagingQuery = 4
+  StateOp = 5
+[Experimental] sealed class Pz.Host.Policy.PolicyScope : System.IEquatable<Pz.Host.Policy.PolicyScope>
+  System.Boolean Equals(Pz.Host.Policy.PolicyScope other)
+  System.Void Deconstruct(ref Pz.Core.Policy.PolicyFile File, ref System.String Environment, ref Pz.Core.Policy.PolicyActor Actor, ref Pz.Core.Policy.PolicyRules Rules)
+  ctor(Pz.Core.Policy.PolicyFile File, System.String Environment, Pz.Core.Policy.PolicyActor Actor, Pz.Core.Policy.PolicyRules Rules)
+  property Pz.Core.Policy.PolicyActor Actor { get; init; }
+  property Pz.Core.Policy.PolicyFile File { get; init; }
+  property Pz.Core.Policy.PolicyRules Rules { get; init; }
+  property System.Boolean HasPolicy { get; }
+  property System.String Environment { get; init; }
+  property System.String Label { get; }
+  static property Pz.Host.Policy.PolicyScope None { get; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] static class Pz.Host.Policy.PolicyScopes
+  static Pz.Core.Policy.PolicyActor? ParseActor(System.String text)
+  static Pz.Host.Policy.PolicyScope Resolve(System.String projectDir, System.String environment, Pz.Core.Policy.PolicyActor? actor, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> env, System.Collections.Generic.List<Pz.Core.Validation.PzError> errors, ref System.String notice)
+[Experimental] static class Pz.Host.Policy.StatePolicy
+  static Pz.Host.Policy.StatePolicy.Check Evaluate(System.String projectDir, System.String environment, Pz.Core.Policy.PolicyActor? actor, System.String strategy, System.String key, System.String approvedPlan)
+sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy.StatePolicy.Check>
+  System.Boolean Equals(Pz.Host.Policy.StatePolicy.Check other)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> Errors, ref System.String EffectsHash, ref System.Boolean HasPolicy)
+  ctor(System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> Errors, System.String EffectsHash, System.Boolean HasPolicy)
+  property System.Boolean HasPolicy { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> Errors { get; init; }
+  property System.String EffectsHash { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] enum Pz.Host.Policy.Verdict : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  Allow = 0
+  Deny = 2
+  NeedsApproval = 1
 [Experimental] sealed class Pz.Host.PreviewFreshRequest : System.IEquatable<Pz.Host.PreviewFreshRequest>
   System.Boolean Equals(Pz.Host.PreviewFreshRequest other)
   System.Void Deconstruct(ref System.String ProjectDir, ref System.String Node, ref System.Int32 Limit, ref System.Int32 Slice, ref System.String VarsJson, ref System.Action<System.String> OnNotice, ref System.Action<Pz.Host.HostMessage> OnMessage)
   ctor(System.String ProjectDir, System.String Node, System.Int32 Limit, System.Int32 Slice, System.String VarsJson = null, System.Action<System.String> OnNotice = null, System.Action<Pz.Host.HostMessage> OnMessage = null)
+  property Pz.Host.Policy.PolicyScope Policy { get; init; }
   property System.Action<Pz.Host.HostMessage> OnMessage { get; init; }
   property System.Action<System.String> OnNotice { get; init; }
   property System.Int32 Limit { get; init; }
@@ -199,11 +279,13 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   System.Void WriteManifest(Pz.Host.CompiledProject compiled, System.Collections.Generic.IReadOnlyList<Pz.Core.Dag.DagNode> nodes)
   System.Void WritePlan(Pz.Host.PlanReport report)
   property Pz.Core.Model.PzProject Project { get; }
+  property Pz.Host.Policy.PolicyScope Policy { get; }
   property System.String ProjectDir { get; }
   static Pz.Core.Model.PzProject AnchorTo(Pz.Core.Model.PzProject project, System.String projectDir)
   static System.Collections.Generic.Dictionary<System.String, System.String> SnapshotEnvironment()
 [Experimental] sealed class Pz.Host.PzHost
   Pz.Host.HostResult<Pz.Contracts.Manifest> Analyze(System.String projectDir, Pz.Host.AnalyzeOptions options = null)
+  Pz.Host.HostResult<Pz.Host.Policy.PolicyScope> ResolvePolicy(System.String projectDir, System.String environment, Pz.Core.Policy.PolicyActor? actor)
   Pz.Host.HostResult<Pz.Host.ProjectSession> Open(System.String projectDir, Pz.Host.OpenOptions options = null)
   Pz.Host.HostResult<Pz.Host.ScaffoldOutcome> Scaffold(System.String name, System.String workingDir, System.String templateId)
   Pz.Host.HostResult<System.Collections.Generic.IReadOnlyList<Pz.Contracts.RunSummary>> ListRuns(Pz.Engine.Artifacts.IRunArtifactStore store, System.Int32? limit)
@@ -212,8 +294,8 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   Pz.Host.StateStores OpenState(Pz.Core.Model.StateConfig state, System.String projectName, System.Collections.Generic.IReadOnlyList<Pz.Core.Model.ConnectionDef> connections, System.String projectDir, System.String runId = null, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.Manifest>> AnalyzeAsync(System.String projectDir, Pz.Host.AnalyzeOptions options = null, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewFreshAsync(Pz.Host.PreviewFreshRequest request, System.Threading.CancellationToken ct)
-  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, System.Threading.CancellationToken ct)
-  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Engine.Staging.StagingQueryResult>> QueryStagingAsync(System.String runDir, System.String runId, System.String sql, System.Int32 limit, System.Boolean refuseRedactedRuns, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, System.Threading.CancellationToken ct, Pz.Host.Policy.PolicyScope policy = null)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Engine.Staging.StagingQueryResult>> QueryStagingAsync(System.String runDir, System.String runId, System.String sql, System.Int32 limit, System.Boolean refuseRedactedRuns, System.Threading.CancellationToken ct, Pz.Host.Policy.PolicyScope policy = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.LineageAnswer>> LineageAsync(System.String projectDir, Pz.Host.LineageQuery query, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RestoreOutcome>> RestoreAsync(System.String projectDir, System.Collections.Generic.IReadOnlyList<System.String> feeds, System.Boolean update, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RestoreOutcome>> RestoreFromLockAsync(Pz.Host.RestoreFromLockRequest request, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
@@ -338,6 +420,7 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   property System.Boolean NoLockCheck { get; init; }
   property System.Boolean Samples { get; init; }
   property System.Int32? Slice { get; init; }
+  property System.String ApprovedPlan { get; init; }
   property System.String Select { get; init; }
   property System.String TraceParent { get; init; }
   property System.String TraceState { get; init; }

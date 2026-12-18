@@ -5,6 +5,7 @@ using Pz.Core.Validation;
 using Pz.Diagnostics.Otel;
 using Pz.Engine.Artifacts;
 using Pz.Engine.Execution;
+using Pz.Host.Policy;
 using Pz.PackageManagement.Hosting;
 using Pz.PackageManagement.ProcessHosting;
 
@@ -15,6 +16,10 @@ namespace Pz.Host;
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record HostOptions(TimeProvider? Time = null)
 {
+    /// <summary>The policy environment sessions of this host evaluate when <see cref="OpenOptions.Environment"/> names
+    /// none (then <c>PZ_ENV</c>, then <c>default</c>).</summary>
+    public string? Environment { get; init; }
+
     /// <summary>Test seam: replaces <see cref="PzHost.OpenRegistryAsync"/>'s construction so a test can make
     /// the registry throw or return a fake. Internal on purpose; production code never sets it.</summary>
     internal Func<PzProject, string, RegistryOptions?, CancellationToken, Task<RegistryLease>>? RegistryFactory { get; init; }
@@ -72,9 +77,11 @@ public sealed partial class PzHost
     private readonly TimeProvider _time;
     private readonly Func<PzProject, string, RegistryOptions?, CancellationToken, Task<RegistryLease>>? _registryFactory;
     private readonly Func<StateStores, StateStores>? _stateDecorator;
+    private readonly string? _environment;
 
     public PzHost(HostOptions? options = null)
     {
+        _environment = options?.Environment;
         _time = options?.Time ?? TimeProvider.System;
         _registryFactory = options?.RegistryFactory;
         _stateDecorator = options?.StateDecorator;
@@ -102,8 +109,21 @@ public sealed partial class PzHost
                 }
             }
 
+            var policyErrors = new List<PzError>();
+            var policy = PolicyScopes.Resolve(
+                projectDir, options?.Environment ?? _environment, options?.Actor, env, policyErrors, out var policyNotice);
+            if (policyErrors.Count > 0)
+            {
+                return new HostResult<ProjectSession>(null, DiagnosticMapper.From(policyErrors), []);
+            }
+
+            if (policyNotice is not null)
+            {
+                options?.OnMessage?.Invoke(new HostMessage(HostMessageKind.Notice, policyNotice));
+            }
+
             return new HostResult<ProjectSession>(
-                new ProjectSession(this, project, projectDir, env, options?.OnMessage, phases), [], []);
+                new ProjectSession(this, project, projectDir, env, options?.OnMessage, phases) { Policy = policy }, [], []);
         }
         catch (PzValidationException ex)
         {

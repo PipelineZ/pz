@@ -163,6 +163,9 @@ public sealed record RunContext(IDuckSession Duck, ConnectorRegistry Connectors,
     /// real target. Null for every other run.</summary>
     public SandboxSinkGuard? SandboxGuard { get; init; }
 
+    /// <summary>Set when policy caps what a real run may write; null otherwise (no limit, nothing counted).</summary>
+    public WriteBudget? WriteBudget { get; init; }
+
     /// <summary>Set by <c>--log-sql</c>: Pipeline nodes and <c>custom_sql</c> checks publish the statement they
     /// hand DuckDB (<see cref="IRunEvents.NodeSql"/>). Off by default, because <c>env()</c> can inline a secret
     /// into SQL and pz has no masker.</summary>

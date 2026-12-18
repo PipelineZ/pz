@@ -67,6 +67,7 @@ public class ServerRoundTripTests
         Assert.Contains("pz_runs", names);
         Assert.Contains("pz_explain", names);
         Assert.Contains("pz_lineage", names);
+        Assert.Contains("pz_policy", names);
     }
 
     [Fact]
@@ -125,6 +126,8 @@ public class ServerRoundTripTests
         var run = Shape(tools["pz_run"]);
         Assert.Contains("select", run.Props);
         Assert.Contains("vars", run.Props);
+        Assert.Contains("approved_plan", run.Props);
+        Assert.DoesNotContain("approved_plan", run.Required);
         Assert.DoesNotContain("select", run.Required);
         Assert.DoesNotContain("vars", run.Required);
     }
@@ -141,13 +144,13 @@ public class ServerRoundTripTests
         var tools = (await client.ListToolsAsync()).ToDictionary(t => t.Name, t => t.ProtocolTool.InputSchema);
 
         Assert.Equal(
-            ["all", "compare", "flow_names", "full_refresh", "sandbox", "select", "slice", "vars"],
+            ["all", "approved_plan", "compare", "flow_names", "full_refresh", "sandbox", "select", "slice", "vars"],
             PropertyNames(tools["pz_run"]));
         Assert.Equal(
             ["checks_yaml", "name", "sql"],
             PropertyNames(tools["pz_write_pipeline"]));
         Assert.Equal(["connect"], PropertyNames(tools["pz_validate"]));
-        Assert.Equal(["full_refresh"], PropertyNames(tools["pz_retry"]));
+        Assert.Equal(["approved_plan", "full_refresh"], PropertyNames(tools["pz_retry"]));
         Assert.Equal(["run_id"], PropertyNames(tools["pz_run_results"]));
 
         // Optional inputs must be absent from `required` — an agent that omits them gets a real call,

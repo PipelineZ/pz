@@ -20,13 +20,14 @@ namespace Pz.Engine.Events;
 /// that one directly.</summary>
 public sealed class RunEventPublisher(
     RunEventBus bus, string runId, TimeProvider clock, RunPhaseClock? phases = null, string? mode = null,
-    long? slice = null) : IRunEvents
+    long? slice = null, string? approvedPlan = null) : IRunEvents
 {
     public void RunStarted(string startedRunId, string projectName, int nodeCount) =>
         bus.Publish(new RunStartedEvent(clock.GetUtcNow(), startedRunId, projectName, nodeCount)
         {
             Mode = mode,
             Slice = slice,
+            ApprovedPlan = approvedPlan,
         });
 
     public void NodeStarted(DagNode node) =>

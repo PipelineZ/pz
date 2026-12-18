@@ -105,7 +105,7 @@ internal static class ExecutionTools
     internal static async Task<string> RunAsync(
         string projectDir, string[] flowNames, bool all, bool fullRefresh, PzHost pz, CancellationToken ct,
         string? select = null, string? varsJson = null, bool sandbox = false, int? slice = null, bool compare = false,
-        bool allowRun = true, bool allowData = false)
+        bool allowRun = true, bool allowData = false, string? approvedPlan = null)
     {
         // The tool is registered under --allow-run or --allow-data. A sandbox changes nothing real, so either
         // flag lets it run; a real run still needs --allow-run, and what a sandbox reads from the real sinks or
@@ -169,6 +169,7 @@ internal static class ExecutionTools
             Select = select,
             All = all,
             FullRefresh = fullRefresh,
+            ApprovedPlan = approvedPlan,
             TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
             TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),
         };
@@ -178,7 +179,7 @@ internal static class ExecutionTools
     }
 
     internal static async Task<string> RetryAsync(
-        string projectDir, bool fullRefresh, PzHost pz, CancellationToken ct)
+        string projectDir, bool fullRefresh, PzHost pz, CancellationToken ct, string? approvedPlan = null)
     {
         var stderr = new RunStderr();
         ProjectSession session;
@@ -225,6 +226,7 @@ internal static class ExecutionTools
         var request = new RunRequest
         {
             FullRefresh = fullRefresh,
+            ApprovedPlan = approvedPlan,
             Retry = plan.Plan,
             TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
             TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),

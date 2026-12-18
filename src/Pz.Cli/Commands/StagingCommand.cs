@@ -42,13 +42,13 @@ internal static partial class StagingCommand
             query.Options.Add(option);
         }
 
-        query.SetAction((parseResult, ct) => Query(new StagingQueryArgs(
+        query.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Query(new StagingQueryArgs(
             parseResult.GetValue(runOption),
             parseResult.GetValue(runDirOption),
             parseResult.GetValue(sqlOption),
             parseResult.GetValue(limitOption),
             parseResult.GetValue(jsonOption),
-            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory()), ct));
+            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory()), ct)));
 
         var command = new Command("staging", "Inspect a finished run's staging database");
         command.Subcommands.Add(query);
@@ -64,9 +64,16 @@ internal static partial class StagingCommand
 
         try
         {
-            var outcome = await new PzHost().QueryStagingAsync(
+            var host = new PzHost();
+            var policy = host.ResolvePolicy(args.ProjectDir, PolicyArgs.EnvValue, PolicyArgs.ActorValue);
+            if (!policy.Ok)
+            {
+                return Fail(args, Pz.Host.DiagnosticMapper.ToError(policy.Errors[0]), ExitCodes.ConfigError);
+            }
+
+            var outcome = await host.QueryStagingAsync(
                 args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
-                args.RunId, args.Sql!, args.Limit, refuseRedactedRuns: false, ct);
+                args.RunId, args.Sql!, args.Limit, refuseRedactedRuns: false, ct, policy.Value);
             if (!outcome.Ok)
             {
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(outcome.Errors[0]), ExitCodes.ConfigError);

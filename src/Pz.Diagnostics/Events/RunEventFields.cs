@@ -47,6 +47,7 @@ public static class RunEventFields
                 json.WriteNumber("nodeCount", e.NodeCount);
                 if (e.Mode is { } mode) { json.WriteString("mode", mode); }
                 if (e.Slice is { } slice) { json.WriteNumber("slice", slice); }
+                if (e.ApprovedPlan is { } approvedPlan) { json.WriteString("approvedPlan", approvedPlan); }
                 break;
 
             case NodeStartedEvent e:

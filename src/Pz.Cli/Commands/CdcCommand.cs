@@ -78,14 +78,15 @@ internal static class CdcCommand
         command.Options.Add(forceOption);
         command.Options.Add(SharedOptions.LogFormat);
         command.Options.Add(SharedOptions.StateUrl);
+        command.Options.Add(PolicyArgs.ApprovedPlan);
         command.Arguments.Add(targetArgument);
-        command.SetAction((parseResult, ct) => Drop(
+        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Drop(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(targetArgument) ?? [],
             parseResult.GetValue(SharedOptions.LogFormat),
             parseResult.GetValue(SharedOptions.StateUrl),
             ct,
-            parseResult.GetValue(forceOption)));
+            parseResult.GetValue(forceOption))));
         return command;
     }
 
@@ -248,6 +249,16 @@ internal static class CdcCommand
         if (!RunCommand.TryParseLogFormat(logFormatRaw, out var logFormat))
         {
             Console.Error.WriteLine($"error: invalid --log-format value '{logFormatRaw}' (expected 'text' or 'json')");
+            return ExitCodes.ConfigError;
+        }
+
+        // Policy: dropping server-side capture state is a state change (approval `cdc_drop`), refused before the
+        // project's connectors are opened.
+        var policy = Pz.Host.Policy.StatePolicy.Evaluate(
+            projectDir, PolicyArgs.EnvValue, PolicyArgs.ActorValue, "cdc_drop", targets[0], PolicyArgs.ApprovedPlanValue);
+        if (policy.Errors.Count > 0)
+        {
+            SharedInputHelpers.WriteErrors(policy.Errors);
             return ExitCodes.ConfigError;
         }
 

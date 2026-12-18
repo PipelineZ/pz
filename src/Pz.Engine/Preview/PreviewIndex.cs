@@ -127,6 +127,53 @@ public static class PreviewIndex
         return [.. json.RootElement.EnumerateArray().Select(n => n.GetString()!)];
     }
 
+    /// <summary>The <c>node.column</c> names of the run's staged nodes that <paramref name="hide"/> hides; null when the
+    /// file carries no index (an older pz), so the caller cannot tell.</summary>
+    public static async Task<IReadOnlyList<string>?> HiddenColumnsAsync(
+        IDuckSession duck, IReadOnlyList<string> hide, CancellationToken ct)
+    {
+        var present = await duck.ScalarAsync<long>(
+            "select count(*) from duckdb_tables() where database_name = current_database() " +
+            "and schema_name = 'pz_meta' and table_name = 'preview_nodes'", ct).ConfigureAwait(false);
+        if (present < 1)
+        {
+            return null;
+        }
+
+        var nodes = await duck.ScalarAsync<string>(
+            $"select coalesce(to_json(list({{'node': node, 'relation': relation}} order by node))::varchar, '[]') from {NodesTable}", ct)
+            .ConfigureAwait(false);
+        var hidden = new List<string>();
+        using var json = JsonDocument.Parse(nodes);
+        foreach (var entry in json.RootElement.EnumerateArray())
+        {
+            var node = entry.GetProperty("node").GetString()!;
+            var relation = entry.GetProperty("relation").GetString()!;
+            if (!relation.StartsWith("staging.", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            try
+            {
+                var quoted = relation["staging.".Length..].Replace("\"", "\"\"", StringComparison.Ordinal);
+                var columns = await duck.ScalarAsync<string>(
+                    "select coalesce(to_json(list(column_name))::varchar, '[]') from (describe select * from " +
+                    $"staging.\"{quoted}\")", ct)
+                    .ConfigureAwait(false);
+                using var names = JsonDocument.Parse(columns);
+                hidden.AddRange(names.RootElement.EnumerateArray().Select(c => c.GetString()!)
+                    .Where(c => ColumnHiding.IsHidden(hide, node, c)).Select(c => $"{node}.{c}"));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // A node that did not run has no relation to read columns from.
+            }
+        }
+
+        return hidden;
+    }
+
     private static string NodeRow(string node, IReadOnlyList<string> marks)
     {
         var list = new StringBuilder("[");

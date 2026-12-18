@@ -30,7 +30,7 @@ internal static class TestCommand
         command.Options.Add(SharedOptions.LogFormat);
         SharedOptions.AddOtel(command);
         command.Options.Add(SharedOptions.StateUrl);
-        command.SetAction((parseResult, ct) => Execute(
+        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
             parseResult.GetValue(SharedOptions.Select),
@@ -38,7 +38,7 @@ internal static class TestCommand
             parseResult.GetValue(SharedOptions.LogFormat),
             SharedOptions.ReadOtel(parseResult),
             parseResult.GetValue(SharedOptions.StateUrl),
-            ct));
+            ct)));
         return command;
     }
 

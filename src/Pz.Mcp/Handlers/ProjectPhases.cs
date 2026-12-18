@@ -34,7 +34,8 @@ internal static class ProjectPhases
     internal static ProjectSession Open(
         PzHost host, string projectDir, string? varsJson = null, Action<HostMessage>? onMessage = null)
     {
-        var opened = host.Open(projectDir, new OpenOptions(ParseVars(varsJson), RewriteHint, onMessage ?? EmitAdvisory));
+        var opened = host.Open(projectDir, new OpenOptions(
+            ParseVars(varsJson), RewriteHint, onMessage ?? EmitAdvisory, Actor: Pz.Core.Policy.PolicyActor.Agent));
         if (!opened.Ok)
         {
             throw new PzValidationException(DiagnosticMapper.ToErrors(opened.Errors));

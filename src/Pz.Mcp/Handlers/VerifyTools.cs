@@ -71,7 +71,7 @@ internal static class VerifyTools
     /// <summary>The pz_plan envelope; also what `pz plan --json` writes (with notices/warnings added).</summary>
     internal static string PlanEnvelope(
         IReadOnlyList<PlannedNode> nodes, long memoryBudgetBytes,
-        IReadOnlyList<string>? notices = null, IReadOnlyList<PzWarning>? warnings = null) =>
+        IReadOnlyList<string>? notices = null, IReadOnlyList<PzWarning>? warnings = null, PlanReport? report = null) =>
         ToolEnvelope.Ok(json =>
         {
             json.WriteStartObject("result");
@@ -99,10 +99,52 @@ internal static class VerifyTools
 
             json.WriteEndArray();
             json.WriteNumber("memory_budget_bytes", memoryBudgetBytes);
+            if (report is not null)
+            {
+                WriteEffects(json, report);
+            }
+
             if (notices is not null) { EnvelopeJson.WriteStringArray(json, "notices", notices); }
             if (warnings is not null) { EnvelopeJson.WriteWarnings(json, warnings); }
             json.WriteEndObject();
         });
+
+    /// <summary>The effects a plan would have and the hash an approval names (<c>effects_hash</c>), and, only for a
+    /// project with a policy.yml, what the policy says about running it as this actor (<c>policy</c>).</summary>
+    private static void WriteEffects(System.Text.Json.Utf8JsonWriter json, PlanReport report)
+    {
+        json.WriteStartArray("effects");
+        foreach (var item in report.Effects)
+        {
+            json.WriteStartObject();
+            json.WriteString("kind", item.Kind);
+            json.WriteString("node_id", item.NodeId);
+            json.WriteString("target", item.Target);
+            if (item.Strategy is { } strategy) { json.WriteString("strategy", strategy); }
+            if (item.MergeKeys is { } keys) { EnvelopeJson.WriteStringArray(json, "merge_keys", keys); }
+            if (item.Duplicates is { } duplicates) { json.WriteString("duplicates", duplicates); }
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
+        json.WriteString("effects_hash", report.EffectsHash);
+        if (report.PolicyDecisions.Count > 0)
+        {
+            json.WriteStartArray("policy");
+            foreach (var decision in report.PolicyDecisions)
+            {
+                json.WriteStartObject();
+                json.WriteString("verdict", decision.Verdict == Pz.Host.Policy.Verdict.Deny ? "deny" : "needs_approval");
+                json.WriteString("code", decision.Code);
+                json.WriteString("subject", decision.Subject);
+                json.WriteString("rule", decision.Rule);
+                json.WriteString("next_step", decision.Next);
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+        }
+    }
 
     /// <summary>pz_validate: tiers 1-4 always, tier 5 (live connectivity + schema drift) only when
     /// <paramref name="connect"/> is true — tiers run cheapest-first exactly like `pz validate`, so a
@@ -138,7 +180,8 @@ internal static class VerifyTools
     /// <summary>pz_plan: the per-node execution strategy the engine would use (native scan/copy vs.
     /// the universal batch path) — Check nodes excluded, exactly like `pz plan`'s console table.
     /// Result: {nodes:[{node,strategy,reason,pushdown?}], memory_budget_bytes}.</summary>
-    internal static async Task<string> PlanAsync(string projectDir, PzHost pz, CancellationToken ct)
+    internal static async Task<string> PlanAsync(
+        string projectDir, PzHost pz, CancellationToken ct, bool fullRefresh = false)
     {
         try
         {
@@ -147,13 +190,14 @@ internal static class VerifyTools
             // the anchor must be in the DAG for a relative path to resolve against the project when the planner
             // opens the connector.
             ProjectPhases.Compile(session, anchor: true);
-            var result = await session.PlanAsync(new PlanOptions(), ct).ConfigureAwait(false);
+            var result = await session.PlanAsync(new PlanOptions(FullRefresh: fullRefresh), ct).ConfigureAwait(false);
             if (!result.Ok)
             {
                 return ToolEnvelope.Errors(result.Errors);
             }
 
-            return PlanEnvelope(result.Value!.Plan.Nodes, result.Value.Plan.MemoryBudget.TotalBytes);
+            return PlanEnvelope(
+                result.Value!.Plan.Nodes, result.Value.Plan.MemoryBudget.TotalBytes, report: result.Value);
         }
         catch (PzValidationException ex)
         {

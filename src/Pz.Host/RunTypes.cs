@@ -82,6 +82,11 @@ public sealed record RunRequest
     /// Off, the report carries counts, schemas and checks only.</summary>
     public bool Samples { get; init; }
 
+    /// <summary>The effects hash (<c>sha256:...</c>, from <c>pz plan --json</c>) a person approved. The run recomputes the
+    /// effects of its selection before any source is read and is refused (PZ0625) when they differ; policy.yml
+    /// approval strategies (PZ0623) are satisfied only by a matching hash. Null: no approval given.</summary>
+    public string? ApprovedPlan { get; init; }
+
     public TelemetryOptions? Telemetry { get; init; }
 
     public string? TraceParent { get; init; }

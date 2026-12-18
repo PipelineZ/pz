@@ -27,7 +27,7 @@ public static class StagingQueryRunner
     /// preview index cannot say: the MCP tool sets it, because a query cannot honour marks and an agent must never
     /// see a column the operator marked. The CLI verb leaves it off, keeping its documented behaviour.</param>
     public static async Task<StagingQueryResult> RunAsync(string runDir, string? runId, string sql, int limit,
-        CancellationToken ct, bool refuseRedactedRuns = false)
+        CancellationToken ct, bool refuseRedactedRuns = false, IReadOnlyList<string>? hide = null)
     {
         if (!Directory.Exists(runDir))
         {
@@ -70,6 +70,22 @@ public static class StagingQueryRunner
                 {
                     throw Redacted($"node(s) {string.Join(", ", redacted.Select(n => $"'{n}'"))} have redacted columns, " +
                         "and a query cannot mask them", null);
+                }
+            }
+
+            if (hide is { Count: > 0 })
+            {
+                // A query can rename, join and compute, so a hidden column cannot be followed through one: the run is
+                // refused when any staged node has such a column (or when its index cannot say).
+                var matches = await PreviewIndex.HiddenColumnsAsync(duck, hide, ct).ConfigureAwait(false);
+                if (matches is null || matches.Count > 0)
+                {
+                    throw new PzValidationException([new PzError(PzErrorCode.PolicyColumnHidden,
+                        matches is null
+                            ? "pz staging query: this run has no preview index, so pz cannot tell whether a column hidden by policy is staged; refusing to be safe."
+                            : $"pz staging query: policy hides column(s) {string.Join(", ", matches.Select(m => $"'{m}'"))} from this actor, and a query cannot mask them.",
+                        null, null,
+                        "use pz_preview / `pz preview` for those nodes (hidden columns are masked there), or ask for the column to be removed from hide_columns")]);
                 }
             }
 

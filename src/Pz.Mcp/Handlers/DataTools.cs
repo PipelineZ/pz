@@ -31,6 +31,14 @@ internal static partial class DataTools
     [GeneratedRegex("^[A-Za-z0-9._-]+$")]
     private static partial Regex PlainRunId();
 
+    /// <summary>The policy of the agent asking: this server is always the agent actor. A malformed policy.yml is a
+    /// refusal, never an allow-all.</summary>
+    private static Pz.Host.Policy.PolicyScope AgentPolicy(string projectDir, PzHost pz)
+    {
+        var resolved = pz.ResolvePolicy(projectDir, null, Pz.Core.Policy.PolicyActor.Agent);
+        return resolved.Value ?? throw new PzValidationException(Pz.Host.DiagnosticMapper.ToErrors(resolved.Errors));
+    }
+
     internal static async Task<string> PreviewAsync(
         string projectDir, string node, string? runId, bool fresh, int? limit, int? slice, string? varsJson,
         PzHost pz, CancellationToken ct)
@@ -52,7 +60,7 @@ internal static partial class DataTools
                 ProjectPhases.LoadAndCompile(projectDir, anchor: false, varsJson);
                 var outcome = await pz.PreviewFreshAsync(
                     new PreviewFreshRequest(projectDir, node, effectiveLimit, slice ?? PreviewLimits.DefaultSlice, varsJson,
-                        OnMessage: ProjectPhases.EmitAdvisory),
+                        OnMessage: ProjectPhases.EmitAdvisory) { Policy = AgentPolicy(projectDir, pz) },
                     ct).ConfigureAwait(false);
                 if (outcome.Value is not { } sample)
                 {
@@ -64,7 +72,8 @@ internal static partial class DataTools
             else
             {
                 var id = ResolveRunId(projectDir, runId, pz, "pz_preview");
-                var read = await pz.PreviewRunAsync(RunDir(projectDir, id), id, node, effectiveLimit, ct)
+                var read = await pz.PreviewRunAsync(
+                        RunDir(projectDir, id), id, node, effectiveLimit, ct, AgentPolicy(projectDir, pz))
                     .ConfigureAwait(false);
                 if (read.Value is not { } rows)
                 {
@@ -147,8 +156,9 @@ internal static partial class DataTools
             var id = ResolveRunId(projectDir, runId, pz, "pz_staging_query");
             // The refusal of a run with redacted columns is this server's policy, not the host's: a query cannot
             // honour marks, and an agent must never see a column the operator marked.
+            var policy = AgentPolicy(projectDir, pz);
             var queried = await pz.QueryStagingAsync(
-                    RunDir(projectDir, id), id, sql, effectiveLimit, refuseRedactedRuns: true, ct)
+                    RunDir(projectDir, id), id, sql, effectiveLimit, refuseRedactedRuns: true, ct, policy)
                 .ConfigureAwait(false);
             if (queried.Value is not { } result)
             {

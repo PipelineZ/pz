@@ -97,12 +97,23 @@ public static class PzMcpServer
                     Description = "Compile the project: render pipelines, build the DAG. Returns the DAG or aggregate PZ errors.",
                 }),
             McpServerTool.Create(
-                (CancellationToken ct) => VerifyTools.PlanAsync(projectDir, pz, ct),
+                (CancellationToken ct, bool full_refresh = false) => VerifyTools.PlanAsync(projectDir, pz, ct, full_refresh),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_plan",
                     Description = "Show the per-node execution strategy (native scan/copy vs. the universal batch " +
-                        "path) the engine would use, and why. Read-only — does not write plan.json.",
+                        "path) the engine would use, and why, plus the effects a run would have and their hash " +
+                        "(effects_hash) for approval. Read-only — does not write plan.json.",
+                }),
+            McpServerTool.Create(
+                () => PolicyTools.Policy(projectDir, pz),
+                new McpServerToolCreateOptions
+                {
+                    Name = "pz_policy",
+                    Description = "The policy.yml rules that apply to you (an agent) in this environment: what you may run, " +
+                        "which connections you may read and write, which strategies need an approved plan, which columns " +
+                        "are hidden, and the budgets. Read-only; call it before planning. Policy only narrows what the " +
+                        "server's flags allow. With no policy.yml, present is false and nothing is restricted.",
                 }),
             McpServerTool.Create(
                 (CancellationToken ct, bool connect = false) =>
@@ -344,10 +355,10 @@ public static class PzMcpServer
             tools.Add(McpServerTool.Create(
                 (CancellationToken ct, string[]? flow_names = null, bool all = false, bool full_refresh = false,
                         string? select = null, JsonElement? vars = null, bool sandbox = false, int? slice = null,
-                        bool compare = false) =>
+                        bool compare = false, string? approved_plan = null) =>
                     ExecutionTools.RunAsync(
                         projectDir, flow_names ?? [], all, full_refresh, pz, ct, select, ToVarsJson(vars),
-                        sandbox, slice, compare, allowRun, allowData),
+                        sandbox, slice, compare, allowRun, allowData, approved_plan),
                 new McpServerToolCreateOptions
                 {
                     SchemaCreateOptions = VarsSchema,
@@ -363,19 +374,22 @@ public static class PzMcpServer
                         "the result carries change_report (effects, schemas, checks, plan; counts are of the " +
                         "slice). The report is information: only node or check failures make the exit non-zero. " +
                         "Sample rows in the report and compare=true (the real sinks' row counts) need " +
-                        "--allow-data; a real run (sandbox=false) needs --allow-run.",
+                        "--allow-data; a real run (sandbox=false) needs --allow-run. approved_plan: the effects_hash " +
+                        "(from pz_plan) a person approved; the run is refused (PZ0625) unless its effects hash to exactly " +
+                        "that, and policy.yml approval rules (PZ0623) are satisfied only by it. Call pz_policy first: " +
+                        "an agent never approves its own plan.",
                 }));
         }
 
         if (allowRun)
         {
             tools.Add(McpServerTool.Create(
-                (CancellationToken ct, bool full_refresh = false) =>
-                    ExecutionTools.RetryAsync(projectDir, full_refresh, pz, ct),
+                (CancellationToken ct, bool full_refresh = false, string? approved_plan = null) =>
+                    ExecutionTools.RetryAsync(projectDir, full_refresh, pz, ct, approved_plan),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_retry",
-                    Description = "Re-run the last failed run, reusing staged data where safe.",
+                    Description = "Re-run the last failed run, reusing staged data where safe. approved_plan: as for pz_run.",
                 }));
             tools.Add(McpServerTool.Create(
                 (string? run_id = null) => ExecutionTools.RunResults(projectDir, run_id, pz),

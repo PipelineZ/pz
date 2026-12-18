@@ -27,7 +27,8 @@ internal sealed class PreviewNodeFailedException(PzError error) : Exception(erro
 internal static class PreviewFresh
 {
     internal static async Task<PreviewResult> RunAsync(string projectDir, string? varsJson, string node, int limit,
-        int slice, Action<string> notice, Action<HostMessage>? onMessage, CancellationToken ct)
+        int slice, Action<string> notice, Action<HostMessage>? onMessage, CancellationToken ct,
+        Pz.Host.Policy.PolicyScope? policy = null)
     {
         var env = ProjectSession.SnapshotEnvironment();
         var project = ProjectLoader.Load(projectDir, env, VarOverrides.Parse(varsJson));
@@ -58,6 +59,21 @@ internal static class PreviewFresh
             throw new PzValidationException([new PzError(PzErrorCode.PreviewNodeNotPreviewable,
                 $"'{node}' is a {(target.Kind == NodeKind.Check ? "check" : "sink")}, which has no rows of its own to preview.",
                 null, null, "preview the pipeline that feeds it")]);
+        }
+
+        // A fresh preview reads real sources: policy's read-connection rules apply to every source it would touch,
+        // before any connector opens.
+        if (policy?.Rules is not null)
+        {
+            var needed = RunOrchestrator.EffectiveNodeIds(dag, new HashSet<NodeId> { target.Id });
+            IReadOnlyList<DagNode> nodes = [.. dag.Nodes.Where(n => needed is null || needed.Contains(n.Id))];
+            var denied = Pz.Host.Policy.PolicyEvaluator.Evaluate(new Pz.Host.Policy.PolicyContext(
+                policy, Pz.Host.Policy.PolicyOperation.Preview, [],
+                Pz.Host.Policy.EffectCalculator.SourceConnections(nodes), []));
+            if (denied.Count > 0)
+            {
+                throw new PzValidationException([.. Pz.Host.Policy.PolicyEvaluator.ToErrors(denied, null)]);
+            }
         }
 
         dag = ReadOnlyRun.AsSnapshots(dag);
@@ -109,7 +125,8 @@ internal static class PreviewFresh
                     $"node '{failed.Name}' failed.", null, null, null));
             }
 
-            var (columns, rows) = await PreviewSampler.SampleAsync(duck, $"staging.\"{target.Name}\"", marks, limit, ct);
+            var (columns, rows) = await PreviewSampler.SampleAsync(
+                duck, $"staging.\"{target.Name}\"", marks, limit, ct, Pz.Host.Policy.PolicyData.Hidden(policy), target.Name);
             return new PreviewResult(node, "fresh", null, columns, rows, TotalRows: null, limit, Sliced: true);
         }
         finally

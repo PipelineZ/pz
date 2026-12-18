@@ -1,3 +1,4 @@
+using Pz.Host.Policy;
 using Pz.Contracts;
 using Pz.Core.Model;
 using Pz.Core.Validation;
@@ -13,7 +14,13 @@ namespace Pz.Host;
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record PreviewFreshRequest(
     string ProjectDir, string Node, int Limit, int Slice, string? VarsJson = null,
-    Action<string>? OnNotice = null, Action<HostMessage>? OnMessage = null);
+    Action<string>? OnNotice = null, Action<HostMessage>? OnMessage = null)
+{
+    /// <summary>The policy of the actor asking (see <see cref="PzHost.ResolvePolicy"/>): its read-connection rules refuse the
+    /// preview before any source is read, its hidden columns are masked and its <c>preview_rows</c> caps the sample. Null:
+    /// no policy.</summary>
+    public Pz.Host.Policy.PolicyScope? Policy { get; init; }
+}
 
 /// <summary>One thing <see cref="PzHost.Explain"/> found: the catalog entries asked for, or the error
 /// naming the unknown code.</summary>
@@ -34,8 +41,8 @@ public sealed partial class PzHost
         try
         {
             var result = await PreviewFresh.RunAsync(
-                request.ProjectDir, request.VarsJson, request.Node, request.Limit, request.Slice,
-                request.OnNotice ?? (_ => { }), request.OnMessage, ct).ConfigureAwait(false);
+                request.ProjectDir, request.VarsJson, request.Node, PolicyData.Limit(request.Policy, request.Limit), request.Slice,
+                request.OnNotice ?? (_ => { }), request.OnMessage, ct, request.Policy).ConfigureAwait(false);
             return new HostResult<PreviewResult>(result, [], []);
         }
         catch (PzValidationException ex)
@@ -56,12 +63,13 @@ public sealed partial class PzHost
     /// <summary>A finished run's staging, sampled and redacted. A <see cref="PzValidationException"/> becomes
     /// errors; anything else propagates for the caller's own mapping.</summary>
     public async Task<HostResult<PreviewResult>> PreviewRunAsync(
-        string runDir, string? runId, string node, int limit, CancellationToken ct)
+        string runDir, string? runId, string node, int limit, CancellationToken ct, Pz.Host.Policy.PolicyScope? policy = null)
     {
         try
         {
             return new HostResult<PreviewResult>(
-                await PreviewRunReader.ReadAsync(runDir, runId, node, limit, ct).ConfigureAwait(false), [], []);
+                await PreviewRunReader.ReadAsync(
+                    runDir, runId, node, PolicyData.Limit(policy, limit), ct, PolicyData.Hidden(policy)).ConfigureAwait(false), [], []);
         }
         catch (PzValidationException ex)
         {
@@ -73,18 +81,34 @@ public sealed partial class PzHost
     /// caller's policy: a run whose project declared redacted columns is refused (PZ0612) when set. A
     /// <see cref="PzValidationException"/> becomes errors; anything else propagates.</summary>
     public async Task<HostResult<StagingQueryResult>> QueryStagingAsync(
-        string runDir, string? runId, string sql, int limit, bool refuseRedactedRuns, CancellationToken ct)
+        string runDir, string? runId, string sql, int limit, bool refuseRedactedRuns, CancellationToken ct,
+        Pz.Host.Policy.PolicyScope? policy = null)
     {
         try
         {
             return new HostResult<StagingQueryResult>(
-                await StagingQueryRunner.RunAsync(runDir, runId, sql, limit, ct, refuseRedactedRuns)
+                await StagingQueryRunner.RunAsync(
+                    runDir, runId, sql, PolicyData.Limit(policy, limit), ct, refuseRedactedRuns, PolicyData.Hidden(policy))
                     .ConfigureAwait(false), [], []);
         }
         catch (PzValidationException ex)
         {
             return new HostResult<StagingQueryResult>(null, DiagnosticMapper.From(ex.Errors), [], ex.IsFatal);
         }
+    }
+
+    /// <summary>The policy.yml rules for <paramref name="actor"/> (the session default when null) in <paramref name="environment"/>
+    /// (this host's, then <c>PZ_ENV</c>, then <c>default</c>), for the operations that need no loaded project (preview, staging
+    /// query). A malformed policy.yml is the errors.</summary>
+    public HostResult<Pz.Host.Policy.PolicyScope> ResolvePolicy(
+        string projectDir, string? environment, Pz.Core.Policy.PolicyActor? actor)
+    {
+        var errors = new List<PzError>();
+        var scope = Pz.Host.Policy.PolicyScopes.Resolve(
+            projectDir, environment ?? _environment, actor, ProjectSession.SnapshotEnvironment(), errors, out _);
+        return errors.Count > 0
+            ? new HostResult<Pz.Host.Policy.PolicyScope>(null, DiagnosticMapper.From(errors), [])
+            : new HostResult<Pz.Host.Policy.PolicyScope>(scope, [], []);
     }
 
     /// <summary>The run history, newest first, at most <paramref name="limit"/> rows. The store is read lazily, so a

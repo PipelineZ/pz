@@ -9,6 +9,14 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Changed
 
+- **`pz plan --json` / `pz_plan` and `.pz/target/plan.json` gain the effects a run would have and their hash.** Every
+  plan now carries `effects` (sink writes, the watermark and sync state an incremental or cdc source would advance)
+  and `effects_hash` (`effectsHash` in plan.json, appended after `memoryBudget`): `sha256:` over the canonical,
+  machine-independent bytes of the items. A plan with no policy.yml and no `--approved-plan` runs exactly as before;
+  only these additive fields differ. `PlanWriter.Write` takes an optional effects list, and a plan written without
+  one is byte-identical to before.
+- **`pz` gains the global options `--env` and `--actor`** (so `pz --help` and the shell completions list them), and
+  `OpenOptions`, `PlanOptions` and `PlanReport` grow trailing optional members.
 - **`HostResult<T>.Errors` is `IReadOnlyList<Diagnostic>` (`Pz.Contracts`), not `PzError`.** `Pz.Host` no longer
   exposes the core error type in its result shape; `DiagnosticText.Format` gives the console text `PzError.ToString` gave.
 - **`PzHost.Analyze` drops a URL's whole query string from manifest settings and options.** 0.25.0 removed only
@@ -17,6 +25,26 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **`policy.yml`, the plan gate and `--approved-plan` (PZ0620-PZ0626).** An optional `policy.yml` at the project root
+  says what a run may do, per environment (`--env`, `PZ_ENV`, else `default`) and actor (`human`, or `agent` via
+  `--actor`/`PZ_ACTOR`; the MCP server is always the agent): `run: none|sandbox|real`, `connections.read|write` globs
+  (`*` only, case-sensitive) checked against the compiled DAG, `approval` strategies (`replace`, `merge`, `append`,
+  `full_refresh`, `state_rollback`, `state_clear`, `cdc_drop`) that need an approved plan, `hide_columns`
+  (`entity.column` globs masked in previews and sandbox samples, and refusing a staging query over a run that stages
+  one), and `budgets` (`preview_rows`, `max_rows_written`, `max_bytes_written`, enforced while the run writes: a
+  transactional sink is aborted before the batch that crosses the cap, a native or spooled write fails its node after
+  it). Policy only narrows what flags and credentials allow; with no policy.yml nothing changes. Locally the actor is
+  advisory: whoever holds the shell can change it, so this guards a cooperating agent, not a hostile one; enforcement
+  belongs to whatever picks the actor and environment server-side. A malformed policy.yml is PZ0620 and stops every
+  command; `strict_env: true` makes an unlisted environment PZ0622, otherwise it falls back to `default` with a
+  notice. `pz run|retry --approved-plan <effectsHash>` (MCP `approved_plan`) recomputes the effects of the effective
+  selection before any source is read and refuses with PZ0625 unless they hash to exactly that; a policy strategy that
+  needs approval (PZ0623) is satisfied only by a matching hash. There is no `--yes` bypass and a sandbox run never
+  needs approval. `pz state rollback|clear|set` and `pz cdc drop` gate the same way (`--approved-plan`, the hash is
+  printed by `--dry-run`). `run_started` gains `approvedPlan`. `Pz.Contracts` gains `EffectsHasher` and the `effects`
+  schema; `Pz.Host` gains `PolicyEvaluator`, `PolicyScopes`, `EffectCalculator`, `StatePolicy`, `PzHost.ResolvePolicy`,
+  `PlanReport.Effects/EffectsHash/PolicyDecisions` and `RunRequest.ApprovedPlan`. The new MCP tool `pz_policy` (always
+  registered, read-only) returns the agent's effective rules.
 - **Column-level lineage: `pz lineage`, `pz_lineage`, `PzHost.LineageAsync`.** Shows which upstream columns a node's
   or a column's values are computed from, and what depends on them. Each output column is `direct` (a bare reference),
   `derived` (an expression, CASE, function, cast, window function), `aggregated`, or `opaque` (a construct the analysis
