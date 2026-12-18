@@ -64,7 +64,12 @@ public static class ServeHost
         {
             server.ServerInfo = tools.ServerInfo;
             server.ToolCollection = tools.ToolCollection;
-        }).WithHttpTransport();
+        }).WithHttpTransport(http =>
+        {
+            // A daemon an agent talks to for a while: initialize-handshake clients get a session (progress and
+            // server-to-client messages need one); clients of the newer sessionless protocol are served per request.
+            http.SessionMode = ModelContextProtocol.AspNetCore.HttpServerSessionMode.StatefulForInitializeClients;
+        });
 
         var app = builder.Build();
         app.Use(async (context, next) =>

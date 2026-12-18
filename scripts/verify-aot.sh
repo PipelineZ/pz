@@ -222,16 +222,16 @@ done
 [[ -n "${SERVE_URL}" ]] || { echo "FAIL: pz serve never reported its address: $(cat "${SERVE_LOG}")"; exit 1; }
 MCP_HEADERS=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
 INIT_OUT="$(curl -sS --max-time 30 -D "${WORK_DIR}/serve.headers" "${MCP_HEADERS[@]}" -X POST "${SERVE_URL}" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify-aot","version":"0"}}}')"
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify-aot","version":"0"}}}' || true)"
 grep -q '"serverInfo":{"name":"pz"' <<<"${INIT_OUT}" || { echo "FAIL: serve initialize gave no pz serverInfo: ${INIT_OUT}"; exit 1; }
-SESSION_ID="$(grep -i '^mcp-session-id:' "${WORK_DIR}/serve.headers" | head -n1 | cut -d' ' -f2 | tr -d '\r\n')"
-[[ -n "${SESSION_ID}" ]] || { echo "FAIL: serve gave no Mcp-Session-Id"; exit 1; }
+SESSION_ID="$(grep -i '^mcp-session-id:' "${WORK_DIR}/serve.headers" | head -n1 | cut -d' ' -f2 | tr -d '\r\n' || true)"
+[[ -n "${SESSION_ID}" ]] || { echo "FAIL: serve gave no Mcp-Session-Id: $(cat "${WORK_DIR}/serve.headers") ${INIT_OUT}"; exit 1; }
 curl -sS --max-time 30 "${MCP_HEADERS[@]}" -H "Mcp-Session-Id: ${SESSION_ID}" -X POST "${SERVE_URL}" \
-  -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null
+  -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null || { echo "FAIL: serve rejected notifications/initialized"; exit 1; }
 CALL_OUT="$(curl -sS --max-time 60 "${MCP_HEADERS[@]}" -H "Mcp-Session-Id: ${SESSION_ID}" -X POST "${SERVE_URL}" \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"pz_compile","arguments":{}}}')"
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"pz_compile","arguments":{}}}' || true)"
 grep -q '"structuredContent"' <<<"${CALL_OUT}" || { echo "FAIL: pz_compile over HTTP carried no structuredContent: ${CALL_OUT}"; exit 1; }
-FOREIGN_CODE="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "${MCP_HEADERS[@]}" -H 'Origin: https://evil.example' -X POST "${SERVE_URL}" -d '{}')"
+FOREIGN_CODE="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "${MCP_HEADERS[@]}" -H 'Origin: https://evil.example' -X POST "${SERVE_URL}" -d '{}' || true)"
 [[ "${FOREIGN_CODE}" == "403" ]] || { echo "FAIL: a foreign Origin was not refused (HTTP ${FOREIGN_CODE})"; exit 1; }
 kill "${SERVE_PID}" 2>/dev/null || true
 wait "${SERVE_PID}" 2>/dev/null || true
