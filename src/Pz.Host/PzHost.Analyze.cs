@@ -221,13 +221,6 @@ internal static partial class ManifestBuilder
         "host", "port", "database", "bucket", "root", "path", "endpoint", "region", "account_name",
     };
 
-    private static readonly HashSet<string> SecretQueryParameters = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "sig", "sv", "se", "sp", "st", "sr", "token", "key", "password", "secret", "sharedaccesssignature",
-        "access_token", "client_secret", "api_key", "apikey", "pwd", "signature",
-        "x-amz-signature", "x-amz-credential", "x-amz-security-token",
-    };
-
     /// <summary>The only connection-string pairs kept (compared case-insensitively, spaces removed).</summary>
     private static readonly HashSet<string> LocationPairKeys = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -505,18 +498,13 @@ internal static partial class ManifestBuilder
         return StripQuery(at < schemeLength ? value : value[..schemeLength] + value[(at + 1)..]);
     }
 
+    /// <summary>Drops the whole query string. Signed URLs carry their credential under whatever parameter name
+    /// the service chose (<c>sig</c>, <c>sas</c>, <c>X-Goog-Signature</c>, …), so no list of names is complete;
+    /// a manifest names a location, and the path is enough for that.</summary>
     private static string StripQuery(string value)
     {
         var q = value.IndexOf('?');
-        if (q < 0)
-        {
-            return value;
-        }
-
-        var kept = value[(q + 1)..].Split('&')
-            .Where(p => !SecretQueryParameters.Contains(p.Split('=', 2)[0].Trim()))
-            .ToList();
-        return kept.Count == 0 ? value[..q] : value[..q] + "?" + string.Join('&', kept);
+        return q < 0 ? value : value[..q];
     }
 
     private static string StripPairs(string value) => string.Join(';',

@@ -7,6 +7,12 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`PzHost.Analyze` drops a URL's whole query string from manifest settings and options.** 0.25.0 removed only
+  query parameters with known secret names (`sig`, `token`, …), so a signed URL using another name (`sas=`,
+  `X-Goog-Signature=`) kept its credential. The manifest now keeps scheme, host and path.
+
 ### Added
 
 - **Manifest v2 (`Pz.Contracts`, `Pz.Host`; analysis only).** `PzHost.Analyze` returns more of what a project

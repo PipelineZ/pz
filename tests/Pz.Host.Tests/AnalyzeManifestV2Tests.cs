@@ -85,7 +85,7 @@ public sealed class AnalyzeManifestV2Tests : IDisposable
         Assert.Equal("a", result["tags"]![0]!.GetValue<string>());
         Assert.Equal(3, result["retries"]!.GetValue<long>());
         Assert.Equal("app", result["auth"]!["user"]!.GetValue<string>());
-        Assert.Equal("https://h.example/x?k=1", result["auth"]!["inner"]!["url"]!.GetValue<string>());
+        Assert.Equal("https://h.example/x", result["auth"]!["inner"]!["url"]!.GetValue<string>());
         Assert.Equal("id", result["filters"]![0]!["column"]!.GetValue<string>());
         Assert.Null(result["filters"]![0]!["secret"]);
     }
@@ -122,7 +122,7 @@ public sealed class AnalyzeManifestV2Tests : IDisposable
         var result = ManifestBuilder.Options(options, null)!;
 
         Assert.Equal(["endpoint", "host", "port", "root"], result.Select(p => p.Key));
-        Assert.Equal("https://h.example:9/p?x=1", result["endpoint"]!.GetValue<string>());
+        Assert.Equal("https://h.example:9/p", result["endpoint"]!.GetValue<string>());
         Assert.Equal("a", result["root"]!["path"]!.GetValue<string>());
         Assert.Null(result["root"]!["token"]);
         Assert.DoesNotContain("S3CRET", result.ToJsonString(), StringComparison.Ordinal);

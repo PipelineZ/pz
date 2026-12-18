@@ -105,7 +105,7 @@ public sealed class AnalyzeTests : IDisposable
         Assert.True(result.Ok, string.Join("; ", result.Errors.Select(e => e.Message)));
         var acme = Assert.Single(result.Value!.Connections!);
         Assert.Equal(["endpoint", "host", "region"], acme.Settings.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal("https://h.example:9/p?x=1", acme.Settings["endpoint"]);
+        Assert.Equal("https://h.example:9/p", acme.Settings["endpoint"]);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class AnalyzeTests : IDisposable
     }
 
     [Theory]
-    [InlineData("https://u:p@host/db?token=abc&x=1", "https://host/db?x=1")]
+    [InlineData("https://u:p@host/db?token=abc&x=1", "https://host/db")]
     [InlineData("https://host/db?sig=1&sv=2", "https://host/db")]
     [InlineData("Server=h;Database=d;Password=hunter2;User Id=u", "Server=h;Database=d")]
     [InlineData("postgres://h;Database=dw;Password=x", "postgres://h;Database=dw")]

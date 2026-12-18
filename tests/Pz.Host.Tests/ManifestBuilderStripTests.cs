@@ -83,7 +83,7 @@ public sealed class ManifestBuilderStripTests : IDisposable
     }
 
     [Theory]
-    [InlineData("https://h/c?sv=1&sig=abc&x=1", "https://h/c?x=1")]
+    [InlineData("https://h/c?sv=1&sig=abc&x=1", "https://h/c")]
     [InlineData("https://h/c?sig=abc", "https://h/c")]
     [InlineData("postgres://u:p@db.local/app", "postgres://db.local/app")]
     [InlineData("Server=a;Pwd=zz;Database=b", "Server=a;Database=b")]
@@ -94,7 +94,7 @@ public sealed class ManifestBuilderStripTests : IDisposable
     [InlineData("postgres://u:p@ss@db/app", "postgres://db/app")]
     [InlineData("postgres://u:p?x#y@db/app", "postgres://db/app")]
     [InlineData("Server=a;Token=zz;Database=b", "Server=a;Database=b")]
-    [InlineData("https://h/c?access_token=zz&client_secret=y&api_key=k&apikey=k&pwd=p&signature=s&a=1", "https://h/c?a=1")]
+    [InlineData("https://h/c?access_token=zz&client_secret=y&api_key=k&apikey=k&pwd=p&signature=s&a=1", "https://h/c")]
     [InlineData("Server=a;User Id=px;Database=b", "Server=a;Database=b")]
     [InlineData("Data Source=a;Initial Catalog=b;Client Secret=zz", "Data Source=a;Initial Catalog=b")]
     [InlineData("DataSource=a;InitialCatalog=b;Key=zz", "DataSource=a;InitialCatalog=b")]
@@ -102,7 +102,8 @@ public sealed class ManifestBuilderStripTests : IDisposable
     [InlineData("x://h;password=zz;Database=b", "x://h;Database=b")]
     [InlineData("x://u:p@h/app;SasToken=zz;Port=5432", "x://h/app;Port=5432")]
     [InlineData("x://u:pa;ss@h/app;Database=b", "Database=b")]
-    [InlineData("postgres://h/app?year=2024", "postgres://h/app?year=2024")]
+    [InlineData("postgres://h/app?year=2024", "postgres://h/app")]
+    [InlineData("https://h/c?sas=SECRET&X-Goog-Signature=S", "https://h/c")]
     [InlineData("data/year=2024/orders", "data/year=2024/orders")]
     [InlineData("a/b=c;Password=zz", "")]
     public void StripCredentials_removes_secrets(string input, string expected) =>
