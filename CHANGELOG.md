@@ -17,6 +17,21 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **Intent as first-class: `description`, `owner`, column notes and `pii`, and `pz docs`.** A pipeline sidecar, a
+  connection, and an entity in `connections.yml` take `description` (plain text, at most 2000 characters) and `owner`;
+  a sidecar's or an entity's `columns:` list takes `{ name, description, pii }` (an entry without a `type` is
+  documentation, never a contract), and a contract column's long form takes `description` and `pii`. `project.yml`
+  takes `docs: { title, intro }`. Intent is excluded from every node id, so editing it invalidates no retry reuse and
+  no watermark; with none declared, `manifest.json`, `plan.json`, `run_results.json` and events are byte-identical.
+  New codes: PZ0150 (malformed intent or `docs:`), PZ0151 (typed and untyped column entries mixed), PZ0404 (a
+  documented column the output or contract lacks, with the nearest name and a rename fix), PZ0152 (coverage under
+  `--min`). The analysed `Manifest` gains `description`/`owner` on nodes, connections and entities, `description`,
+  `pii` and `inheritedPii` on columns, and `docs`; `LineageGraph.PiiClosure` marks columns that derive from a pii
+  column. `pii: true` hides a column from AI actors only: `pz_preview` masks it and `pz_staging_query` refuses a run
+  that has one (PZ0612), while a person's `pz preview` is unchanged; `redact: true` stays absolute.
+  `PzHost.RenderDocs` / `DocsAsync` and `pz docs [--out dir] [--runs] [--check-coverage [--min N]]` write a markdown
+  catalog (index, one page per node and connection, a mermaid lineage diagram) from the manifest, byte-stable and
+  without timestamps; `--check-coverage` exits 2 under the threshold.
 - **Data profiles: `profile:`, `pz profile` and `pz_profile`.** A node opts in with `profile: true` (or `basic`/`full`, or
   a mapping with `mode`, `columns` or `exclude`, `top_k`, `top_k_max_distinct`, `sample`) under an entity's `read:`
   block, as a `source()` keyword argument (never both, PZ0341), or in a pipeline sidecar; `project.yml`'s

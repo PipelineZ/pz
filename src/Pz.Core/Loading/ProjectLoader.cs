@@ -33,6 +33,7 @@ public static partial class ProjectLoader
         var pipelines = LoadPipelines(projectDir, errors, warnings);
 
         ValidateStateConnection(state, connections, errors, warnings);
+        var docs = LoadDocs(projectDir, errors);
 
         var mergedVars = new Dictionary<string, object?>(vars);
         if (varOverrides is not null)
@@ -53,6 +54,7 @@ public static partial class ProjectLoader
         {
             Warnings = warnings,
             Extensions = extensions,
+            Docs = docs,
             Profile = profile,
         };
     }

@@ -52,7 +52,7 @@ internal static partial class DataTools
                 ProjectPhases.LoadAndCompile(projectDir, anchor: false, varsJson);
                 var outcome = await pz.PreviewFreshAsync(
                     new PreviewFreshRequest(projectDir, node, effectiveLimit, slice ?? PreviewLimits.DefaultSlice, varsJson,
-                        OnMessage: ProjectPhases.EmitAdvisory),
+                        OnMessage: ProjectPhases.EmitAdvisory) { Actor = ActorKind.Ai },
                     ct).ConfigureAwait(false);
                 if (outcome.Value is not { } sample)
                 {
@@ -64,7 +64,7 @@ internal static partial class DataTools
             else
             {
                 var id = ResolveRunId(projectDir, runId, pz, "pz_preview");
-                var read = await pz.PreviewRunAsync(RunDir(projectDir, id), id, node, effectiveLimit, ct)
+                var read = await pz.PreviewRunAsync(RunDir(projectDir, id), id, node, effectiveLimit, ActorKind.Ai, ct)
                     .ConfigureAwait(false);
                 if (read.Value is not { } rows)
                 {
@@ -148,7 +148,7 @@ internal static partial class DataTools
             // The refusal of a run with redacted columns is this server's policy, not the host's: a query cannot
             // honour marks, and an agent must never see a column the operator marked.
             var queried = await pz.QueryStagingAsync(
-                    RunDir(projectDir, id), id, sql, effectiveLimit, refuseRedactedRuns: true, ct)
+                    RunDir(projectDir, id), id, sql, effectiveLimit, refuseRedactedRuns: true, ActorKind.Ai, ct)
                 .ConfigureAwait(false);
             if (queried.Value is not { } result)
             {

@@ -1,14 +1,20 @@
 using Pz.Connectors.Abstractions.Formats;
+using Pz.Core.Model;
 using Pz.Core.Validation;
 
 namespace Pz.Core.Loading;
 
 /// <summary>A dataset's <c>columns:</c> contract, split into the types every reader consumes, the
-/// names marked <c>redact: true</c>, which only <c>pz preview</c> reads, and the columns read from a nested
+/// names marked <c>redact: true</c>, which only <c>pz preview</c> reads, the <c>description</c>/<c>pii</c> intent
+/// (never part of a NodeId), and the columns read from a nested
 /// <c>pointer</c>, which reach the connector as the <see cref="PointersOption"/> read option.</summary>
 internal sealed record ColumnContract(Dictionary<string, string> Types, List<string> Redacted,
     Dictionary<string, object?> Pointers)
 {
+    /// <summary>Each long-form column's <c>description</c>/<c>pii</c>. Documentation only: it is not part of
+    /// <see cref="Types"/>, so it never reaches a NodeId or a connector.</summary>
+    internal List<ColumnIntent> Intents { get; init; } = [];
+
     /// <summary>The read option that carries the long form's pointers to the connector. It is an option, so
     /// it is part of the SourceLoad NodeId (a pointer changes what lands); it is present only when some
     /// column has a pointer, so a contract without one hashes as before. pz owns the key: written by hand
@@ -48,6 +54,7 @@ internal static class ColumnContractParser
         var types = new Dictionary<string, string>();
         var redacted = new List<string>();
         var pointers = new Dictionary<string, object?>();
+        var intents = new List<ColumnIntent>();
         var refused = false;
 
         foreach (var (name, value) in columns)
@@ -56,7 +63,7 @@ internal static class ColumnContractParser
             {
                 case Dictionary<string, object?> entry:
                     if (!ParseLongForm(name, entry, where, file, errors, out var type, out var redact,
-                            out var pointer))
+                            out var pointer, out var intent))
                     {
                         refused = true;
                         continue;
@@ -71,6 +78,11 @@ internal static class ColumnContractParser
                     if (pointer is not null)
                     {
                         pointers[name] = pointer;
+                    }
+
+                    if (intent is not null)
+                    {
+                        intents.Add(intent);
                     }
 
                     break;
@@ -98,22 +110,38 @@ internal static class ColumnContractParser
             }
         }
 
-        return refused ? null : new ColumnContract(types, redacted, pointers);
+        return refused ? null : new ColumnContract(types, redacted, pointers) { Intents = intents };
     }
 
     /// <summary>One error per refused column -- the first problem found -- so a column is not reported
     /// twice for the same typo.</summary>
     private static bool ParseLongForm(string name, Dictionary<string, object?> entry, string where, string file,
-        List<PzError> errors, out string type, out bool redact, out string? pointer)
+        List<PzError> errors, out string type, out bool redact, out string? pointer, out ColumnIntent? intent)
     {
         type = string.Empty;
         redact = false;
         pointer = null;
+        intent = null;
 
-        if (entry.Keys.FirstOrDefault(k => k is not ("type" or "redact" or "pointer")) is { } unknown)
+        if (entry.Keys.FirstOrDefault(k => k is not ("type" or "redact" or "pointer" or "description" or "pii"))
+            is { } unknown)
         {
             errors.Add(Shape(where, file,
-                $"column '{name}': '{unknown}' is not a column option; only 'type', 'redact' and 'pointer' are"));
+                $"column '{name}': '{unknown}' is not a column option; only 'type', 'redact', 'pointer', " +
+                "'description' and 'pii' are"));
+            return false;
+        }
+
+        if (entry.TryGetValue("pii", out var rawPii) && rawPii is not bool)
+        {
+            errors.Add(Shape(where, file, $"column '{name}': 'pii' must be true or false"));
+            return false;
+        }
+
+        var before = errors.Count;
+        var description = IntentParser.Text(entry, "description", $"{where}: column '{name}'", file, errors);
+        if (errors.Count > before)
+        {
             return false;
         }
 
@@ -141,6 +169,11 @@ internal static class ColumnContractParser
         type = rawType.ToString()!;
         redact = rawRedact is true;
         pointer = rawPointer as string;
+        if (description is not null || rawPii is true)
+        {
+            intent = new ColumnIntent(name, null, description, rawPii is true);
+        }
+
         return true;
     }
 

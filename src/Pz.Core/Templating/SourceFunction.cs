@@ -108,6 +108,7 @@ internal sealed class SourceFunction : KeywordCallFunction
             ? new SourceReadOptions(columns?.Types, sync, retry, options)
             {
                 RedactedColumns = columns?.Redacted ?? [],
+                ColumnIntents = columns?.Intents ?? [],
                 Variant = variant,
                 Profile = profile,
             }

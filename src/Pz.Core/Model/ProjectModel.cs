@@ -26,6 +26,8 @@ public sealed record PzProject(string Name, string Version, EngineConfig Engine,
     /// session running or dry-compiling this project's SQL installs and loads. Empty when absent.</summary>
     public IReadOnlyList<string> Extensions { get; init; } = [];
 
+    /// <summary>project.yml's <c>docs:</c> block, for <c>pz docs</c>. Null when absent. Not part of any NodeId.</summary>
+    public DocsConfig? Docs { get; init; }
     /// <summary>project.yml's <c>profile:</c> block (and the <c>PZ_PROFILE=off</c> switch): the project's profile default and bounds.</summary>
     public ProfileSettings Profile { get; init; } = new();
 }

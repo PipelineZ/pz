@@ -41,6 +41,47 @@
   static System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> ToErrors(System.Collections.Generic.IEnumerable<Pz.Contracts.Diagnostic> diagnostics)
 [Experimental] static class Pz.Host.DiagnosticText
   static System.String Format(Pz.Contracts.Diagnostic d)
+[Experimental] sealed class Pz.Host.DocsCoverage : System.IEquatable<Pz.Host.DocsCoverage>
+  System.Boolean Equals(Pz.Host.DocsCoverage other)
+  System.Void Deconstruct(ref System.Int32 NodesDocumented, ref System.Int32 Nodes, ref System.Int32 ColumnsDocumented, ref System.Int32 Columns, ref System.Collections.Generic.IReadOnlyList<System.String> Undocumented)
+  ctor(System.Int32 NodesDocumented, System.Int32 Nodes, System.Int32 ColumnsDocumented, System.Int32 Columns, System.Collections.Generic.IReadOnlyList<System.String> Undocumented)
+  property System.Collections.Generic.IReadOnlyList<System.String> Undocumented { get; init; }
+  property System.Double ColumnPercent { get; }
+  property System.Double NodePercent { get; }
+  property System.Int32 Columns { get; init; }
+  property System.Int32 ColumnsDocumented { get; init; }
+  property System.Int32 Nodes { get; init; }
+  property System.Int32 NodesDocumented { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.DocsFile : System.IEquatable<Pz.Host.DocsFile>
+  System.Boolean Equals(Pz.Host.DocsFile other)
+  System.Void Deconstruct(ref System.String Path, ref System.String Content)
+  ctor(System.String Path, System.String Content)
+  property System.String Content { get; init; }
+  property System.String Path { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.DocsOptions : System.IEquatable<Pz.Host.DocsOptions>
+  System.Boolean Equals(Pz.Host.DocsOptions other)
+  System.Void Deconstruct(ref System.String IntroText, ref Pz.Contracts.RunResults LatestRun)
+  ctor(System.String IntroText = null, Pz.Contracts.RunResults LatestRun = null)
+  property Pz.Contracts.RunResults LatestRun { get; init; }
+  property System.String IntroText { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.DocsOutput : System.IEquatable<Pz.Host.DocsOutput>
+  System.Boolean Equals(Pz.Host.DocsOutput other)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Pz.Host.DocsFile> Files, ref Pz.Host.DocsCoverage Coverage)
+  ctor(System.Collections.Generic.IReadOnlyList<Pz.Host.DocsFile> Files, Pz.Host.DocsCoverage Coverage)
+  property Pz.Host.DocsCoverage Coverage { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Host.DocsFile> Files { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 [Experimental] static class Pz.Host.EngineFailureMapper
   static Pz.Core.Validation.PzError Map(System.Exception ex)
   static Pz.Core.Validation.PzError TryMap(System.Exception ex)
@@ -207,6 +248,7 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   System.Boolean Equals(Pz.Host.PreviewFreshRequest other)
   System.Void Deconstruct(ref System.String ProjectDir, ref System.String Node, ref System.Int32 Limit, ref System.Int32 Slice, ref System.String VarsJson, ref System.Action<System.String> OnNotice, ref System.Action<Pz.Host.HostMessage> OnMessage)
   ctor(System.String ProjectDir, System.String Node, System.Int32 Limit, System.Int32 Slice, System.String VarsJson = null, System.Action<System.String> OnNotice = null, System.Action<Pz.Host.HostMessage> OnMessage = null)
+  property Pz.Engine.Preview.ActorKind Actor { get; init; }
   property System.Action<Pz.Host.HostMessage> OnMessage { get; init; }
   property System.Action<System.String> OnNotice { get; init; }
   property System.Int32 Limit { get; init; }
@@ -248,6 +290,8 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   static Pz.Core.Model.PzProject AnchorTo(Pz.Core.Model.PzProject project, System.String projectDir)
   static System.Collections.Generic.Dictionary<System.String, System.String> SnapshotEnvironment()
 [Experimental] sealed class Pz.Host.PzHost
+  Pz.Contracts.Diagnostic CheckDocsCoverage(Pz.Host.DocsCoverage coverage, System.Double minPercent)
+  Pz.Host.DocsOutput RenderDocs(Pz.Contracts.Manifest manifest, Pz.Host.DocsOptions options = null)
   Pz.Host.FixApplyResult ApplyFmt(System.String projectDir, Pz.Host.FmtReport report)
   Pz.Host.HostResult<Pz.Contracts.Manifest> Analyze(System.String projectDir, Pz.Host.AnalyzeOptions options = null)
   Pz.Host.HostResult<Pz.Host.FmtReport> Fmt(System.String projectDir, Pz.Host.FmtOptions options = null)
@@ -260,9 +304,12 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   Pz.Host.StateStores OpenState(Pz.Core.Model.StateConfig state, System.String projectName, System.Collections.Generic.IReadOnlyList<Pz.Core.Model.ConnectionDef> connections, System.String projectDir, System.String runId = null, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.Manifest>> AnalyzeAsync(System.String projectDir, Pz.Host.AnalyzeOptions options = null, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewFreshAsync(Pz.Host.PreviewFreshRequest request, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, Pz.Engine.Preview.ActorKind actor, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.ProfileReport>> ReadProfileAsync(Pz.Engine.Artifacts.IRunArtifactStore store, Pz.Host.ProfileQuery query, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Engine.Staging.StagingQueryResult>> QueryStagingAsync(System.String runDir, System.String runId, System.String sql, System.Int32 limit, System.Boolean refuseRedactedRuns, Pz.Engine.Preview.ActorKind actor, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Engine.Staging.StagingQueryResult>> QueryStagingAsync(System.String runDir, System.String runId, System.String sql, System.Int32 limit, System.Boolean refuseRedactedRuns, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.DocsOutput>> DocsAsync(System.String projectDir, System.Boolean includeRuns = false, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.LineageAnswer>> LineageAsync(System.String projectDir, Pz.Host.LineageQuery query, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RestoreOutcome>> RestoreAsync(System.String projectDir, System.Collections.Generic.IReadOnlyList<System.String> feeds, System.Boolean update, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RestoreOutcome>> RestoreFromLockAsync(Pz.Host.RestoreFromLockRequest request, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)

@@ -28,6 +28,16 @@ public sealed record Manifest
     [JsonPropertyName("lockFile")] public ManifestLockFile? LockFile { get; init; }
     /// <summary>Every dataset read in change-data-capture mode, ordered by connection then entity. Analysis only.</summary>
     [JsonPropertyName("cdcDatasets")] public IReadOnlyList<ManifestCdcDataset>? CdcDatasets { get; init; }
+    /// <summary>project.yml's <c>docs:</c> block, set when the project declares one. Analysis only.</summary>
+    [JsonPropertyName("docs")] public ManifestDocs? Docs { get; init; }
+}
+
+/// <summary>The project's <c>docs:</c> block: the catalog <see cref="Title"/> and the project-relative markdown file
+/// (<see cref="Intro"/>) that opens the index.</summary>
+public sealed record ManifestDocs
+{
+    [JsonPropertyName("title")] public string? Title { get; init; }
+    [JsonPropertyName("intro")] public string? Intro { get; init; }
 }
 
 /// <summary>A declared connector package: <see cref="Id"/> is the NuGet package id.</summary>
@@ -55,13 +65,19 @@ public sealed record ManifestCdcDataset
 }
 
 /// <summary>A column: a declared contract column, or a bound pipeline output column. <see cref="Type"/> is the
-/// contract or DuckDB type name. <see cref="Nullable"/> is set only when it is known (a contract column declared
-/// <c>not null</c>); null means unknown, never "nullable".</summary>
+/// contract or DuckDB type name; empty for a column that is only documented. <see cref="Nullable"/> is set only when
+/// it is known (a contract column declared <c>not null</c>); null means unknown, never "nullable".
+/// <see cref="Description"/> and <see cref="Pii"/> are the author's intent (a column mark is written only when set).
+/// <see cref="InheritedPii"/> is set by <c>LineageGraph.PiiClosure</c> on a column derived from a pii column that
+/// is not marked itself; it is computed, never written back to YAML.</summary>
 public sealed record ManifestColumn
 {
     [JsonPropertyName("name")] public string Name { get; init; } = "";
     [JsonPropertyName("type")] public string Type { get; init; } = "";
     [JsonPropertyName("nullable")] public bool? Nullable { get; init; }
+    [JsonPropertyName("description")] public string? Description { get; init; }
+    [JsonPropertyName("pii")] public bool? Pii { get; init; }
+    [JsonPropertyName("inheritedPii")] public bool? InheritedPii { get; init; }
 }
 
 /// <summary>An entity a connection declares: its name, and its <c>columns:</c> contract when it has one (never
@@ -71,6 +87,9 @@ public sealed record ManifestEntity
     [JsonPropertyName("name")] public string Name { get; init; } = "";
     [JsonPropertyName("columnCount")] public int? ColumnCount { get; init; }
     [JsonPropertyName("columns")] public IReadOnlyList<ManifestColumn>? Columns { get; init; }
+    /// <summary>The entity's <c>description:</c> and <c>owner:</c> in connections.yml, when set.</summary>
+    [JsonPropertyName("description")] public string? Description { get; init; }
+    [JsonPropertyName("owner")] public string? Owner { get; init; }
 }
 
 /// <summary>One DAG node. <see cref="Kind"/> is <c>source_load</c>, <c>pipeline</c>, <c>check</c> or
@@ -94,6 +113,10 @@ public sealed record ManifestNode
     /// declares and does not mark <c>writeOnly</c> (all nested levels), or location keys when it declares none;
     /// string values have credentials stripped. Keys sorted ordinally. Analysis only.</summary>
     [JsonPropertyName("options")] public JsonObject? Options { get; init; }
+    /// <summary>The node's <c>description:</c> and <c>owner:</c>: a pipeline's sidecar, or the entity's block in
+    /// connections.yml for a source-load or sink-write. Written only when set. Analysis only.</summary>
+    [JsonPropertyName("description")] public string? Description { get; init; }
+    [JsonPropertyName("owner")] public string? Owner { get; init; }
     /// <summary>The columns this node produces: a pipeline's bound output (set by a schema-binding analysis) or a
     /// source-load's declared contract. Null when unknown. Analysis only.</summary>
     [JsonPropertyName("outputSchema")] public IReadOnlyList<ManifestColumn>? OutputSchema { get; init; }
@@ -114,4 +137,7 @@ public sealed record ManifestConnection
     [JsonPropertyName("file")] public string? File { get; init; }
     /// <summary>The entities the connection declares, ordered by name. Analysis only.</summary>
     [JsonPropertyName("entities")] public IReadOnlyList<ManifestEntity>? Entities { get; init; }
+    /// <summary>The connection's <c>description:</c> and <c>owner:</c>, when set. Analysis only.</summary>
+    [JsonPropertyName("description")] public string? Description { get; init; }
+    [JsonPropertyName("owner")] public string? Owner { get; init; }
 }

@@ -27,7 +27,9 @@
           "direction": { "enum": ["read", "write"] },
           "options": { "type": "object", "description": "The entity's read or write options; secrets are never present." },
           "outputSchema": { "type": "array", "items": { "$ref": "#/$defs/column" } },
-          "lineage": { "type": "object", "description": "Column lineage of the node; see the lineage schema. Analysis only." }
+          "lineage": { "type": "object", "description": "Column lineage of the node; see the lineage schema. Analysis only." },
+          "description": { "type": "string", "description": "The node's description: a pipeline's sidecar, or the entity's block in connections.yml. Written only when set." },
+          "owner": { "type": "string", "description": "The node's owner, free text. Written only when set." }
         }
       }
     },
@@ -41,6 +43,8 @@
           "connector": { "type": "string" },
           "settings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Location settings only; an option a connector schema marks writeOnly is never present." },
           "file": { "type": "string" },
+          "description": { "type": "string", "description": "The connection's description. Written only when set." },
+          "owner": { "type": "string", "description": "The connection's owner, free text. Written only when set." },
           "entities": {
             "type": "array",
             "items": {
@@ -49,7 +53,9 @@
               "properties": {
                 "name": { "type": "string" },
                 "columnCount": { "type": "integer" },
-                "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } }
+                "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } },
+                "description": { "type": "string", "description": "The entity's description. Written only when set." },
+                "owner": { "type": "string", "description": "The entity's owner, free text. Written only when set." }
               }
             }
           }
@@ -70,6 +76,11 @@
       "type": "object",
       "required": ["present", "path"],
       "properties": { "present": { "type": "boolean" }, "path": { "type": "string" } }
+    },
+    "docs": {
+      "type": "object",
+      "description": "project.yml's docs: block. Written only when set.",
+      "properties": { "title": { "type": "string" }, "intro": { "type": "string", "description": "Project-relative markdown file that opens the index." } }
     },
     "cdcDatasets": {
       "type": "array",
@@ -93,7 +104,10 @@
       "properties": {
         "name": { "type": "string" },
         "type": { "type": "string" },
-        "nullable": { "type": "boolean" }
+        "nullable": { "type": "boolean" },
+        "description": { "type": "string", "description": "What the author said about the column. Written only when set." },
+        "pii": { "type": "boolean", "description": "The author marked the column pii: true." },
+        "inheritedPii": { "type": "boolean", "description": "The column derives, by lineage, from a pii column and is not marked itself. Computed, never written back to YAML." }
       }
     }
   }

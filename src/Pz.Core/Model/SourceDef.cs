@@ -7,6 +7,10 @@ public sealed record DatasetDef(string Name, IReadOnlyDictionary<string, object?
     /// <c>pz preview</c>; never part of the NodeId, so adding a mark forces no re-extraction.</summary>
     public IReadOnlyList<string> RedactedColumns { get; init; } = [];
 
+    /// <summary>Contract columns' <c>description:</c>/<c>pii:</c> as written in the long form. Intent only: never
+    /// part of a NodeId.</summary>
+    public IReadOnlyList<ColumnIntent> ColumnIntents { get; init; } = [];
+
     /// <summary><c>variant:</c> -- landed columns of JSON text that become DuckDB VARIANT right after the land,
     /// in declared order. On a JSON file read, <c>record</c> lands each object whole as that one column.
     /// Part of the NodeId when non-empty: it changes the staged shape.</summary>
