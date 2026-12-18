@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/effects/v1.json",
+  "title": "pz plan effects",
+  "description": "What a run would do to the world and the hash an approval names: the effects and effects_hash members of `pz plan --json` / pz_plan, plus the optional policy decisions (policy). The same items, written camelCase, are plan.json's effects and effectsHash, and a change report's effects.hash_inputs. Keys are append-only.",
+  "type": "object",
+  "required": ["effects", "effects_hash"],
+  "properties": {
+    "effects": { "type": "array", "items": { "$ref": "#/$defs/effect" } },
+    "effects_hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "sha256 over the canonical bytes of effects: items sorted ordinally by (kind, node_id, target), compact JSON, no row counts, timestamps or paths. Stable across machines and operating systems."
+    },
+    "policy": {
+      "type": "array",
+      "description": "Present only when policy.yml does not allow the plan outright for the asking actor.",
+      "items": { "$ref": "#/$defs/decision" }
+    }
+  },
+  "$defs": {
+    "effect": {
+      "type": "object",
+      "required": ["kind", "node_id", "target"],
+      "properties": {
+        "kind": { "enum": ["sink_write", "watermark_advance", "sync_advance", "full_refresh", "state_op"] },
+        "node_id": { "type": "string", "description": "The content-addressed node id; empty for a state_op." },
+        "target": { "type": "string", "description": "connection/entity for a sink write, source.dataset for state." },
+        "strategy": { "type": "string" },
+        "merge_keys": { "type": "array", "items": { "type": "string" } },
+        "duplicates": { "type": "string" }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": ["verdict", "code", "subject", "rule", "next_step"],
+      "properties": {
+        "verdict": { "enum": ["deny", "needs_approval"] },
+        "code": { "type": "string", "pattern": "^PZ[0-9]{4}$" },
+        "subject": { "type": "string", "description": "The connection or strategy the rule is about." },
+        "rule": { "type": "string", "description": "Which rule of which environment/actor." },
+        "next_step": { "type": "string" }
+      }
+    }
+  }
+}

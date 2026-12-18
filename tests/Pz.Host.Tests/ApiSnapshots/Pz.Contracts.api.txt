@@ -316,6 +316,12 @@ static class Pz.Contracts.DiagnosticsJson
   static System.Void WriteError(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.Diagnostic e)
   static System.Void WriteErrors(System.Text.Json.Utf8JsonWriter json, System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> errors)
   static System.Void WriteWarnings(System.Text.Json.Utf8JsonWriter json, System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> warnings)
+static class Pz.Contracts.EffectsHasher
+  static System.Boolean Matches(System.String approved, System.String actual)
+  static System.Byte[] Canonical(System.Collections.Generic.IEnumerable<Pz.Contracts.ChangeEffectItem> items)
+  static System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeEffectItem> Sorted(System.Collections.Generic.IEnumerable<Pz.Contracts.ChangeEffectItem> items)
+  static System.String Hash(System.Collections.Generic.IEnumerable<Pz.Contracts.ChangeEffectItem> items)
+  static field System.String Prefix
 static class Pz.Contracts.Envelope
   static System.String Errors(System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> errors, System.Boolean? applied = null, System.Action<System.Text.Json.Utf8JsonWriter> writeResult = null)
   static System.String Ok(System.Action<System.Text.Json.Utf8JsonWriter> writeResult = null, System.Boolean? applied = null)

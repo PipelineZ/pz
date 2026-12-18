@@ -195,4 +195,13 @@ public sealed class WireShapeTests
 
         Assert.Throws<ArgumentException>(() => ContractSchemas.Get("nope"));
     }
+
+    [Fact]
+    public void The_effects_schema_accepts_a_plan_result_and_rejects_a_bad_hash()
+    {
+        var hash = EffectsHasher.Hash([new ChangeEffectItem { Kind = "sink_write", NodeId = "a", Target = "lake/o", Strategy = "replace" }]);
+        AssertValid("effects", $"{{\"effects\":[{{\"kind\":\"sink_write\",\"node_id\":\"a\",\"target\":\"lake/o\",\"strategy\":\"replace\"}}],\"effects_hash\":\"{hash}\"," +
+            "\"policy\":[{\"verdict\":\"needs_approval\",\"code\":\"PZ0623\",\"subject\":\"replace\",\"rule\":\"prod/agent approval: replace\",\"next_step\":\"approve\"}]}");
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertValid("effects", "{\"effects\":[],\"effects_hash\":\"md5:1\"}"));
+    }
 }
