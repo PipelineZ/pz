@@ -1,0 +1,24 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "s",
+      "ordinal": 0,
+      "class": "derived",
+      "inputs": [
+        "orders.status"
+      ]
+    },
+    {
+      "name": "a",
+      "ordinal": 1,
+      "class": "derived",
+      "inputs": [
+        "orders.amount",
+        "orders.id"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

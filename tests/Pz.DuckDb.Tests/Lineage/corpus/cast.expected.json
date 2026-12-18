@@ -1,0 +1,23 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "amt",
+      "ordinal": 0,
+      "class": "derived",
+      "inputs": [
+        "orders.amount"
+      ]
+    },
+    {
+      "name": "d",
+      "ordinal": 1,
+      "class": "derived",
+      "inputs": [
+        "orders.created_at"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

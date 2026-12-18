@@ -138,6 +138,36 @@
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+[Experimental] sealed class Pz.Host.LineageAnswer : System.IEquatable<Pz.Host.LineageAnswer>
+  System.Boolean Equals(Pz.Host.LineageAnswer other)
+  System.Void Deconstruct(ref Pz.Contracts.Manifest Manifest, ref Pz.Contracts.ManifestNode Node, ref System.String Column, ref Pz.Contracts.LineageSlice Slice)
+  ctor(Pz.Contracts.Manifest Manifest, Pz.Contracts.ManifestNode Node, System.String Column, Pz.Contracts.LineageSlice Slice)
+  property Pz.Contracts.LineageSlice Slice { get; init; }
+  property Pz.Contracts.Manifest Manifest { get; init; }
+  property Pz.Contracts.ManifestNode Node { get; init; }
+  property System.String Column { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBuilder.Built>
+  System.Boolean Equals(Pz.Host.LineageBuilder.Built other)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<Pz.Core.Dag.NodeId, Pz.Contracts.NodeLineage> Lineage, ref System.Collections.Generic.IReadOnlyList<System.String> Notices)
+  ctor(System.Collections.Generic.IReadOnlyDictionary<Pz.Core.Dag.NodeId, Pz.Contracts.NodeLineage> Lineage, System.Collections.Generic.IReadOnlyList<System.String> Notices)
+  property System.Collections.Generic.IReadOnlyDictionary<Pz.Core.Dag.NodeId, Pz.Contracts.NodeLineage> Lineage { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Notices { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.LineageQuery : System.IEquatable<Pz.Host.LineageQuery>
+  System.Boolean Equals(Pz.Host.LineageQuery other)
+  System.Void Deconstruct(ref System.String Reference, ref Pz.Contracts.LineageDirection? Direction, ref System.Int32? Depth)
+  ctor(System.String Reference, Pz.Contracts.LineageDirection? Direction = null, System.Int32? Depth = null)
+  property Pz.Contracts.LineageDirection? Direction { get; init; }
+  property System.Int32? Depth { get; init; }
+  property System.String Reference { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 [Experimental] sealed class Pz.Host.OpenOptions : System.IEquatable<Pz.Host.OpenOptions>
   System.Boolean Equals(Pz.Host.OpenOptions other)
   System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides, ref System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError, ref System.Action<Pz.Host.HostMessage> OnMessage, ref System.String StateUrl, ref System.Boolean RecordPhases)
@@ -217,6 +247,7 @@
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewFreshAsync(Pz.Host.PreviewFreshRequest request, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Engine.Staging.StagingQueryResult>> QueryStagingAsync(System.String runDir, System.String runId, System.String sql, System.Int32 limit, System.Boolean refuseRedactedRuns, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.LineageAnswer>> LineageAsync(System.String projectDir, Pz.Host.LineageQuery query, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RestoreOutcome>> RestoreAsync(System.String projectDir, System.Collections.Generic.IReadOnlyList<System.String> feeds, System.Boolean update, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RestoreOutcome>> RestoreFromLockAsync(Pz.Host.RestoreFromLockRequest request, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<System.Collections.Generic.IReadOnlyList<Pz.Contracts.ConnectorListing>>> ListConnectorsAsync(System.String projectDir, System.String varsJson, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)

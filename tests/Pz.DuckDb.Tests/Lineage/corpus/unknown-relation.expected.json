@@ -1,0 +1,23 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "a",
+      "ordinal": 0,
+      "class": "direct",
+      "inputs": [
+        "mystery.a"
+      ]
+    },
+    {
+      "name": "c",
+      "ordinal": 1,
+      "class": "derived",
+      "inputs": [
+        "mystery.b"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

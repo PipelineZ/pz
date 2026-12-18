@@ -51,6 +51,10 @@ public static class CliJson
     /// <paramref name="known"/> is false when the code is not in the catalog, which is the failure envelope.</summary>
     public static string Explain(string? code, out bool known) => ExplainTools.Explain(code, out known);
 
+    /// <summary>`pz lineage --json`: the pz_lineage envelope (the slice, the nodes it names, notices), or the
+    /// failure envelope for an unknown node, column or argument.</summary>
+    public static string Lineage(Pz.Host.HostResult<Pz.Host.LineageAnswer> answer) => LineageTools.Envelope(answer);
+
     /// <summary>The PZ0613 error `pz explain` prints (text mode) for an input that is not a known code.</summary>
     public static PzError UnknownCode(string code) => ExplainTools.UnknownCode(code);
 

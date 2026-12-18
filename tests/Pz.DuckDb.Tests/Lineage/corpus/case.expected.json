@@ -1,0 +1,17 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "bucket",
+      "ordinal": 0,
+      "class": "derived",
+      "inputs": [
+        "orders.amount",
+        "orders.status",
+        "orders.customer_id"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

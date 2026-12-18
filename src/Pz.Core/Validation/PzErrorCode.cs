@@ -962,4 +962,20 @@ public static class PzErrorCode
     /// inside the project. Nothing is written: a format applies whole or not at all. Next step: run `pz fmt --check --explain`
     /// to see which edit is involved, and report it; the project as it stands is unchanged and still valid.</summary>
     public const string FmtUnsafe = "PZ0615";
+
+    /// <summary><c>pz lineage</c> / <c>pz_lineage</c> was given a node that is not in the project. The message
+    /// echoes the name and the hint names the nearest node when one is a single edit away. Next step: run `pz ls`
+    /// for the node names, or name a source or sink as <c>connection.entity</c>.</summary>
+    public const string LineageNodeUnknown = "PZ0630";
+
+    /// <summary><c>pz lineage</c> / <c>pz_lineage</c> named a column the node does not produce. The message lists
+    /// the node's columns and the hint names the nearest one. A node whose output schema could not be bound (an
+    /// upstream source with no <c>columns:</c> contract and no run to observe) has no column list to check against.
+    /// Next step: pick one of the listed columns, or declare the source's columns.</summary>
+    public const string LineageColumnUnknown = "PZ0631";
+
+    /// <summary><c>pz lineage</c> / <c>pz_lineage</c> was given arguments that cannot be combined or read: both
+    /// <c>--upstream</c> and <c>--downstream</c>, an unknown <c>direction</c>, or a negative <c>depth</c>. Next
+    /// step: pass one direction and a depth of 1 or more.</summary>
+    public const string LineageArgumentInvalid = "PZ0632";
 }

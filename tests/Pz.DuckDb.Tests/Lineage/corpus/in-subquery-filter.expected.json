@@ -1,0 +1,19 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "id",
+      "ordinal": 0,
+      "class": "direct",
+      "inputs": [
+        "orders.id"
+      ]
+    }
+  ],
+  "filterOnly": [
+    "customers.region",
+    "orders.customer_id",
+    "customers.id"
+  ],
+  "joinKeys": []
+}

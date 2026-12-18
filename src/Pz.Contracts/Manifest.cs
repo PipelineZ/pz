@@ -97,6 +97,9 @@ public sealed record ManifestNode
     /// <summary>The columns this node produces: a pipeline's bound output (set by a schema-binding analysis) or a
     /// source-load's declared contract. Null when unknown. Analysis only.</summary>
     [JsonPropertyName("outputSchema")] public IReadOnlyList<ManifestColumn>? OutputSchema { get; init; }
+    /// <summary>Where each output column comes from, column by column (pipeline and sink-write nodes). Set only
+    /// when output schemas are bound; null in a manifest file. Analysis only.</summary>
+    [JsonPropertyName("lineage")] public NodeLineage? Lineage { get; init; }
 }
 
 /// <summary>A declared connection. <see cref="Settings"/> holds only location settings as text: an option the

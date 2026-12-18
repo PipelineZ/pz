@@ -1,0 +1,16 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "customer_id",
+      "ordinal": 0,
+      "class": "direct",
+      "inputs": [
+        "orders.customer_id",
+        "customers.id"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}
