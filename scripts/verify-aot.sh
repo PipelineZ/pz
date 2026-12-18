@@ -15,6 +15,7 @@
 #                                 an attempted upload against a dead endpoint failing as a CLASSIFIED
 #                                 node error, never an AOT MissingMetadata crash
 #   pz mcp                     -> the MCP SDK's stdio server: initialize handshake + tools/list
+#   pz lsp                     -> the Language Server: initialize + shutdown + exit, stdout only the two replies
 #
 # Linux only (the PCP fixture serves unix domain sockets; AOT cross-OS compiles are impossible anyway).
 set -euo pipefail
@@ -204,7 +205,19 @@ MCP_OUT="$( (printf '%s\n' \
 grep -q '"serverInfo":{"name":"pz"' <<<"${MCP_OUT}" || { echo "FAIL: MCP initialize gave no pz serverInfo"; exit 1; }
 grep -q 'pz_validate' <<<"${MCP_OUT}" || { echo "FAIL: tools/list missing pz_validate"; exit 1; }
 
+echo "-- pz lsp: initialize / shutdown / exit --"
+lsp_frame() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
+set +e
+LSP_OUT="$( { lsp_frame '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}'
+  lsp_frame '{"jsonrpc":"2.0","method":"initialized","params":{}}'
+  lsp_frame '{"jsonrpc":"2.0","id":2,"method":"shutdown"}'
+  lsp_frame '{"jsonrpc":"2.0","method":"exit"}'; } | (cd "${WORK_DIR}/hello" && timeout 30 "${PZ}" lsp 2>/dev/null) )"
+set -e
+grep -q '"serverInfo":{"name":"pz"' <<<"${LSP_OUT}" || { echo "FAIL: LSP initialize gave no pz serverInfo: ${LSP_OUT}"; exit 1; }
+grep -q '"hoverProvider":true' <<<"${LSP_OUT}" || { echo "FAIL: LSP capabilities missing hoverProvider"; exit 1; }
+[[ "$(grep -o 'Content-Length' <<<"${LSP_OUT}" | wc -l)" -eq 2 ]] || { echo "FAIL: LSP stdout holds something other than the two replies"; exit 1; }
+
 echo
 echo "OK: native AOT pz publishes, initializes, runs a pipeline, restores, refuses PZ0360 cleanly,"
 echo "    spawns a PCP connector over gRPC, fails a gcs SDK write classified, fails http azure_ad (certificate)"
-echo "    and oauth2_client_credentials sign-in classified, serves MCP, and writes xlsx through the excel extension."
+echo "    and oauth2_client_credentials sign-in classified, serves MCP and LSP, and writes xlsx through the excel extension."
