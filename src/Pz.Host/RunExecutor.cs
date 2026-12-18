@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Pz.Connectors.Abstractions;
+using Pz.Contracts;
 using Pz.Core.Dag;
 using Pz.Core.Model;
 using Pz.Core.Validation;
@@ -73,7 +74,12 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         IReadOnlySet<NodeId>? selection;
         ReuseManifest? reuse = null;
         IReadOnlyList<NodeResult>? carriedForward = null;
-        var policy = RunPolicy.For(request.Mode);
+        if (request.Mode == RunMode.Sandbox && SandboxRequestError(request) is { } refusal)
+        {
+            return Result(new RunOutcome(null, RunExit.Refused, null, []), [refusal]);
+        }
+
+        var policy = RunPolicy.For(request.Mode, request.Slice);
         if (request.Retry is { } retry)
         {
             // The plan already dry-compiled and chose what to run; load, compile and plan are untimed here, as
@@ -149,7 +155,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             project, fullDag, session.ProjectDir, selection, request.FailFast, request.NoLockCheck, ct,
             request.DrainTimeout, observer, request.Telemetry ?? TelemetryOptions.Off, request.TraceParent,
             request.TraceState, request.FullRefresh, reuse, carriedForward, phases, request.LogSql,
-            policy).ConfigureAwait(false);
+            policy, request).ConfigureAwait(false);
     }
 
     private async Task<HostResult<RunOutcome>> ExecuteRunCoreAsync(
@@ -158,11 +164,13 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         TimeSpan? drainTimeout, RunObserver? observer, TelemetryOptions otelOptions,
         string? traceParentRaw, string? traceStateRaw,
         bool fullRefresh, ReuseManifest? reuse, IReadOnlyList<NodeResult>? carriedForward,
-        RunPhaseClock? phases, bool logSql, RunPolicy policy)
+        RunPhaseClock? phases, bool logSql, RunPolicy policy, RunRequest request)
     {
         // A read-only run reads every cdc dataset as a plain snapshot, before planning, so no node of it ever
         // reaches a replication slot: opening one to poll would confirm a position, and a first-run snapshot
         // would create or drop one.
+        // What the project declared, for the change report: the real sinks and the real read shapes.
+        var declaredDag = request.Mode == RunMode.Sandbox ? fullDag : null;
         if (policy.SnapshotCdc)
         {
             fullDag = ReadOnlyRun.AsSnapshots(fullDag);
@@ -177,7 +185,8 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // Every metric point this run records carries pz.run.id (Azure Monitor drops resource attributes on metrics).
         using var runMetrics = PzMeters.BeginRun(runId);
         var startedAt = DateTimeOffset.UtcNow;
-        var paths = new RunPaths(projectDir, runId);
+        var paths = new RunPaths(
+            projectDir, runId, policy.RedirectSinks ? RunPaths.SandboxRoot : RunPaths.RunsRoot);
         Directory.CreateDirectory(paths.RunDir);
 
         // Hold an exclusive OS lock on this run dir for the run's lifetime, so a concurrent `pz clean`
@@ -185,6 +194,13 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // releases it even on SIGKILL, so a crashed run's directory becomes sweepable with no heuristic.
         // `pz retry` reaches this same seam through ExecuteRun, so both verbs are covered here.
         using var runDirLock = RunDirLock.Acquire(paths.RunDir);
+
+        // A sandbox writes its sinks nowhere but its own database: the retarget happens here, before the registry,
+        // the planner and the orchestrator exist, so no real sink connector is ever opened.
+        if (policy.RedirectSinks)
+        {
+            fullDag = SandboxRun.Redirect(fullDag, paths.RunDir);
+        }
 
         // Every run-time note routes through Notice(), the one seam that records it and hands it to the
         // session's message sink at the moment it is raised: a front end decides where it goes (json mode's
@@ -277,7 +293,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
                 (registry, host) = await pzHost.OpenRegistryAsync(
                     project, projectDir,
                     new RegistryOptions(
-                        noLockCheck, runId, otelOptions.ToHostTelemetry(runId), connectorLog.Log,
+                        noLockCheck, policy.RedirectSinks ? null : runId, otelOptions.ToHostTelemetry(runId), connectorLog.Log,
                         Emit), ct);
             }
         }
@@ -293,8 +309,10 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         {
             using (phases.Begin(RunPhaseClock.Plan))
             {
+                // The sandbox sink is native-only, which engine.force_universal refuses (PZ0312): a sandbox plans
+                // without it and says so in the report.
                 plan = await new ExecutionPlanner(registry)
-                    .PlanAsync(fullDag, project.Engine.ForceUniversal, ct, project.Engine,
+                    .PlanAsync(fullDag, !policy.RedirectSinks && project.Engine.ForceUniversal, ct, project.Engine,
                         RunOrchestrator.EffectiveNodeIds(fullDag, selection));
             }
         }
@@ -315,10 +333,16 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // callbacks onto the bus for whichever renderer --log-format selected. Writes go through
         // backends.Artifacts (Local or SQL).
         var startedAtIso = ArtifactTimestamp.Render(startedAt.UtcDateTime);
-        var snapshotEvents = new SnapshotRunEvents(backends.Artifacts, runId, startedAtIso, policy.RunKind,
+        // A sandbox keeps its run artifacts on local disk under its own root, whatever backend holds the real
+        // run history: nothing of it may reach a remote store.
+        IRunArtifactStore artifacts = policy.RedirectSinks
+            ? new LocalRunArtifactStore(projectDir, root: RunPaths.SandboxRoot)
+            : backends.Artifacts;
+        var snapshotEvents = new SnapshotRunEvents(artifacts, runId, startedAtIso, policy.RunKind,
             onWarning: Advisory);
         var bus = new RunEventBus();
-        var publisher = new RunEventPublisher(bus, runId, TimeProvider.System, phases);
+        var publisher = new RunEventPublisher(bus, runId, TimeProvider.System, phases,
+            policy.RedirectSinks ? "sandbox" : null, policy.SliceRows);
         var events = new CompositeRunEvents(snapshotEvents, publisher);
         connectorLog.Events = events;
 
@@ -326,7 +350,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // A configured event sink (state.events: true on a remote backend) fans in alongside
         // whatever --log-format selected; state.events: false (the default) leaves the renderer
         // untouched, so run_events persistence is opt-in even when the rest of state is remote.
-        var eventSink = backends.Events is { } sqlSink ? new SqlEventRenderer(sqlSink) : null;
+        var eventSink = !policy.RedirectSinks && backends.Events is { } sqlSink ? new SqlEventRenderer(sqlSink) : null;
         IEventRenderer renderer = eventSink is not null
             ? new CompositeEventRenderer(baseRenderer, eventSink)
             : baseRenderer;
@@ -383,6 +407,10 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         {
             NodeTimeout = project.Engine.NodeTimeout,
             LogSql = logSql,
+            SourceSliceRows = policy.SliceRows,
+            SandboxGuard = policy.RedirectSinks
+                ? new SandboxSinkGuard(Path.Combine(projectDir, ".pz", RunPaths.SandboxRoot))
+                : null,
         };
 
         var options = new RunOptions(project.Engine.Threads, failFast, selection, project.Name, carriedForward,
@@ -493,6 +521,26 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             }
         }
 
+        // The change report is written before the bus closes (its event would be dropped after) and before the
+        // terminal run-results snapshot: a report on disk implies the run finished, and a crash while it is built
+        // still reads as a run that never completed.
+        ChangeReport? report = null;
+        if (policy.RedirectSinks && declaredDag is not null)
+        {
+            try
+            {
+                report = await BuildAndWriteReportAsync(
+                    new ChangeReportInputs(runId, project.Name, declaredDag, result.Nodes, duck, registry, plan,
+                        backends, policy.SliceRows!.Value, request.Samples, project.Engine.ForceUniversal,
+                        TimeProvider.System.GetUtcNow()),
+                    paths, result, bus, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Notice($"could not write the change report ({MessageRedaction.Redact(ex)})");
+            }
+        }
+
         // The bus's writer completes only after RunCompleted has been published, so every
         // event the renderer needs is already enqueued by the time we ask it to drain. A hung renderer
         // must never hang the process -- past the timeout we drop whatever is left with one stderr note.
@@ -553,10 +601,14 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // store (state.artifacts: true on a remote backend) -- printing it unconditionally would point at
         // a file that does not exist. The local path is exactly right whenever LocalRunArtifactStore is
         // actually in use, including a remote backend with state.artifacts: false.
-        var resultsLocation = backends.Artifacts is LocalRunArtifactStore
+        var resultsLocation = artifacts is LocalRunArtifactStore
             ? paths.RunResultsPath
             : $"{project.State.Schema}.runs";
         Summary($"run {runId}: {succeeded} succeeded, {failed} failed, {skipped} skipped ({resultsLocation})");
+        if (report is not null)
+        {
+            Summary($"change report: .pz/{RunPaths.SandboxRoot}/{runId}/{SandboxRun.ReportFile}");
+        }
 
         // Only when something was actually freed (or something failed to be, per the gate
         // above). A user whose disk usage drops should be able to point at the line that says why, so
@@ -678,7 +730,42 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             RunStatus.Fatal => RunExit.Fatal,
             _ => throw new ArgumentOutOfRangeException(nameof(result), result.Status, "unknown run status"),
         };
-        return Completed(new RunOutcome(runId, exit, result.Status, result.Nodes) { RunWarnings = warnings.Snapshot() });
+        return Completed(new RunOutcome(runId, exit, result.Status, result.Nodes)
+        {
+            RunWarnings = warnings.Snapshot(),
+            Report = report,
+        });
+    }
+
+    /// <summary>The refusal of a sandbox request that cannot be honoured, or null.</summary>
+    private static PzError? SandboxRequestError(RunRequest request)
+    {
+        if (request.Retry is not null)
+        {
+            return new PzError(PzErrorCode.SandboxRequestInvalid,
+                "a sandbox run cannot be a retry: it never records a run a retry could continue", null, null,
+                "run `pz run --sandbox` on its own, or `pz retry` without --sandbox");
+        }
+
+        if (request.Slice is { } slice && (slice < 1 || slice > RunPolicy.MaxSandboxSlice))
+        {
+            return new PzError(PzErrorCode.SandboxRequestInvalid,
+                $"sandbox slice {slice} is outside 1..{RunPolicy.MaxSandboxSlice}", null, null,
+                $"pass --slice with a row count from 1 to {RunPolicy.MaxSandboxSlice} (default {RunPolicy.DefaultSandboxSlice})");
+        }
+
+        return null;
+    }
+
+    private async Task<ChangeReport> BuildAndWriteReportAsync(
+        ChangeReportInputs inputs, RunPaths paths, RunResult result, RunEventBus bus, CancellationToken ct)
+    {
+        var report = await ChangeReportBuilder.BuildAsync(inputs, ct).ConfigureAwait(false);
+        File.WriteAllBytes(Path.Combine(paths.RunDir, SandboxRun.ReportFile), ChangeReportWriter.Write(report));
+        var relative = $".pz/{RunPaths.SandboxRoot}/{paths.RunId}/{SandboxRun.ReportFile}";
+        bus.Publish(new ChangeReportWrittenEvent(TimeProvider.System.GetUtcNow(), paths.RunId, relative,
+            report.Effects.HashInputs.Count, result.Nodes.Count(n => n.Status == NodeStatus.Failed)));
+        return report;
     }
 
     private static string StatusName(RunStatus status) => status switch

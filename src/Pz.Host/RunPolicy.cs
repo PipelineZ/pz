@@ -22,6 +22,7 @@ internal sealed record RunPolicy(
     internal static RunPolicy For(RunMode mode, long? slice = null) => mode switch
     {
         RunMode.Test => new RunPolicy(true, true, false, false, null, false, true, "test"),
+        RunMode.Sandbox => new RunPolicy(true, true, false, false, slice ?? DefaultSandboxSlice, true, false, "sandbox"),
         _ => new RunPolicy(false, false, true, true, null, false, false, null),
     };
 }

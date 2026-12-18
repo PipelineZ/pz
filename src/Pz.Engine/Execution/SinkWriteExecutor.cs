@@ -20,6 +20,11 @@ public sealed class SinkWriteExecutor : INodeExecutor
         var def = (SinkOutputDef)node.Definition;
         var facts = ctx.FactsFor(node.Id);
 
+        if (ctx.SandboxGuard is { } guard && guard.Check(def) is { } escape)
+        {
+            return NodeResult.Failed(node, escape);
+        }
+
         if (!ctx.Connectors.TryGetSink(def.Sink.Connector, out var connector))
         {
             var error = new PzError(PzErrorCode.ConnectorNotInstalled,

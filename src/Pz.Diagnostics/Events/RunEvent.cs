@@ -7,8 +7,15 @@ namespace Pz.Diagnostics.Events;
 /// tests inject a fixed clock for determinism).</summary>
 public abstract record RunEvent(DateTimeOffset At, string RunId);
 
+/// <summary><see cref="Mode"/> and <see cref="Slice"/> are additive and absent for a real run: <c>"sandbox"</c> and the
+/// per-source row cap of a sandbox run.</summary>
 public sealed record RunStartedEvent(DateTimeOffset At, string RunId, string ProjectName, int NodeCount)
-    : RunEvent(At, RunId);
+    : RunEvent(At, RunId)
+{
+    public string? Mode { get; init; }
+
+    public long? Slice { get; init; }
+}
 
 public sealed record NodeStartedEvent(DateTimeOffset At, string RunId, string NodeId, string Kind, string Name)
     : RunEvent(At, RunId);
@@ -90,6 +97,12 @@ public sealed record RunCompletedEvent(DateTimeOffset At, string RunId, string S
 /// because a run's event stream is not the place to enumerate them.</summary>
 public sealed record RetentionSweptEvent(DateTimeOffset At, string RunId, int RunsSwept, long BytesFreed,
     int Failures) : RunEvent(At, RunId);
+
+/// <summary>A sandbox run wrote its change report, after <c>run_completed</c>. <see cref="Path"/> is relative to the
+/// project directory; <see cref="Effects"/> counts the sink writes and state changes the real run would make, and
+/// <see cref="Errors"/> the nodes that failed.</summary>
+public sealed record ChangeReportWrittenEvent(DateTimeOffset At, string RunId, string Path, int Effects, int Errors)
+    : RunEvent(At, RunId);
 
 /// <summary>Fired by the SourceLoad drift gate under warn AND
 /// fail, before the node's completion event. Observed carries the full new schema (plus

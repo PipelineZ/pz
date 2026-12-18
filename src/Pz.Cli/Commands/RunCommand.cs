@@ -41,6 +41,18 @@ internal static class RunCommand
         {
             Description = $"With --until-caught-up: the most passes to run (default {CaughtUpLoop.DefaultMaxRuns}).",
         };
+        var sandboxOption = new Option<bool>("--sandbox")
+        {
+            Description = "Run the selected flow(s) without changing anything real: every source read is capped " +
+                "at --slice rows, every sink writes to a DuckDB file under .pz/sandbox/ instead of its target, " +
+                "state is read-only (cdc is read as a snapshot, no watermark advances), and a change report " +
+                "says what a real run would do. The report is information: the exit code follows the nodes " +
+                "and checks alone.",
+        };
+        var sliceOption = new Option<int?>("--slice")
+        {
+            Description = $"With --sandbox: the most rows each source read lands, 1 to 100000 (default {SandboxDefaultSlice}).",
+        };
         var namesArgument = new Argument<string[]>("names")
         {
             Description = "Flow name(s): each runs that node plus every ancestor and descendant (the whole flow through it)",
@@ -58,6 +70,8 @@ internal static class RunCommand
         command.Options.Add(fullRefreshOption);
         command.Options.Add(untilCaughtUpOption);
         command.Options.Add(maxRunsOption);
+        command.Options.Add(sandboxOption);
+        command.Options.Add(sliceOption);
         command.Options.Add(SharedOptions.Select);
         command.Options.Add(SharedOptions.All);
         command.Options.Add(SharedOptions.NoLockCheck);
@@ -79,15 +93,30 @@ internal static class RunCommand
             parseResult.GetValue(untilCaughtUpOption),
             parseResult.GetValue(maxRunsOption),
             ct,
-            parseResult.GetValue(logSqlOption)));
+            parseResult.GetValue(logSqlOption),
+            parseResult.GetValue(sandboxOption),
+            parseResult.GetValue(sliceOption)));
         return command;
     }
 
     internal static async Task<int> Execute(
         string projectDir, string? varsJson, string[] names, string? select, bool all, bool failFast,
         bool noLockCheck, string? logFormatRaw, OtelRaw? otelRaw, string? stateUrlRaw,
-        bool fullRefresh, bool untilCaughtUp, int? maxRuns, CancellationToken ct, bool logSql = false)
+        bool fullRefresh, bool untilCaughtUp, int? maxRuns, CancellationToken ct, bool logSql = false,
+        bool sandbox = false, int? slice = null)
     {
+        if (slice is not null && !sandbox)
+        {
+            Console.Error.WriteLine("error: --slice needs --sandbox");
+            return ExitCodes.ConfigError;
+        }
+
+        if (sandbox && untilCaughtUp)
+        {
+            Console.Error.WriteLine("error: --sandbox cannot be combined with --until-caught-up: a sandbox never advances a watermark, so it would never catch up");
+            return ExitCodes.ConfigError;
+        }
+
         if (maxRuns is not null && !untilCaughtUp)
         {
             Console.Error.WriteLine("error: --max-runs needs --until-caught-up");
@@ -122,7 +151,7 @@ internal static class RunCommand
         if (!untilCaughtUp)
         {
             return await ExecutePass(projectDir, varsJson, names, select, all, failFast, noLockCheck, logFormat, otel,
-                stateUrlRaw, fullRefresh, onResults: null, ct, logSql);
+                stateUrlRaw, fullRefresh, onResults: null, ct, logSql, sandbox, slice);
         }
 
         // Each pass is a whole run -- load and compile included -- so `until: now` and the stored watermarks
@@ -163,7 +192,8 @@ internal static class RunCommand
     private static async Task<int> ExecutePass(
         string projectDir, string? varsJson, string[] names, string? select, bool all, bool failFast,
         bool noLockCheck, string logFormat, TelemetryOptions otel, string? stateUrlRaw, bool fullRefresh,
-        Action<IReadOnlyList<NodeResult>>? onResults, CancellationToken ct, bool logSql)
+        Action<IReadOnlyList<NodeResult>>? onResults, CancellationToken ct, bool logSql, bool sandbox = false,
+        int? slice = null)
     {
         Dictionary<string, object?>? overrides;
         try
@@ -212,6 +242,9 @@ internal static class RunCommand
             NoLockCheck = noLockCheck,
             FullRefresh = fullRefresh,
             LogSql = logSql,
+            Mode = sandbox ? RunMode.Sandbox : RunMode.Run,
+            Slice = slice,
+            Samples = sandbox,
             Telemetry = otel,
             TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
             TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),
@@ -253,6 +286,11 @@ internal static class RunCommand
             }
 
             onResults?.Invoke(outcome.Nodes);
+            if (outcome.Report is { } report)
+            {
+                WriteReport(report, logFormat);
+            }
+
             return outcome.Exit switch
             {
                 RunExit.Succeeded => ExitCodes.Ok,
@@ -268,6 +306,24 @@ internal static class RunCommand
             return ExitCodes.Fatal;
         }
     }
+
+    /// <summary>A sandbox run's change report, after the run summary: the four text blocks, or in json mode the report
+    /// object as one NDJSON line after the events.</summary>
+    private static void WriteReport(Pz.Contracts.ChangeReport report, string logFormat)
+    {
+        if (logFormat == "json")
+        {
+            Console.Out.WriteLine(System.Text.Encoding.UTF8.GetString(Pz.Contracts.ChangeReportWriter.Write(report, indented: false)));
+            return;
+        }
+
+        foreach (var line in ChangeReportText.Lines(report))
+        {
+            Console.Out.WriteLine(line);
+        }
+    }
+
+    private const int SandboxDefaultSlice = 100;
 
     /// <summary>The load phase `pz retry` and `pz test` share: opens and compiles (anchored) the project through
     /// the host, printing what the host says through <paramref name="sink"/> and every failure as `pz run` does.
