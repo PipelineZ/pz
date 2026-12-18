@@ -19,6 +19,7 @@ public static class CliApp
         root.Subcommands.Add(PlanCommand.Create());
         root.Subcommands.Add(RestoreCommand.Create());
         root.Subcommands.Add(ValidateCommand.Create());
+        root.Subcommands.Add(FmtCommand.Create());
         root.Subcommands.Add(TestCommand.Create());
         root.Subcommands.Add(RetryCommand.Create());
         root.Subcommands.Add(LsCommand.Create());

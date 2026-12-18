@@ -827,6 +827,9 @@ public static partial class DagCompiler
         {
             Warnings = [.. project.Warnings, .. sourceWarnings, .. sinkWarnings, .. templateWarnings],
             Connections = project.Connections,
+            CallSites = [.. project.Pipelines.OrderBy(p => p.Name, StringComparer.Ordinal)
+                .Where(p => rendered.ContainsKey(p.Name))
+                .SelectMany(p => rendered[p.Name].CallSites)],
         };
 
         // 12. Advisory notices and warnings derived from the finished DAG.
