@@ -1,0 +1,16 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "s",
+      "ordinal": 0,
+      "class": "aggregated",
+      "inputs": [
+        "orders.created_at",
+        "orders.status"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

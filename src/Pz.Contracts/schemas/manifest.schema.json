@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pipelinez.dev/schemas/manifest/v1.json",
   "title": "pz manifest",
-  "description": "The compiled shape of a project: .pz/target/manifest.json, and the result of PzHost.Analyze (which also fills connections, notices, referencedVariables, connectors, lockFile, cdcDatasets, node options and output schemas). Keys are append-only.",
+  "description": "The compiled shape of a project: .pz/target/manifest.json, and the result of PzHost.Analyze (which also fills lineage, connections, notices, referencedVariables, connectors, lockFile, cdcDatasets, node options and output schemas). Keys are append-only.",
   "type": "object",
   "required": ["project", "nodes"],
   "properties": {
@@ -26,7 +26,8 @@
           "connector": { "type": "string" },
           "direction": { "enum": ["read", "write"] },
           "options": { "type": "object", "description": "The entity's read or write options; secrets are never present." },
-          "outputSchema": { "type": "array", "items": { "$ref": "#/$defs/column" } }
+          "outputSchema": { "type": "array", "items": { "$ref": "#/$defs/column" } },
+          "lineage": { "type": "object", "description": "Column lineage of the node; see the lineage schema. Analysis only." }
         }
       }
     },

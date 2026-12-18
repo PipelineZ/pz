@@ -1,0 +1,18 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "a",
+      "ordinal": 0,
+      "class": "direct",
+      "inputs": [
+        "mystery.a"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": [
+    "orders.id",
+    "mystery.id"
+  ]
+}

@@ -968,4 +968,20 @@ public static class PzErrorCode
     /// file changed while the fix was being applied). Nothing is written: a fix applies whole or not at all. Next step:
     /// run pz_validate again and apply the fix of the diagnostic it reports now.</summary>
     public const string FixNotApplicable = "PZ0614";
+
+    /// <summary><c>pz lineage</c> / <c>pz_lineage</c> was given a node that is not in the project. The message
+    /// echoes the name and the hint names the nearest node when one is a single edit away. Next step: run `pz ls`
+    /// for the node names, or name a source or sink as <c>connection.entity</c>.</summary>
+    public const string LineageNodeUnknown = "PZ0630";
+
+    /// <summary><c>pz lineage</c> / <c>pz_lineage</c> named a column the node does not produce. The message lists
+    /// the node's columns and the hint names the nearest one. A node whose output schema could not be bound (an
+    /// upstream source with no <c>columns:</c> contract and no run to observe) has no column list to check against.
+    /// Next step: pick one of the listed columns, or declare the source's columns.</summary>
+    public const string LineageColumnUnknown = "PZ0631";
+
+    /// <summary><c>pz lineage</c> / <c>pz_lineage</c> was given arguments that cannot be combined or read: both
+    /// <c>--upstream</c> and <c>--downstream</c>, an unknown <c>direction</c>, or a negative <c>depth</c>. Next
+    /// step: pass one direction and a depth of 1 or more.</summary>
+    public const string LineageArgumentInvalid = "PZ0632";
 }

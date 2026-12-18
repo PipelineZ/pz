@@ -1,0 +1,31 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "u",
+      "ordinal": 0,
+      "class": "derived",
+      "inputs": [
+        "orders.status"
+      ]
+    },
+    {
+      "name": "y",
+      "ordinal": 1,
+      "class": "derived",
+      "inputs": [
+        "orders.created_at"
+      ]
+    },
+    {
+      "name": "gross",
+      "ordinal": 2,
+      "class": "derived",
+      "inputs": [
+        "orders.amount"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

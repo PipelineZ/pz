@@ -1,0 +1,14 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "a",
+      "ordinal": 0,
+      "class": "opaque",
+      "opaqueReason": "unsupported_from_expression_list",
+      "inputs": []
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

@@ -1,0 +1,14 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "a",
+      "ordinal": 0,
+      "class": "opaque",
+      "opaqueReason": "table_function",
+      "inputs": []
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

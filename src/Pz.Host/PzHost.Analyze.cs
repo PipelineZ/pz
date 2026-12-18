@@ -121,6 +121,7 @@ public sealed partial class PzHost
         var messages = stage.Messages.ToList();
         var errors = new List<PzError>();
         IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas = null;
+        IReadOnlyDictionary<NodeId, NodeLineage>? lineage = null;
         if (options.BindSchemas)
         {
             try
@@ -131,6 +132,8 @@ public sealed partial class PzHost
                 messages.AddRange(dry.Warnings.Select(w => new HostMessage(HostMessageKind.Warning, w.Message, w)));
                 schemas = dry.OutputSchemas;
                 notices = [.. notices, .. ManifestBuilder.UnboundNotices(stage.Dag!, schemas)];
+                (lineage, var lineageNotices) = BuildLineage(stage.Dag!, schemas, projectDir);
+                notices = [.. notices, .. lineageNotices];
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.Data.Common.DbException
                 or DllNotFoundException or TypeInitializationException)
@@ -141,8 +144,37 @@ public sealed partial class PzHost
 
         messages.AddRange(notices.Skip(stage.Notices.Count).Select(n => new HostMessage(HostMessageKind.Notice, n)));
         return new HostResult<Manifest>(
-            ManifestBuilder.Build(stage.Loaded!, stage.Anchored!, stage.Dag!, notices, stage.Referenced, projectDir, schemas),
+            ManifestBuilder.Build(stage.Loaded!, stage.Anchored!, stage.Dag!, notices, stage.Referenced, projectDir, schemas, lineage),
             DiagnosticMapper.From(errors), messages);
+    }
+
+    /// <summary>Column lineage for the bound project. The parse tree comes from DuckDB's own parser; the observed
+    /// schema of a contract-less source is read from the project's local latest run, if any, never from a state
+    /// backend. Parser failures are notices: lineage is a convenience on top of an otherwise complete manifest.</summary>
+    private static (IReadOnlyDictionary<NodeId, NodeLineage>? Lineage, IReadOnlyList<string> Notices) BuildLineage(
+        CompiledDag dag, IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>> schemas, string projectDir)
+    {
+        try
+        {
+            Pz.Engine.Artifacts.PriorRun? prior = null;
+            try
+            {
+                prior = Pz.Engine.Artifacts.RunResultsReader.ReadLatest(projectDir);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // A run directory that cannot be read only costs star expansion over contract-less sources.
+            }
+
+            using var reader = new DuckDbSqlAstReader();
+            var built = LineageBuilder.Build(dag, schemas, prior, reader);
+            return (built.Lineage, built.Notices);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Data.Common.DbException
+            or DllNotFoundException or TypeInitializationException)
+        {
+            return (null, [$"lineage unavailable: the SQL parser could not run ({ex.GetType().Name}: {ex.Message})"]);
+        }
     }
 
     private sealed record AnalyzeStage(
@@ -238,11 +270,12 @@ internal static partial class ManifestBuilder
     public static Manifest Build(
         PzProject loaded, PzProject anchored, CompiledDag dag, IReadOnlyList<string> notices,
         IReadOnlyList<string>? referencedVariables, string projectDir,
-        IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas = null)
+        IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas = null,
+        IReadOnlyDictionary<NodeId, NodeLineage>? lineage = null)
     {
         var pipelineFiles = anchored.Pipelines.ToDictionary(p => p.Name, p => p.FilePath, StringComparer.Ordinal);
         var registry = BuiltinConnectors.CreateRegistry();
-        var nodes = dag.Nodes.Select(node => Node(node, pipelineFiles, registry, schemas)).ToList();
+        var nodes = dag.Nodes.Select(node => Node(node, pipelineFiles, registry, schemas, lineage)).ToList();
         return Declared(loaded, anchored, dag.Connections, dag.Nodes, notices, referencedVariables, projectDir, registry) with
         {
             Nodes = nodes,
@@ -351,7 +384,8 @@ internal static partial class ManifestBuilder
     private static ManifestNode Node(
         DagNode node, IReadOnlyDictionary<string, string> pipelineFiles,
         Pz.Engine.Execution.ConnectorRegistry registry,
-        IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas)
+        IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas,
+        IReadOnlyDictionary<NodeId, NodeLineage>? lineage)
     {
         var manifest = new ManifestNode
         {
@@ -370,6 +404,7 @@ internal static partial class ManifestBuilder
             OutputSchema = schemas is not null && schemas.TryGetValue(node.Id, out var columns)
                 ? [.. columns.Select(c => new ManifestColumn { Name = c.Name, Type = c.DuckDbType, Nullable = c.Nullable })]
                 : null,
+            Lineage = lineage is not null && lineage.TryGetValue(node.Id, out var nodeLineage) ? nodeLineage : null,
         };
 
         return node.Definition switch
