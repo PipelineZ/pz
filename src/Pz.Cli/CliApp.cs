@@ -25,6 +25,7 @@ public static class CliApp
         root.Subcommands.Add(RunsCommand.Create());
         root.Subcommands.Add(ExplainCommand.Create());
         root.Subcommands.Add(LineageCommand.Create());
+        root.Subcommands.Add(DocsCommand.Create());
         root.Subcommands.Add(PreviewCommand.Create());
         root.Subcommands.Add(StagingCommand.Create());
         root.Subcommands.Add(ConnectorsCommand.Create());
