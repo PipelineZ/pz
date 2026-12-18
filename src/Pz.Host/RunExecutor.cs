@@ -713,7 +713,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
     {
         lock (_noticeGate)
         {
-            return new HostResult<RunOutcome>(outcome, errors, [.. _messages], fatal);
+            return new HostResult<RunOutcome>(outcome, DiagnosticMapper.From(errors), [.. _messages], fatal);
         }
     }
 

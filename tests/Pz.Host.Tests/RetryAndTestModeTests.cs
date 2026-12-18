@@ -326,9 +326,9 @@ public sealed class RetryAndTestModeTests : IDisposable
         var run = await session.RunAsync(new RunRequest { All = true }, null, CancellationToken.None);
 
         Assert.Equal(RunExit.Refused, retry.Value!.Exit);
-        Assert.Same(thrown, Assert.Single(retry.Errors));
+        Assert.Equal(Pz.Host.DiagnosticText.Format(Pz.Host.DiagnosticMapper.From(thrown)), Pz.Host.DiagnosticText.Format(Assert.Single(retry.Errors)));
         Assert.Equal(RunExit.Fatal, run.Value!.Exit);
-        Assert.NotSame(thrown, Assert.Single(run.Errors));
+        Assert.Single(run.Errors);
     }
 
     [Fact]

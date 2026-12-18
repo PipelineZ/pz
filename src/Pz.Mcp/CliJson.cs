@@ -56,4 +56,6 @@ public static class CliJson
 
     /// <summary>The failure envelope (<c>ok:false</c>, <c>errors[]</c>).</summary>
     public static string Errors(IReadOnlyList<PzError> errors) => ToolEnvelope.Errors(errors);
+
+    public static string Errors(IReadOnlyList<Pz.Contracts.Diagnostic> errors) => ToolEnvelope.Errors(errors);
 }

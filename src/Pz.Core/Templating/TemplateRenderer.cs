@@ -40,14 +40,15 @@ public static class TemplateRenderer
         });
 
         var callErrors = new List<PzError>();
+        var callSites = new List<CallSite>();
         // source() and sink() are custom functions so pz sees the real keyword-argument names instead of
         // letting Scriban misbind them (see ScriptKwargs). Their errors accumulate in `callErrors` and are
         // thrown together AFTER the render, so one pass reports every malformed call on both surfaces.
         // source() records a dependency; sink() records a binding (validated and exclusivity-checked later,
         // in DagCompiler) and renders a marker DagCompiler's prefix-extraction stage recognizes verbatim --
         // no name validation here, matching source()/ref()'s "record now, resolve later" pattern.
-        globals.Inner.SetValue("source", new SourceFunction(pipeline, dependencies, callErrors), readOnly: true);
-        globals.Inner.SetValue("sink", new SinkFunction(pipeline, inlineBindings, callErrors), readOnly: true);
+        globals.Inner.SetValue("source", new SourceFunction(pipeline, dependencies, callErrors, callSites), readOnly: true);
+        globals.Inner.SetValue("sink", new SinkFunction(pipeline, inlineBindings, callErrors, callSites), readOnly: true);
         // Records the reference (shape-validated later, in DagCompiler/WatermarkInference) and
         // renders a deterministic quoted sentinel.
         globals.Inner.SetValue("watermark", new ScalarFunction("watermark", ["source", "dataset"], args =>
@@ -97,7 +98,7 @@ public static class TemplateRenderer
 
         return new RenderResult(sql, dependencies)
         {
-            InlineBindings = inlineBindings, WatermarkRefs = watermarkRefs, UsesRunIdentity = usesRunIdentity,
+            InlineBindings = inlineBindings, CallSites = callSites, WatermarkRefs = watermarkRefs, UsesRunIdentity = usesRunIdentity,
         };
     }
 
@@ -120,13 +121,19 @@ public static class TemplateRenderer
     {
         var line = template.Messages.Count > 0 ? template.Messages[0].Span.Start.Line + 1 : (int?)null;
 
-        if (FindMultilineCall(pipeline.RawSql) is { } call)
+        if (FindMultilineCalls(pipeline.RawSql) is { Count: > 0 } calls)
         {
+            var call = calls[0].Name;
             return new PzError(PzErrorCode.TemplateError,
                 $"pipeline '{pipeline.Name}' calls {call}() split across more than one line",
                 pipeline.FilePath, line,
                 $"put the whole {call}(...) call on one line -- whitespace/comments before it are fine, " +
-                "but the call itself must not span a line break");
+                "but the call itself must not span a line break")
+            {
+                Range = SplitCallFix.CallRange(pipeline.RawSql, calls[0]),
+                Params = new Dictionary<string, string> { ["function"] = call, ["pipeline"] = pipeline.Name },
+                Fixes = SplitCallFix.Fixes(pipeline.FilePath, pipeline.RawSql, calls),
+            };
         }
 
         var message = string.Join("; ", template.Messages.Select(m => m.Message));
@@ -138,8 +145,9 @@ public static class TemplateRenderer
     /// (skipping quoted string contents, so a literal containing '(' or a newline inside a string
     /// argument is not mistaken for the call's own structure) rather than a single regex, since the
     /// argument list itself is free-form.</summary>
-    private static string? FindMultilineCall(string sql)
+    private static List<SplitCall> FindMultilineCalls(string sql)
     {
+        var found = new List<SplitCall>();
         foreach (var name in new[] { "source", "sink" })
         {
             var searchFrom = 0;
@@ -153,15 +161,21 @@ public static class TemplateRenderer
                     TryFindMatchingParen(sql, open, out var close) &&
                     sql.AsSpan(open, close - open).Contains('\n'))
                 {
-                    return name;
+                    found.Add(new SplitCall(name, start, open, close));
+                    searchFrom = close + 1;
+                    continue;
                 }
 
                 searchFrom = open + 1;
             }
         }
 
-        return null;
+        return found;
     }
+
+    /// <summary>A <c>source</c>/<c>sink</c> call whose argument list spans a line break: the offset of its name,
+    /// of its opening parenthesis and of its closing one.</summary>
+    internal readonly record struct SplitCall(string Name, int Start, int Open, int Close);
 
     /// <summary>Whether <paramref name="index"/> sits inside an open <c>{{</c> block. Everything outside
     /// one is SQL the template engine never parses, so a line break there cannot be what failed.</summary>
@@ -171,7 +185,7 @@ public static class TemplateRenderer
         return opened >= 0 && sql.IndexOf("}}", opened, index - opened, StringComparison.Ordinal) < 0;
     }
 
-    private static bool TryFindMatchingParen(string sql, int openIndex, out int closeIndex)
+    internal static bool TryFindMatchingParen(string sql, int openIndex, out int closeIndex)
     {
         var depth = 0;
         var inString = false;

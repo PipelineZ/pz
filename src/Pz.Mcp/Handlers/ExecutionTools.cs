@@ -214,7 +214,7 @@ internal static class ExecutionTools
         var outcome = result.Value!;
         if (!result.Ok && (outcome.Escaped || outcome.Exit != RunExit.Refused || outcome.RunId is null))
         {
-            return new McpRunOutcome(outcome.Exit == RunExit.Fatal ? ExitFatal : ExitConfigError, result.Errors);
+            return new McpRunOutcome(outcome.Exit == RunExit.Fatal ? ExitFatal : ExitConfigError, DiagnosticMapper.ToErrors(result.Errors));
         }
 
         int exitCode;
@@ -222,7 +222,7 @@ internal static class ExecutionTools
         {
             foreach (var error in result.Errors)
             {
-                Console.Error.WriteLine($"error {error}");
+                Console.Error.WriteLine($"error {DiagnosticText.Format(error)}");
             }
 
             exitCode = result.IsFatal ? ExitFatal : ExitConfigError;

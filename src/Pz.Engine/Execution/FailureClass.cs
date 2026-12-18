@@ -186,12 +186,8 @@ public static class FailureClass
 
     /// <summary><c>fp1:</c> plus the first 16 lowercase hex characters of
     /// SHA-256(<c>v1|code|class|node kind|connector type or "-"</c>).</summary>
-    public static string Fingerprint(string code, string failureClass, NodeKind kind, string? connectorType)
-    {
-        var text = string.Create(CultureInfo.InvariantCulture,
-            $"v1|{code}|{failureClass}|{kind}|{(string.IsNullOrEmpty(connectorType) ? "-" : connectorType)}");
-        return "fp1:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
-    }
+    public static string Fingerprint(string code, string failureClass, NodeKind kind, string? connectorType) =>
+        Pz.Contracts.Fingerprint.ForFailure(code, failureClass, kind.ToString(), connectorType);
 
     /// <summary>The connector type from the DAG definition, null for a node with no connector.</summary>
     public static string? ConnectorTypeOf(DagNode node) => node.Definition switch

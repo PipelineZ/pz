@@ -9,12 +9,25 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Changed
 
+- **`HostResult<T>.Errors` is `IReadOnlyList<Diagnostic>` (`Pz.Contracts`), not `PzError`.** `Pz.Host` no longer
+  exposes the core error type in its result shape; `DiagnosticText.Format` gives the console text `PzError.ToString` gave.
 - **`PzHost.Analyze` drops a URL's whole query string from manifest settings and options.** 0.25.0 removed only
   query parameters with known secret names (`sig`, `token`, …), so a signed URL using another name (`sas=`,
   `X-Goog-Signature=`) kept its credential. The manifest now keeps scheme, host and path.
 
 ### Added
 
+- **Diagnostics v2 and fix-its.** An error or warning in `--json`, in an MCP envelope and in `HostResult.Errors` may
+  now carry `location` (file and range), `nodeId`, `related`, `params`, `fingerprint` and `fixes[]` (a title and range
+  edits, total or not offered): all optional, written only when set, so a diagnostic without them has the bytes it always
+  had, and the console text of every error is unchanged. Fixes exist for a `source()`/`sink()` call split across lines,
+  a key or keyword argument one edit away from a name pz owns, an entity side declared on both surfaces (PZ0341, either
+  direction), an incremental dataset feeding `strategy: append` (PZ0214: accept duplicates, or switch to merge when
+  the output declares its keys) and a source read by several pipelines (PZ0349: read it once in a new
+  `pipelines/stg_*.sql` and `ref()` it). `pz validate --show-fixes` and `pz compile --show-fixes` print the titles; the
+  new MCP tool `pz_apply_fix` applies one fix's edits to all files or none (PZ0614 when the diagnostic is gone, the
+  files changed or the choice is ambiguous). `Pz.Contracts` gains `DiagnosticRange`, `DiagnosticFix` and the other
+  v2 records, `Fingerprint` and the schema members; `Pz.Host` gains `DiagnosticMapper`, `DiagnosticText` and `FixApplier`.
 - **Manifest v2 (`Pz.Contracts`, `Pz.Host`; analysis only).** `PzHost.Analyze` returns more of what a project
   declares, all new members optional and absent from `.pz/target/manifest.json`, which is unchanged:
   `ManifestNode.Options` (an entity's read or write options, secrets removed by the connector schema's `writeOnly`

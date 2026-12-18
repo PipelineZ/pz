@@ -32,7 +32,7 @@ namespace Pz.Mcp.Handlers;
 /// <c>connections.yml</c> has no top-level <c>connections:</c> wrapper — a connection's own name is a
 /// top-level key of the file, and every YamlSurgeon call below therefore uses an EMPTY path
 /// (the same root-mapping shape <c>Pz.Core.Loading.ConnectionsLoader</c> reads).</summary>
-internal static class AuthoringTools
+internal static partial class AuthoringTools
 {
     private const string ConnectionsFileName = "connections.yml";
 

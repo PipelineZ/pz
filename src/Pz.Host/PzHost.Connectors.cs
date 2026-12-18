@@ -62,7 +62,7 @@ public sealed partial class PzHost
         }
         catch (PzValidationException ex)
         {
-            return new HostResult<IReadOnlyList<ConnectorListing>>(null, ex.Errors, [], ex.IsFatal);
+            return new HostResult<IReadOnlyList<ConnectorListing>>(null, DiagnosticMapper.From(ex.Errors), [], ex.IsFatal);
         }
     }
 

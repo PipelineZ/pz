@@ -938,4 +938,11 @@ public static class PzErrorCode
     /// message echoes the input; the hint names the nearest code when one is a single edit away. Next step:
     /// run `pz explain --all` for the list.</summary>
     public const string ExplainCodeUnknown = "PZ0613";
+
+    /// <summary>A fix could not be applied: <c>pz_apply_fix</c> found no diagnostic matching what the caller named (or
+    /// several), the fix index is out of range, an edit lies outside the project directory, or the files no longer
+    /// hold what the diagnostic saw (an edit's range is outside the text, two edits overlap, a file to create exists, a
+    /// file changed while the fix was being applied). Nothing is written: a fix applies whole or not at all. Next step:
+    /// run pz_validate again and apply the fix of the diagnostic it reports now.</summary>
+    public const string FixNotApplicable = "PZ0614";
 }

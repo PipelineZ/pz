@@ -142,7 +142,7 @@ public sealed partial class PzHost
         messages.AddRange(notices.Skip(stage.Notices.Count).Select(n => new HostMessage(HostMessageKind.Notice, n)));
         return new HostResult<Manifest>(
             ManifestBuilder.Build(stage.Loaded!, stage.Anchored!, stage.Dag!, notices, stage.Referenced, projectDir, schemas),
-            errors, messages);
+            DiagnosticMapper.From(errors), messages);
     }
 
     private sealed record AnalyzeStage(
@@ -163,7 +163,7 @@ public sealed partial class PzHost
         }
         catch (PzValidationException ex)
         {
-            return Failure(new HostResult<Manifest>(null, ex.Errors, [], ex.IsFatal));
+            return Failure(new HostResult<Manifest>(null, DiagnosticMapper.From(ex.Errors), [], ex.IsFatal));
         }
 
         var anchored = ProjectSession.AnchorTo(project, projectDir);
@@ -179,14 +179,14 @@ public sealed partial class PzHost
         }
         catch (PzValidationException ex) when (!options.PartialOnCompileError)
         {
-            return Failure(new HostResult<Manifest>(null, ex.Errors, [], ex.IsFatal));
+            return Failure(new HostResult<Manifest>(null, DiagnosticMapper.From(ex.Errors), [], ex.IsFatal));
         }
         catch (PzValidationException ex)
         {
             // The project loaded, so what it declares is still worth listing next to the errors.
             return Failure(new HostResult<Manifest>(
                 ManifestBuilder.BuildPartial(project, anchored, notices, permissive?.Requested, projectDir),
-                ex.Errors, [.. notices.Select(n => new HostMessage(HostMessageKind.Notice, n))], ex.IsFatal));
+                DiagnosticMapper.From(ex.Errors), [.. notices.Select(n => new HostMessage(HostMessageKind.Notice, n))], ex.IsFatal));
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Data.Common.DbException
             or DllNotFoundException or TypeInitializationException)
@@ -194,9 +194,9 @@ public sealed partial class PzHost
             // The compiler's own preconditions and the native SQL parser failing are limits of this
             // analysis, not findings about the project: name them instead of throwing.
             return Failure(new HostResult<Manifest>(null,
-                [new PzError(PzErrorCode.UnexpectedEngineFailure,
+                [DiagnosticMapper.From(new PzError(PzErrorCode.UnexpectedEngineFailure,
                     $"analysis could not compile this project: {ex.GetType().Name}: {ex.Message}",
-                    null, null, "run `pz compile` for the full report; if it passes, the analysis host cannot reproduce it")],
+                    null, null, "run `pz compile` for the full report; if it passes, the analysis host cannot reproduce it"))],
                 []));
         }
 

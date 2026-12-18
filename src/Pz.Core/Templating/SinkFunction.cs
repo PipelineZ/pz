@@ -35,8 +35,9 @@ internal sealed class SinkFunction : KeywordCallFunction
 
     private readonly List<InlineSinkBinding> _bindings;
 
-    public SinkFunction(PipelineDef pipeline, List<InlineSinkBinding> bindings, List<PzError> errors)
-        : base(pipeline, errors)
+    public SinkFunction(PipelineDef pipeline, List<InlineSinkBinding> bindings, List<PzError> errors,
+        List<CallSite>? callSites = null)
+        : base(pipeline, errors, callSites)
     {
         _bindings = bindings;
     }
@@ -59,6 +60,7 @@ internal sealed class SinkFunction : KeywordCallFunction
             return string.Empty;
         }
 
+        RecordCallSite(callerContext, sink, output);
         var write = ParseWriteOptions(context, callerContext, sink, output, out var declaredAtCallSite);
         var binding = new InlineSinkBinding(sink, output, write, declaredAtCallSite);
         _bindings.Add(binding);
