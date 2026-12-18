@@ -150,16 +150,20 @@ public sealed class ServeHttpTests
             "pz_run", new Dictionary<string, object?> { ["all"] = true }, progress);
         Assert.True(run.StructuredContent!.Value.TryGetProperty("ok", out _));
 
-        // The notification precedes the result on the wire; wait on the gate, not the clock.
-        var first = await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        Assert.StartsWith("run ", first.Message);
-        Assert.True(first.Total > 0);
+        // The run-start notification precedes the result on the wire, but the client may hand notifications to
+        // IProgress out of order, so the gate opens on the run-start message itself, not on whichever came first.
+        var runStart = await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.StartsWith("run ", runStart.Message);
+        Assert.True(runStart.Total > 0);
     }
 
     private sealed class CollectingProgress(TaskCompletionSource<ProgressNotificationValue> started)
         : IProgress<ProgressNotificationValue>
     {
-        public void Report(ProgressNotificationValue value) => started.TrySetResult(value);
+        public void Report(ProgressNotificationValue value)
+        {
+            if (value.Message?.StartsWith("run ", StringComparison.Ordinal) == true) started.TrySetResult(value);
+        }
     }
 
     private static async Task<List<string>> NodeNames(McpClient client)
