@@ -322,13 +322,17 @@ public static class PzMcpServer
                     "pz_docs_list or pz_docs_search. Needs network access; PZ0607 if unreachable.",
             }));
 
-        if (allowRun)
+        // pz_run is registered under --allow-run, or under --allow-data alone for sandbox runs only (a sandbox
+        // changes nothing real; a real run still needs --allow-run).
+        if (allowRun || allowData)
         {
             tools.Add(McpServerTool.Create(
                 (CancellationToken ct, string[]? flow_names = null, bool all = false, bool full_refresh = false,
-                        string? select = null, JsonElement? vars = null) =>
+                        string? select = null, JsonElement? vars = null, bool sandbox = false, int? slice = null,
+                        bool compare = false) =>
                     ExecutionTools.RunAsync(
-                        projectDir, flow_names ?? [], all, full_refresh, pz, ct, select, ToVarsJson(vars)),
+                        projectDir, flow_names ?? [], all, full_refresh, pz, ct, select, ToVarsJson(vars),
+                        sandbox, slice, compare, allowRun, allowData),
                 new McpServerToolCreateOptions
                 {
                     SchemaCreateOptions = VarsSchema,
@@ -337,8 +341,19 @@ public static class PzMcpServer
                         "flow_names: the flow(s) to run (each runs that node plus every ancestor/descendant); " +
                         "all: run the whole project; neither (in a 2+-flow project) is PZ0215 -- name a flow " +
                         "or pass all=true. select: a node selector (the `pz run --select` grammar) instead of " +
-                        "flow_names. vars: a JSON object of var overrides (`--vars`).",
+                        "flow_names. vars: a JSON object of var overrides (`--vars`). " +
+                        "sandbox=true instead changes nothing real: sources are read for real but capped at " +
+                        "`slice` rows each (1-100000, default 100), sinks write to a DuckDB file under " +
+                        ".pz/sandbox/ instead of their target, cdc is read as a snapshot, state is untouched; " +
+                        "the result carries change_report (effects, schemas, checks, plan; counts are of the " +
+                        "slice). The report is information: only node or check failures make the exit non-zero. " +
+                        "Sample rows in the report and compare=true (the real sinks' row counts) need " +
+                        "--allow-data; a real run (sandbox=false) needs --allow-run.",
                 }));
+        }
+
+        if (allowRun)
+        {
             tools.Add(McpServerTool.Create(
                 (CancellationToken ct, bool full_refresh = false) =>
                     ExecutionTools.RetryAsync(projectDir, full_refresh, pz, ct),

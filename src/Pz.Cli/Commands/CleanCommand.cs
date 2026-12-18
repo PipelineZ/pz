@@ -47,6 +47,10 @@ internal static class CleanCommand
         {
             Description = "Delete whole run directories instead of only staging.duckdb",
         };
+        var sandboxOption = new Option<bool>("--sandbox")
+        {
+            Description = "Delete every sandbox run (.pz/sandbox/) that no live run holds, and nothing else",
+        };
         var dryRunOption = new Option<bool>("--dry-run")
         {
             Description = "Print what would be deleted, and delete nothing",
@@ -60,18 +64,53 @@ internal static class CleanCommand
         command.Options.Add(olderThanOption);
         command.Options.Add(purgeOption);
         command.Options.Add(dryRunOption);
+        command.Options.Add(sandboxOption);
         command.SetAction(parseResult => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(keepLastOption),
             parseResult.GetValue(olderThanOption),
             parseResult.GetValue(purgeOption),
-            parseResult.GetValue(dryRunOption)));
+            parseResult.GetValue(dryRunOption),
+            parseResult.GetValue(sandboxOption)));
 
         return command;
     }
 
-    internal static int Execute(string projectDir, int? keepLast, string? olderThanText, bool purge, bool dryRun)
+    internal static int Execute(
+        string projectDir, int? keepLast, string? olderThanText, bool purge, bool dryRun, bool sandbox = false)
     {
+        if (sandbox)
+        {
+            if (keepLast is not null || olderThanText is not null || purge)
+            {
+                Console.Error.WriteLine(
+                    $"error {PzErrorCode.CleanSelectorConflict}: --sandbox cleans only .pz/sandbox and takes no " +
+                    "--keep-last, --older-than or --purge");
+                return ExitCodes.ConfigError;
+            }
+
+            if (!SharedInputHelpers.ProjectYmlExists("clean", projectDir))
+            {
+                return ExitCodes.ConfigError;
+            }
+
+            var sweep = SandboxRetention.Sweep(projectDir, keep: 0, dryRun);
+            var verb = dryRun ? "would remove" : "removed";
+            Console.WriteLine(
+                $"{verb} {sweep.Removed.Count} sandbox run(s), freeing {Pz.Host.ByteSizeFormat.Format(sweep.BytesFreed)}");
+            foreach (var live in sweep.Live)
+            {
+                Console.WriteLine($"kept {live}: a live run holds it");
+            }
+
+            foreach (var failed in sweep.Failed)
+            {
+                Console.Error.WriteLine($"could not delete sandbox run {failed}");
+            }
+
+            return sweep.Failed.Count > 0 ? ExitCodes.NodeFailures : ExitCodes.Ok;
+        }
+
         if (keepLast is not null && olderThanText is not null)
         {
             Console.Error.WriteLine(

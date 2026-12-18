@@ -33,7 +33,12 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   `RunMode.Sandbox`, `RunRequest.Slice`/`Samples` and `RunOutcome.Report` are new in `Pz.Host`; `Pz.Contracts` gains
   `ChangeReport`, `ChangeReportWriter`, `ChangeReportReader` and the `change_report` JSON Schema. `run_started` gains
   `mode` and `slice` (sandbox runs only) and a new `change_report_written` event follows `run_completed`; both are
-  documented in the events reference and absent from every other run.
+  documented in the events reference and absent from every other run. `pz run --sandbox --compare` adds each real
+  sink's row count (read through the sink connector's own read side, never written) and the delta to the sandbox's;
+  a connector without a native read of the entity reports `unreadable`. The newest 5 sandbox runs are kept (older ones
+  are swept when the next sandbox starts) and `pz clean --sandbox [--dry-run]` removes them all. The MCP `pz_run` tool
+  gains `sandbox`, `slice` and `compare` and is now listed under `--allow-run` or `--allow-data`: a real run still needs
+  `--allow-run`, `sandbox: true` needs either, and sample rows in the report and `compare` need `--allow-data`.
 - **Diagnostics v2 and fix-its.** An error or warning in `--json`, in an MCP envelope and in `HostResult.Errors` may
   now carry `location` (file and range), `nodeId`, `related`, `params`, `fingerprint` and `fixes[]` (a title and range
   edits, total or not offered): all optional, written only when set, so a diagnostic without them has the bytes it always

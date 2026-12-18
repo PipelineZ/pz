@@ -187,6 +187,13 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         var startedAt = DateTimeOffset.UtcNow;
         var paths = new RunPaths(
             projectDir, runId, policy.RedirectSinks ? RunPaths.SandboxRoot : RunPaths.RunsRoot);
+        if (policy.RedirectSinks)
+        {
+            // Sandbox runs are kept apart from the project's run retention: the newest few stay (this run is the
+            // last of them), a directory a live process holds is never touched.
+            SandboxRetention.Sweep(projectDir, SandboxRetention.KeepLast - 1, dryRun: false);
+        }
+
         Directory.CreateDirectory(paths.RunDir);
 
         // Hold an exclusive OS lock on this run dir for the run's lifetime, so a concurrent `pz clean`
@@ -533,7 +540,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
                     new ChangeReportInputs(runId, project.Name, declaredDag, result.Nodes, duck, registry, plan,
                         backends, policy.SliceRows!.Value, request.Samples, project.Engine.ForceUniversal,
                         TimeProvider.System.GetUtcNow()),
-                    paths, result, bus, ct);
+                    paths, result, bus, request.Compare, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -758,9 +765,14 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
     }
 
     private async Task<ChangeReport> BuildAndWriteReportAsync(
-        ChangeReportInputs inputs, RunPaths paths, RunResult result, RunEventBus bus, CancellationToken ct)
+        ChangeReportInputs inputs, RunPaths paths, RunResult result, RunEventBus bus, bool compare, CancellationToken ct)
     {
         var report = await ChangeReportBuilder.BuildAsync(inputs, ct).ConfigureAwait(false);
+        if (compare)
+        {
+            report = report with { Compare = await SandboxCompare.RunAsync(inputs, ct).ConfigureAwait(false) };
+        }
+
         File.WriteAllBytes(Path.Combine(paths.RunDir, SandboxRun.ReportFile), ChangeReportWriter.Write(report));
         var relative = $".pz/{RunPaths.SandboxRoot}/{paths.RunId}/{SandboxRun.ReportFile}";
         bus.Publish(new ChangeReportWrittenEvent(TimeProvider.System.GetUtcNow(), paths.RunId, relative,

@@ -53,6 +53,11 @@ internal static class RunCommand
         {
             Description = $"With --sandbox: the most rows each source read lands, 1 to 100000 (default {SandboxDefaultSlice}).",
         };
+        var compareOption = new Option<bool>("--compare")
+        {
+            Description = "With --sandbox: read each real sink's row count (through its own connector, read only) " +
+                "and show it next to the sandbox's, as a row-count delta in the change report.",
+        };
         var namesArgument = new Argument<string[]>("names")
         {
             Description = "Flow name(s): each runs that node plus every ancestor and descendant (the whole flow through it)",
@@ -72,6 +77,7 @@ internal static class RunCommand
         command.Options.Add(maxRunsOption);
         command.Options.Add(sandboxOption);
         command.Options.Add(sliceOption);
+        command.Options.Add(compareOption);
         command.Options.Add(SharedOptions.Select);
         command.Options.Add(SharedOptions.All);
         command.Options.Add(SharedOptions.NoLockCheck);
@@ -95,7 +101,8 @@ internal static class RunCommand
             ct,
             parseResult.GetValue(logSqlOption),
             parseResult.GetValue(sandboxOption),
-            parseResult.GetValue(sliceOption)));
+            parseResult.GetValue(sliceOption),
+            parseResult.GetValue(compareOption)));
         return command;
     }
 
@@ -103,8 +110,14 @@ internal static class RunCommand
         string projectDir, string? varsJson, string[] names, string? select, bool all, bool failFast,
         bool noLockCheck, string? logFormatRaw, OtelRaw? otelRaw, string? stateUrlRaw,
         bool fullRefresh, bool untilCaughtUp, int? maxRuns, CancellationToken ct, bool logSql = false,
-        bool sandbox = false, int? slice = null)
+        bool sandbox = false, int? slice = null, bool compare = false)
     {
+        if (compare && !sandbox)
+        {
+            Console.Error.WriteLine("error: --compare needs --sandbox");
+            return ExitCodes.ConfigError;
+        }
+
         if (slice is not null && !sandbox)
         {
             Console.Error.WriteLine("error: --slice needs --sandbox");
@@ -151,7 +164,7 @@ internal static class RunCommand
         if (!untilCaughtUp)
         {
             return await ExecutePass(projectDir, varsJson, names, select, all, failFast, noLockCheck, logFormat, otel,
-                stateUrlRaw, fullRefresh, onResults: null, ct, logSql, sandbox, slice);
+                stateUrlRaw, fullRefresh, onResults: null, ct, logSql, sandbox, slice, compare);
         }
 
         // Each pass is a whole run -- load and compile included -- so `until: now` and the stored watermarks
@@ -193,7 +206,7 @@ internal static class RunCommand
         string projectDir, string? varsJson, string[] names, string? select, bool all, bool failFast,
         bool noLockCheck, string logFormat, TelemetryOptions otel, string? stateUrlRaw, bool fullRefresh,
         Action<IReadOnlyList<NodeResult>>? onResults, CancellationToken ct, bool logSql, bool sandbox = false,
-        int? slice = null)
+        int? slice = null, bool compare = false)
     {
         Dictionary<string, object?>? overrides;
         try
@@ -245,6 +258,7 @@ internal static class RunCommand
             Mode = sandbox ? RunMode.Sandbox : RunMode.Run,
             Slice = slice,
             Samples = sandbox,
+            Compare = compare,
             Telemetry = otel,
             TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
             TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),
