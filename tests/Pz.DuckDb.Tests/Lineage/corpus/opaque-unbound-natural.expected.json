@@ -1,0 +1,17 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "*",
+      "ordinal": 0,
+      "class": "opaque",
+      "opaqueReason": "unbound_natural_join",
+      "inputs": [
+        "a.*",
+        "b.*"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

@@ -1,0 +1,27 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "one",
+      "ordinal": 0,
+      "class": "derived",
+      "inputs": []
+    },
+    {
+      "name": "lit",
+      "ordinal": 1,
+      "class": "derived",
+      "inputs": []
+    },
+    {
+      "name": "id",
+      "ordinal": 2,
+      "class": "direct",
+      "inputs": [
+        "orders.id"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

@@ -28,6 +28,16 @@ public interface ISqlAstReader
     /// taken; the caller falls back to a textual splice, which still lets downstream tier-4
     /// EXPLAIN/PREPARE report genuinely malformed SQL with full context.</summary>
     string? PrependCtes(string consumerSql, IReadOnlyList<(string Alias, string Sql)> ctes) => null;
+
+    /// <summary>Reads the output columns of <paramref name="renderedSql"/> (one query, refs already turned into
+    /// staging relation names) and reports, per column, which columns of the named relations it is computed from.
+    /// <paramref name="inputColumns"/> maps a relation name (matched case-insensitively) to its column list, which
+    /// is what <c>select *</c> expands from; a relation absent from it has unknown columns. Total-or-error: a
+    /// construct outside the classified forms yields an <c>opaque</c> column with a reason, never a guess, and SQL
+    /// that cannot be read at all yields <see cref="LineageResult.Unavailable"/>, which is also what the default
+    /// implementation returns. Analysis only: nothing here feeds a node id.</summary>
+    LineageResult AnalyzeLineage(string renderedSql, IReadOnlyDictionary<string, IReadOnlyList<string>> inputColumns) =>
+        LineageResult.NotImplemented;
 }
 
 /// <summary>What a single reading pipeline lets pz ask the connector for. Null members mean "push

@@ -1,0 +1,23 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "spread",
+      "ordinal": 0,
+      "class": "aggregated",
+      "inputs": [
+        "orders.amount"
+      ]
+    },
+    {
+      "name": "xs",
+      "ordinal": 1,
+      "class": "aggregated",
+      "inputs": [
+        "orders.status"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

@@ -1,0 +1,20 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "*",
+      "ordinal": 0,
+      "class": "opaque",
+      "opaqueReason": "columns_expression",
+      "inputs": [
+        "orders.id",
+        "orders.customer_id",
+        "orders.status",
+        "orders.amount",
+        "orders.created_at"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

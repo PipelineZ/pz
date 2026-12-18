@@ -1,0 +1,74 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "id",
+      "ordinal": 0,
+      "class": "direct",
+      "inputs": [
+        "orders.id"
+      ]
+    },
+    {
+      "name": "customer_id",
+      "ordinal": 1,
+      "class": "direct",
+      "inputs": [
+        "orders.customer_id"
+      ]
+    },
+    {
+      "name": "status",
+      "ordinal": 2,
+      "class": "direct",
+      "inputs": [
+        "orders.status"
+      ]
+    },
+    {
+      "name": "amount",
+      "ordinal": 3,
+      "class": "direct",
+      "inputs": [
+        "orders.amount"
+      ]
+    },
+    {
+      "name": "created_at",
+      "ordinal": 4,
+      "class": "direct",
+      "inputs": [
+        "orders.created_at"
+      ]
+    },
+    {
+      "name": "id",
+      "ordinal": 5,
+      "class": "direct",
+      "inputs": [
+        "customers.id"
+      ]
+    },
+    {
+      "name": "name",
+      "ordinal": 6,
+      "class": "direct",
+      "inputs": [
+        "customers.name"
+      ]
+    },
+    {
+      "name": "region",
+      "ordinal": 7,
+      "class": "direct",
+      "inputs": [
+        "customers.region"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": [
+    "orders.customer_id",
+    "customers.id"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "id",
+      "ordinal": 0,
+      "class": "direct",
+      "inputs": [
+        "orders.id"
+      ]
+    },
+    {
+      "name": "rn",
+      "ordinal": 1,
+      "class": "derived",
+      "via": "window",
+      "inputs": [
+        "orders.customer_id",
+        "orders.created_at"
+      ]
+    },
+    {
+      "name": "tot",
+      "ordinal": 2,
+      "class": "derived",
+      "via": "window",
+      "inputs": [
+        "orders.customer_id",
+        "orders.amount"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

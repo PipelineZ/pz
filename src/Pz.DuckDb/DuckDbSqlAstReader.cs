@@ -18,6 +18,7 @@ public sealed class DuckDbSqlAstReader : ISqlAstReader, IDisposable
     private readonly Lazy<DuckDbSync> _session;
     private readonly Lazy<Dictionary<string, bool>> _functionCatalog;
     private readonly Lazy<string> _skeletonJson;
+    private readonly Lazy<HashSet<string>> _aggregateFunctions;
     private int _sessionsOpened;
     private volatile bool _disposed;
 
@@ -25,6 +26,7 @@ public sealed class DuckDbSqlAstReader : ISqlAstReader, IDisposable
     {
         _session = new Lazy<DuckDbSync>(OpenSession);
         _functionCatalog = new Lazy<Dictionary<string, bool>>(LoadFunctionCatalog);
+        _aggregateFunctions = new Lazy<HashSet<string>>(LoadAggregateFunctions);
         _skeletonJson = new Lazy<string>(() => _session.Value.Scalar("select json_serialize_sql('select 1')"));
     }
 
@@ -85,6 +87,46 @@ public sealed class DuckDbSqlAstReader : ISqlAstReader, IDisposable
         }
 
         return catalog;
+    }
+
+    /// <summary>The names (case-insensitive) of the functions with an aggregate overload, from DuckDB's own catalog.</summary>
+    private HashSet<string> LoadAggregateFunctions()
+    {
+        var packed = _session.Value.Scalar(
+            "select coalesce(string_agg(distinct lower(function_name), chr(1)), '') " +
+            "from duckdb_functions() where function_type = 'aggregate'");
+        return new HashSet<string>(
+            packed.Length == 0 ? [] : packed.Split('\u0001'), StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Reads which columns of the named relations each output column of <paramref name="renderedSql"/> is
+    /// computed from, off DuckDB's parse tree alone (see <see cref="LineageAnalyzer"/>). A parse error or anything
+    /// but one statement is <see cref="LineageResult.Unavailable"/>; nothing here throws for odd SQL.</summary>
+    public LineageResult AnalyzeLineage(
+        string renderedSql, IReadOnlyDictionary<string, IReadOnlyList<string>> inputColumns)
+    {
+        var duck = Session();
+        var root = SerializeSql(duck, renderedSql);
+        if (IsParseError(root))
+        {
+            return LineageResult.Unavailable("the SQL does not parse");
+        }
+
+        var functions = new HashSet<string>(_functionCatalog.Value.Keys, StringComparer.OrdinalIgnoreCase);
+        return new LineageAnalyzer(inputColumns, functions, _aggregateFunctions.Value, expr => NameOfExpression(duck, expr))
+            .Analyze(root);
+    }
+
+    private string NameOfExpression(DuckDbSync duck, JsonNode expr)
+    {
+        try
+        {
+            return RegenerateExprSql(duck, expr);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Data.Common.DbException)
+        {
+            return "?column?";
+        }
     }
 
     public WatermarkAnalysis Analyze(string sql, IReadOnlyList<string> sentinels)

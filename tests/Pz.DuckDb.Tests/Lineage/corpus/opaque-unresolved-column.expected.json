@@ -1,0 +1,28 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "nope",
+      "ordinal": 0,
+      "class": "opaque",
+      "opaqueReason": "unresolved_column",
+      "inputs": [
+        "orders.id",
+        "orders.customer_id",
+        "orders.status",
+        "orders.amount",
+        "orders.created_at"
+      ]
+    },
+    {
+      "name": "id",
+      "ordinal": 1,
+      "class": "direct",
+      "inputs": [
+        "orders.id"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

@@ -1,0 +1,15 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "id",
+      "ordinal": 0,
+      "class": "direct",
+      "inputs": [
+        "orders.customer_id"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

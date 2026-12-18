@@ -1,0 +1,23 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "ab",
+      "ordinal": 0,
+      "class": "derived",
+      "inputs": [
+        "t.a"
+      ]
+    },
+    {
+      "name": "whole",
+      "ordinal": 1,
+      "class": "direct",
+      "inputs": [
+        "t.a"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}
