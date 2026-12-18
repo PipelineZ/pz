@@ -63,6 +63,23 @@ public sealed class WireShapeTests
     }
 
     [Fact]
+    public void A_v2_manifest_validates_reads_and_round_trips_byte_for_byte()
+    {
+        var text = Fixture("manifest.v2.json").TrimEnd('\n');
+        var manifest = ManifestJson.Read(text);
+
+        AssertValid("manifest", text);
+        Assert.Equal("a", manifest.Nodes[0].Options!["nested"]!["list"]![0]!.GetValue<string>());
+        Assert.Equal(false, manifest.Nodes[0].OutputSchema![0].Nullable);
+        Assert.Null(manifest.Nodes[0].OutputSchema![1].Nullable);
+        Assert.Equal(2, manifest.Connections![0].Entities![0].ColumnCount);
+        Assert.Equal("Pz.Connector.Postgres", manifest.Connectors![0].Id);
+        Assert.True(manifest.LockFile!.Present);
+        Assert.Equal("s1", manifest.CdcDatasets![0].Slot);
+        Assert.Equal(text, Encoding.UTF8.GetString(ManifestJson.Write(manifest)));
+    }
+
+    [Fact]
     public void Every_event_line_parses_to_an_envelope_that_keeps_the_raw_line()
     {
         var lines = Fixture("events.ndjson").Split('\n', StringSplitOptions.RemoveEmptyEntries);
