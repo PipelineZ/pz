@@ -60,6 +60,7 @@ public class ServerRoundTripTests
 
         Assert.Equal(allowData, names.Contains("pz_preview"));
         Assert.Equal(allowData, names.Contains("pz_staging_query"));
+        Assert.Equal(allowData, names.Contains("pz_profile"));
         // pz_run is also registered under --allow-data alone, where it only runs sandboxes.
         Assert.Equal(allowRun || allowData, names.Contains("pz_run"));
         Assert.Equal(allowRun, names.Contains("pz_retry"));

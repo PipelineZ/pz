@@ -508,9 +508,18 @@ be attempted.
    `pii: true` is masked the same way by `pz_preview` and refused the same way by `pz_staging_query`: both
    treat the agent as an AI actor. (`pz staging query` and `pz preview` on the CLI are unchanged.)
 
+   `pz_profile` (`node`, `run_id`, `column`, `history`) returns a node's recorded data profile: row count and
+   per-column null counts, and for a node declared `profile: full` also min, max, approximate distinct count,
+   mean, median and the most frequent values of low-cardinality columns. Only nodes that opted in
+   (`profile:` on the node, or `profile: { default: basic }` in `project.yml`) have one (PZ0370 otherwise). It
+   reads `run_results.json` and runs nothing; `history` adds the node's earlier runs and the change against the
+   run before, which is how a drop in rows or a jump in nulls shows up. min, max, median and frequent values are
+   withheld for a `redact: true` column, and a run in which any profile withheld a column is answered with
+   counts only.
+
    `--allow-data` is a capability of its own, independent of `--allow-run`: these tools put rows of your
    data into the agent's context and so into its model provider, and an operator may want an agent that
-   authors (even runs) without ever seeing the data. Without the flag the two tools are absent from the
+   authors (even runs) without ever seeing the data. Without the flag the three tools are absent from the
    tool listing, not refused; `pz mcp init --allow-data` bakes the flag into the generated client entries.
 
 Every tool's error response carries a `code` (`PZ####`), a `message`, and a `next_step` — trust

@@ -119,4 +119,12 @@ public sealed class CompositeRunEvents(params IRunEvents[] targets) : IRunEvents
             target.SafeNodeSql(node, attempt, sql);
         }
     }
+
+    public void ProfileComputed(DagNode node, Pz.Contracts.NodeProfile profile)
+    {
+        foreach (var target in targets)
+        {
+            target.SafeProfileComputed(node, profile);
+        }
+    }
 }

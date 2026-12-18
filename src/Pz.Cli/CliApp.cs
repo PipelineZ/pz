@@ -19,6 +19,7 @@ public static class CliApp
         root.Subcommands.Add(PlanCommand.Create());
         root.Subcommands.Add(RestoreCommand.Create());
         root.Subcommands.Add(ValidateCommand.Create());
+        root.Subcommands.Add(FmtCommand.Create());
         root.Subcommands.Add(TestCommand.Create());
         root.Subcommands.Add(RetryCommand.Create());
         root.Subcommands.Add(LsCommand.Create());
@@ -28,6 +29,7 @@ public static class CliApp
         root.Subcommands.Add(DocsCommand.Create());
         root.Subcommands.Add(PreviewCommand.Create());
         root.Subcommands.Add(StagingCommand.Create());
+        root.Subcommands.Add(ProfileCommand.Create());
         root.Subcommands.Add(ConnectorsCommand.Create());
         root.Subcommands.Add(ConnectorTestCommand.Create());
         root.Subcommands.Add(CdcCommand.Create());

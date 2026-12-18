@@ -15,6 +15,8 @@ public sealed record PipelineDef(string Name, string RawSql, string Materializat
     /// <summary>The sidecar's <c>columns:</c> entries with their <c>description</c>/<c>pii</c>, in file order.
     /// Intent only: not part of any NodeId.</summary>
     public IReadOnlyList<ColumnIntent> ColumnIntents { get; init; } = [];
+    /// <summary><c>profile:</c> from the sidecar -- null when it declares none. Not part of the pipeline NodeId.</summary>
+    public ProfileSpec? Profile { get; init; }
 }
 
 /// <summary><see cref="SampleValues"/> is the per-check PII opt-out override for sample-row reporting

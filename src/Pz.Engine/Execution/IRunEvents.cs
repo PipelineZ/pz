@@ -69,6 +69,10 @@ public interface IRunEvents
     /// statement, uncapped; a publisher caps what it emits. It may carry a value <c>env()</c> inlined. A target
     /// with no use for it keeps this default, which does nothing.</summary>
     void NodeSql(DagNode node, int attempt, string sql) { }
+
+    /// <summary>A node's data profile, taken after it succeeded and before its own <see cref="NodeCompleted"/>. Only for
+    /// a node that opted in to profiling; the profile's statistics travel in <c>run_results.json</c>, not here.</summary>
+    void ProfileComputed(DagNode node, Pz.Contracts.NodeProfile profile) { }
 }
 
 public sealed class NullRunEvents : IRunEvents
@@ -164,6 +168,11 @@ public static class RunEventsExtensions
     public static void SafeConnectorLog(this IRunEvents events, string connection, string level, string message)
     {
         try { events.ConnectorLog(connection, level, message); } catch { /* best-effort observation only */ }
+    }
+
+    public static void SafeProfileComputed(this IRunEvents events, DagNode node, Pz.Contracts.NodeProfile profile)
+    {
+        try { events.ProfileComputed(node, profile); } catch { /* best-effort observation only */ }
     }
 
     public static void SafeNodeSql(this IRunEvents events, DagNode node, int attempt, string sql)

@@ -27,6 +27,10 @@ public sealed record CompiledDag(IReadOnlyList<DagNode> Nodes)
     /// compiling should read this instead. Empty only if nothing was compiled.</summary>
     public IReadOnlyList<ConnectionDef> Connections { get; init; } = [];
 
+    /// <summary>Every source() and sink() call the pipelines make, in pipeline-name order then call order, with the
+    /// ranges of its arguments (what <c>pz fmt</c> edits).</summary>
+    public IReadOnlyList<Pz.Core.Templating.CallSite> CallSites { get; init; } = [];
+
     private readonly Lock _lock = new();
     private IReadOnlyList<DagNode>? _builtFrom;
     private Dictionary<NodeId, DagNode> _byId = [];

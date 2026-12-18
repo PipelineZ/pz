@@ -4,8 +4,14 @@ using Scriban.Syntax;
 
 namespace Pz.Core.Templating;
 
-/// <summary>One named argument of a recorded call: <c>name: value</c>, each part with its range.</summary>
-public sealed record CallKwarg(string Name, PzSpan NameRange, PzSpan ValueRange, PzSpan Range);
+/// <summary>One named argument of a recorded call: <c>name: value</c>, each part with its range. <see cref="Literal"/>
+/// is set only when the value is written as a constant (a string, a number, a boolean, or a list or map of constants,
+/// no variable and no call) and holds it as the YAML loader would: string, long, double, bool, a list or a
+/// string-keyed map.</summary>
+public sealed record CallKwarg(string Name, PzSpan NameRange, PzSpan ValueRange, PzSpan Range, KwargLiteral? Literal = null);
+
+/// <summary>A constant argument value, wrapped so that "not a constant" (null) and "the constant null" differ.</summary>
+public sealed record KwargLiteral(object? Value);
 
 /// <summary>Where one <c>source()</c> or <c>sink()</c> call sits in its pipeline file. <see cref="Call"/> is the
 /// whole <c>name(...)</c> text, <see cref="Args"/> what sits between the parentheses, and
@@ -39,7 +45,7 @@ public sealed record CallSite(string Function, string Connection, string Entity,
                 }
 
                 kwargs.Add(new CallKwarg(name.Name, text.SpanOf(name0, name1), text.SpanOf(value0, value1),
-                    text.SpanOf(whole0, whole1)));
+                    text.SpanOf(whole0, whole1), TryLiteral(value, out var literal) ? new KwargLiteral(literal) : null));
             }
             else if (arg is not null && TryRange(text, arg.Span, out var a0, out var a1))
             {
@@ -53,6 +59,67 @@ public sealed record CallSite(string Function, string Connection, string Entity,
 
         return new CallSite(function, connection, entity, pipeline.FilePath, text.SpanOf(start, end),
             text.SpanOf(start + function.Length + 1, end - 1), positional, kwargs);
+    }
+
+    private static bool TryLiteral(ScriptNode? node, out object? value)
+    {
+        value = null;
+        switch (node)
+        {
+            case ScriptLiteral { Value: string s }:
+                value = s;
+                return true;
+            case ScriptLiteral { Value: bool b }:
+                value = b;
+                return true;
+            case ScriptLiteral { Value: int or long or short or byte or sbyte or uint or ushort } n:
+                value = System.Convert.ToInt64(n.Value, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            case ScriptLiteral { Value: double or float or decimal } d:
+                value = System.Convert.ToDouble(d.Value, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            case ScriptUnaryExpression { Operator: ScriptUnaryOperator.Negate, Right: ScriptLiteral } u
+                when TryLiteral(u.Right, out var inner) && inner is long or double:
+                value = inner is long l ? -l : -(double)inner!;
+                return true;
+            case ScriptArrayInitializerExpression array:
+                var items = new List<object?>();
+                foreach (var item in array.Values)
+                {
+                    if (!TryLiteral(item, out var element))
+                    {
+                        return false;
+                    }
+
+                    items.Add(element);
+                }
+
+                value = items;
+                return true;
+            case ScriptObjectInitializerExpression obj:
+                var map = new Dictionary<string, object?>(StringComparer.Ordinal);
+                foreach (var entry in obj.Members)
+                {
+                    var (key, member) = (entry.Name, entry.Value);
+                    var name = key switch
+                    {
+                        ScriptVariableGlobal g => g.Name,
+                        ScriptLiteral { Value: string text } => text,
+                        _ => null,
+                    };
+                    if (name is null || !TryLiteral(member, out var memberValue))
+                    {
+                        return false;
+                    }
+
+                    map[name] = memberValue;
+                }
+
+                value = map;
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>Scriban's span end is the last character, inclusive; a range here is exclusive.</summary>

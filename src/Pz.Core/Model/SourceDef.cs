@@ -15,6 +15,9 @@ public sealed record DatasetDef(string Name, IReadOnlyDictionary<string, object?
     /// in declared order. On a JSON file read, <c>record</c> lands each object whole as that one column.
     /// Part of the NodeId when non-empty: it changes the staged shape.</summary>
     public IReadOnlyList<string> Variant { get; init; } = [];
+
+    /// <summary><c>profile:</c> -- null when the read declares none. Not part of the NodeId.</summary>
+    public ProfileSpec? Profile { get; init; }
 }
 
 /// <summary>The unified read-mode declaration (<c>sync: { mode: incremental | cdc | auto }</c> under an
