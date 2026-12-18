@@ -13,7 +13,11 @@ namespace Pz.Host;
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record PreviewFreshRequest(
     string ProjectDir, string Node, int Limit, int Slice, string? VarsJson = null,
-    Action<string>? OnNotice = null, Action<HostMessage>? OnMessage = null);
+    Action<string>? OnNotice = null, Action<HostMessage>? OnMessage = null)
+{
+    /// <summary>Who will read the values. <see cref="ActorKind.Ai"/> also masks columns marked <c>pii: true</c>.</summary>
+    public ActorKind Actor { get; init; }
+}
 
 /// <summary>One thing <see cref="PzHost.Explain"/> found: the catalog entries asked for, or the error
 /// naming the unknown code.</summary>
@@ -35,7 +39,7 @@ public sealed partial class PzHost
         {
             var result = await PreviewFresh.RunAsync(
                 request.ProjectDir, request.VarsJson, request.Node, request.Limit, request.Slice,
-                request.OnNotice ?? (_ => { }), request.OnMessage, ct).ConfigureAwait(false);
+                request.OnNotice ?? (_ => { }), request.OnMessage, ct, request.Actor).ConfigureAwait(false);
             return new HostResult<PreviewResult>(result, [], []);
         }
         catch (PzValidationException ex)
@@ -55,13 +59,19 @@ public sealed partial class PzHost
 
     /// <summary>A finished run's staging, sampled and redacted. A <see cref="PzValidationException"/> becomes
     /// errors; anything else propagates for the caller's own mapping.</summary>
+    public Task<HostResult<PreviewResult>> PreviewRunAsync(
+        string runDir, string? runId, string node, int limit, CancellationToken ct) =>
+        PreviewRunAsync(runDir, runId, node, limit, ActorKind.Human, ct);
+
+    /// <summary>As <see cref="PreviewRunAsync(string, string?, string, int, CancellationToken)"/>, for
+    /// <paramref name="actor"/>: an AI actor does not see a column marked <c>pii: true</c>.</summary>
     public async Task<HostResult<PreviewResult>> PreviewRunAsync(
-        string runDir, string? runId, string node, int limit, CancellationToken ct)
+        string runDir, string? runId, string node, int limit, ActorKind actor, CancellationToken ct)
     {
         try
         {
             return new HostResult<PreviewResult>(
-                await PreviewRunReader.ReadAsync(runDir, runId, node, limit, ct).ConfigureAwait(false), [], []);
+                await PreviewRunReader.ReadAsync(runDir, runId, node, limit, ct, actor).ConfigureAwait(false), [], []);
         }
         catch (PzValidationException ex)
         {
@@ -72,13 +82,20 @@ public sealed partial class PzHost
     /// <summary>One read-only SELECT over a finished run's staging. <paramref name="refuseRedactedRuns"/> is the
     /// caller's policy: a run whose project declared redacted columns is refused (PZ0612) when set. A
     /// <see cref="PzValidationException"/> becomes errors; anything else propagates.</summary>
+    public Task<HostResult<StagingQueryResult>> QueryStagingAsync(
+        string runDir, string? runId, string sql, int limit, bool refuseRedactedRuns, CancellationToken ct) =>
+        QueryStagingAsync(runDir, runId, sql, limit, refuseRedactedRuns, ActorKind.Human, ct);
+
+    /// <summary>As the overload without an actor; with <see cref="ActorKind.Ai"/> a run that has a column marked
+    /// <c>pii: true</c> is refused too (PZ0612) when <paramref name="refuseRedactedRuns"/> is set.</summary>
     public async Task<HostResult<StagingQueryResult>> QueryStagingAsync(
-        string runDir, string? runId, string sql, int limit, bool refuseRedactedRuns, CancellationToken ct)
+        string runDir, string? runId, string sql, int limit, bool refuseRedactedRuns, ActorKind actor,
+        CancellationToken ct)
     {
         try
         {
             return new HostResult<StagingQueryResult>(
-                await StagingQueryRunner.RunAsync(runDir, runId, sql, limit, ct, refuseRedactedRuns)
+                await StagingQueryRunner.RunAsync(runDir, runId, sql, limit, ct, refuseRedactedRuns, actor)
                     .ConfigureAwait(false), [], []);
         }
         catch (PzValidationException ex)

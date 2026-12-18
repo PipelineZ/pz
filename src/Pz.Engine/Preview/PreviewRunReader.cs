@@ -17,7 +17,7 @@ public static partial class PreviewRunReader
     private const string FreshHint = "preview it fresh with `pz preview <node> --fresh`";
 
     public static async Task<PreviewResult> ReadAsync(string runDir, string? runId, string node, int limit,
-        CancellationToken ct)
+        CancellationToken ct, ActorKind actor = ActorKind.Human)
     {
         if (!Directory.Exists(runDir))
         {
@@ -85,7 +85,7 @@ public static partial class PreviewRunReader
             try
             {
                 var (columns, rows) = await PreviewSampler
-                    .SampleAsync(duck, relation, target.RedactedColumns, limit, ct).ConfigureAwait(false);
+                    .SampleAsync(duck, relation, target.MaskedFor(actor), limit, ct).ConfigureAwait(false);
                 var total = await duck.ScalarAsync<long>($"select count(*) from {relation}", ct)
                     .ConfigureAwait(false);
                 return new PreviewResult(node, "run", runId, columns, rows, total, limit, Sliced: false);

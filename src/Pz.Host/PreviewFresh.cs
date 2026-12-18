@@ -27,7 +27,8 @@ internal sealed class PreviewNodeFailedException(PzError error) : Exception(erro
 internal static class PreviewFresh
 {
     internal static async Task<PreviewResult> RunAsync(string projectDir, string? varsJson, string node, int limit,
-        int slice, Action<string> notice, Action<HostMessage>? onMessage, CancellationToken ct)
+        int slice, Action<string> notice, Action<HostMessage>? onMessage, CancellationToken ct,
+        ActorKind actor = ActorKind.Human)
     {
         var env = ProjectSession.SnapshotEnvironment();
         var project = ProjectLoader.Load(projectDir, env, VarOverrides.Parse(varsJson));
@@ -62,8 +63,11 @@ internal static class PreviewFresh
 
         dag = ReadOnlyRun.AsSnapshots(dag);
         var marks = target.Kind == NodeKind.SourceLoad
-            ? ((SourceDatasetDef)target.Definition).Dataset.RedactedColumns
-            : ((PipelineDef)target.Definition).RedactedColumns;
+            ? PreviewTarget.Mask(((SourceDatasetDef)target.Definition).Dataset.RedactedColumns,
+                IntentRules.PiiColumns(((SourceDatasetDef)target.Definition).Source,
+                    ((SourceDatasetDef)target.Definition).Dataset), actor)
+            : PreviewTarget.Mask(((PipelineDef)target.Definition).RedactedColumns,
+                [.. ((PipelineDef)target.Definition).ColumnIntents.Where(c => c.Pii).Select(c => c.Name)], actor);
 
         var tempRoot = Path.Combine(Path.GetTempPath(), "pz-preview", Guid.NewGuid().ToString("N"));
         try

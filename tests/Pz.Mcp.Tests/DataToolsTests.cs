@@ -89,6 +89,66 @@ public class DataToolsTests
             row => Assert.Equal(Pz.Engine.Preview.PreviewSampler.Redacted, row[1].GetString()));
     }
 
+    private static void MarkPii(TempProject p)
+    {
+        Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
+        File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "stg_orders.yml"),
+            "pipeline: stg_orders\ncolumns:\n  - name: amount\n    pii: true\n    description: Buyer spend\n");
+    }
+
+    [Fact]
+    public async Task Preview_masks_a_pii_column_from_the_AI_actor_but_a_person_still_sees_it()
+    {
+        using var p = new TempProject();
+        MarkPii(p);
+        var runId = await RunProjectAsync(p);
+
+        var viaMcp = await Preview(p, "stg_orders");
+        var result = JsonDocument.Parse(viaMcp).RootElement.GetProperty("result");
+        Assert.True(result.GetProperty("columns")[1].GetProperty("redacted").GetBoolean());
+        Assert.All(result.GetProperty("rows").EnumerateArray(),
+            row => Assert.Equal(Pz.Engine.Preview.PreviewSampler.Redacted, row[1].GetString()));
+
+        var human = await Services().PreviewRunAsync(
+            Path.Combine(p.Dir, ".pz", "runs", runId), runId, "stg_orders", 10, CancellationToken.None);
+        Assert.False(human.Value!.Columns[1].Redacted);
+        Assert.DoesNotContain(human.Value.Rows, row => row[1].Text == Pz.Engine.Preview.PreviewSampler.Redacted);
+        Assert.All(human.Value.Rows, row => Assert.NotNull(row[1].Text));
+    }
+
+    [Fact]
+    public async Task Preview_fresh_masks_a_pii_column_from_the_AI_actor()
+    {
+        using var p = new TempProject();
+        MarkPii(p);
+
+        var result = JsonDocument.Parse(await Preview(p, "stg_orders", fresh: true)).RootElement.GetProperty("result");
+
+        Assert.True(result.GetProperty("columns")[1].GetProperty("redacted").GetBoolean());
+        Assert.All(result.GetProperty("rows").EnumerateArray(),
+            row => Assert.Equal(Pz.Engine.Preview.PreviewSampler.Redacted, row[1].GetString()));
+    }
+
+    [Fact]
+    public async Task StagingQuery_refuses_a_run_with_a_pii_column_for_the_AI_actor_only()
+    {
+        using var p = new TempProject();
+        MarkPii(p);
+        var runId = await RunProjectAsync(p);
+
+        var json = await Query(p, "select amount from staging.stg_orders");
+
+        var error = SingleError(json, PzErrorCode.McpStagingQueryRedacted);
+        Assert.Contains("'stg_orders'", error.GetProperty("message").GetString());
+        Assert.False(JsonDocument.Parse(json).RootElement.TryGetProperty("result", out _));
+
+        // A person at the CLI is not an AI actor: the same run answers.
+        var person = await Services().QueryStagingAsync(Path.Combine(p.Dir, ".pz", "runs", runId), runId,
+            "select amount from staging.stg_orders", 10, refuseRedactedRuns: true, CancellationToken.None);
+        Assert.True(person.Ok);
+        Assert.NotEmpty(person.Value!.Rows);
+    }
+
     [Fact]
     public async Task Preview_fresh_computes_the_node_without_a_run()
     {
