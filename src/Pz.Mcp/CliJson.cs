@@ -54,6 +54,51 @@ public static class CliJson
     /// <summary>The PZ0613 error `pz explain` prints (text mode) for an input that is not a known code.</summary>
     public static PzError UnknownCode(string code) => ExplainTools.UnknownCode(code);
 
+    /// <summary>`pz fmt --json`: <c>result</c> holds <c>changed</c>, the changed <c>files</c>, the whole format as one
+    /// <c>fix</c> (title and range edits, the shape of a diagnostic's fix, applicable with `pz_apply_fix`-style tools),
+    /// what was <c>moved</c> and what was <c>kept</c>; the envelope's <c>applied</c> says whether the files were written
+    /// (false under --check).</summary>
+    public static string Fmt(Pz.Host.FmtReport report, bool applied, IReadOnlyList<string> notices,
+        IReadOnlyList<PzWarning> warnings) =>
+        ToolEnvelope.Ok(json =>
+        {
+            json.WriteStartObject("result");
+            json.WriteBoolean("changed", !report.Clean);
+            EnvelopeJson.WriteStringArray(json, "files", [.. report.Changes.Select(c => c.File)]);
+            json.WriteStartObject("fix");
+            json.WriteString("title", report.Fix.Title);
+            json.WriteStartArray("edits");
+            foreach (var edit in report.Fix.Edits)
+            {
+                json.WriteStartObject();
+                json.WriteString("file", edit.File);
+                if (edit.Range is { } range)
+                {
+                    json.WriteStartObject("range");
+                    json.WriteStartObject("start");
+                    json.WriteNumber("line", range.Start.Line);
+                    json.WriteNumber("col", range.Start.Col);
+                    json.WriteEndObject();
+                    json.WriteStartObject("end");
+                    json.WriteNumber("line", range.End.Line);
+                    json.WriteNumber("col", range.End.Col);
+                    json.WriteEndObject();
+                    json.WriteEndObject();
+                }
+
+                json.WriteString("newText", edit.NewText);
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+            json.WriteEndObject();
+            EnvelopeJson.WriteStringArray(json, "moved", report.Moved);
+            EnvelopeJson.WriteStringArray(json, "kept", report.Kept);
+            EnvelopeJson.WriteStringArray(json, "notices", notices);
+            EnvelopeJson.WriteWarnings(json, warnings);
+            json.WriteEndObject();
+        }, applied);
+
     /// <summary>The failure envelope (<c>ok:false</c>, <c>errors[]</c>).</summary>
     public static string Errors(IReadOnlyList<PzError> errors) => ToolEnvelope.Errors(errors);
 

@@ -956,4 +956,10 @@ public static class PzErrorCode
     /// file changed while the fix was being applied). Nothing is written: a fix applies whole or not at all. Next step:
     /// run pz_validate again and apply the fix of the diagnostic it reports now.</summary>
     public const string FixNotApplicable = "PZ0614";
+
+    /// <summary><c>pz fmt</c> refused to write: the formatted project would not compile to the same manifest (a changed node id
+    /// or option), formatting once did not reach a fixed point, or a path it was asked to format is not a file or directory
+    /// inside the project. Nothing is written: a format applies whole or not at all. Next step: run `pz fmt --check --explain`
+    /// to see which edit is involved, and report it; the project as it stands is unchanged and still valid.</summary>
+    public const string FmtUnsafe = "PZ0615";
 }

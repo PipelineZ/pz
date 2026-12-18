@@ -17,6 +17,24 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **`pz fmt [paths] [--check] [--diff] [--json] [--explain] [--force]`.** Puts `connections.yml` and the pipeline
+  sidecars into one house form without re-emitting YAML: it plans plain text edits over the original files, so comments,
+  quoting, blank lines and line endings (CRLF, byte-order mark, no final newline) survive. Connection keys are ordered
+  `connector, description, owner, root, path`, then the connector's own options alphabetically, then
+  `allow_unsigned_extensions, max_concurrency, rate_limit, retry, entities`; an entity's keys `description, owner, path,
+  columns, read, write`; a sidecar's `pipeline, description, owner, materialization, strategy, tags, columns, profile,
+  checks` (keys outside a table keep their relative order after it). The order inside lists, column contracts and
+  `read:`/`write:` blocks is never touched, and a mapping with an anchor, alias, merge key or flow style is left alone and
+  reported. It also moves the options of a `source()`/`sink()` call into `entities: <e>: read:`/`write:` in
+  `connections.yml` (static options live in YAML; kwargs stay for what is SQL-local) when that is a pure relocation:
+  every option a constant, none credential-like, the entity reached by one call, the options after the positional
+  arguments, a block-style place to put them. Before it writes, it compiles the result in a scratch copy and requires the
+  same manifest (node ids and options) and a second pass with nothing left to do; a move that fails that is retried as
+  key order only, and one that still fails is refused (PZ0615) with nothing written. `--check` writes nothing, prints the
+  unified diff and exits 1 when a file would change; `--json` is the MCP envelope with the whole format as one fix
+  (`result.fix.edits`, the shape of a diagnostic's fix) and `applied`; `--explain` lists what moved and what stayed and
+  why. `PzHost.Fmt`/`ApplyFmt` and `CompiledDag.CallSites` are the library surface; there is no MCP tool.
+
 - **Sandbox runs: `pz run --sandbox [--slice N]` and the change report.** A sandbox is a real run of the selected
   flow (pipelines and checks included) that changes nothing real: every source read is capped at `--slice` rows
   (default 100, 1 to 100000), every sink output is written to a DuckDB file under `.pz/sandbox/<run-id>/` instead of its

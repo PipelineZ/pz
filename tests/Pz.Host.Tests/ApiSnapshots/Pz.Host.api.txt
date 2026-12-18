@@ -68,6 +68,37 @@
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+[Experimental] sealed class Pz.Host.FmtFileChange : System.IEquatable<Pz.Host.FmtFileChange>
+  System.Boolean Equals(Pz.Host.FmtFileChange other)
+  System.Void Deconstruct(ref System.String File, ref System.String Diff, ref Pz.Contracts.DiagnosticEdit Edit)
+  ctor(System.String File, System.String Diff, Pz.Contracts.DiagnosticEdit Edit)
+  property Pz.Contracts.DiagnosticEdit Edit { get; init; }
+  property System.String Diff { get; init; }
+  property System.String File { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.FmtOptions : System.IEquatable<Pz.Host.FmtOptions>
+  System.Boolean Equals(Pz.Host.FmtOptions other)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<System.String> Paths, ref System.Boolean Force)
+  ctor(System.Collections.Generic.IReadOnlyList<System.String> Paths = null, System.Boolean Force = false)
+  property System.Boolean Force { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Paths { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.FmtReport : System.IEquatable<Pz.Host.FmtReport>
+  System.Boolean Equals(Pz.Host.FmtReport other)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Pz.Host.FmtFileChange> Changes, ref System.Collections.Generic.IReadOnlyList<System.String> Moved, ref System.Collections.Generic.IReadOnlyList<System.String> Kept)
+  ctor(System.Collections.Generic.IReadOnlyList<Pz.Host.FmtFileChange> Changes, System.Collections.Generic.IReadOnlyList<System.String> Moved, System.Collections.Generic.IReadOnlyList<System.String> Kept)
+  property Pz.Contracts.DiagnosticFix Fix { get; }
+  property System.Boolean Clean { get; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Host.FmtFileChange> Changes { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Kept { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Moved { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 [Experimental] sealed class Pz.Host.HostMessage : System.IEquatable<Pz.Host.HostMessage>
   System.Boolean Equals(Pz.Host.HostMessage other)
   System.Void Deconstruct(ref Pz.Host.HostMessageKind Kind, ref System.String Text, ref Pz.Core.Validation.PzWarning Warning)
@@ -173,7 +204,9 @@
   static Pz.Core.Model.PzProject AnchorTo(Pz.Core.Model.PzProject project, System.String projectDir)
   static System.Collections.Generic.Dictionary<System.String, System.String> SnapshotEnvironment()
 [Experimental] sealed class Pz.Host.PzHost
+  Pz.Host.FixApplyResult ApplyFmt(System.String projectDir, Pz.Host.FmtReport report)
   Pz.Host.HostResult<Pz.Contracts.Manifest> Analyze(System.String projectDir, Pz.Host.AnalyzeOptions options = null)
+  Pz.Host.HostResult<Pz.Host.FmtReport> Fmt(System.String projectDir, Pz.Host.FmtOptions options = null)
   Pz.Host.HostResult<Pz.Host.ProjectSession> Open(System.String projectDir, Pz.Host.OpenOptions options = null)
   Pz.Host.HostResult<Pz.Host.ScaffoldOutcome> Scaffold(System.String name, System.String workingDir, System.String templateId)
   Pz.Host.HostResult<System.Collections.Generic.IReadOnlyList<Pz.Contracts.RunSummary>> ListRuns(Pz.Engine.Artifacts.IRunArtifactStore store, System.Int32? limit)
