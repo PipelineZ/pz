@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using Pz.Core.Validation;
 
 namespace Pz.Host;
@@ -32,7 +33,7 @@ public sealed record HostMessage(HostMessageKind Kind, string Text, PzWarning? W
 /// failed), which a front end exits differently from a configuration error.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record HostResult<T>(
-    T? Value, IReadOnlyList<PzError> Errors, IReadOnlyList<HostMessage> Messages, bool IsFatal = false,
+    T? Value, IReadOnlyList<Diagnostic> Errors, IReadOnlyList<HostMessage> Messages, bool IsFatal = false,
     string? Usage = null, bool NodeFailed = false)
 {
     public bool Ok => Errors.Count == 0 && Usage is null;

@@ -1,3 +1,5 @@
+using Pz.Core.Fixes;
+using Pz.Core.Loading;
 using Pz.Core.Model;
 using Pz.Core.Templating;
 using Pz.Core.Validation;
@@ -112,11 +114,11 @@ public static partial class DagCompiler
                 var yamlWrite = connectionsByName[binding.Sink].EntityWrites.GetValueOrDefault(binding.Output);
                 if (yamlWrite is not null && binding.DeclaredAtCallSite)
                 {
-                    writeSurfaceErrors.Add(new PzError(PzErrorCode.WriteSurfaceSplit,
+                    writeSurfaceErrors.Add(SurfaceSplitError(
                         $"sink '{binding.Sink}.{binding.Output}' declares write options in " +
                         "connections.yml AND at its sink() call site.",
-                        pipeline.FilePath, null,
-                        "declare in one place: drop the kwargs, or drop the `write:` block"));
+                        "declare in one place: drop the kwargs, or drop the `write:` block",
+                        pipeline, rendered[pipeline.Name], "sink", connectionsByName[binding.Sink], binding.Output, "write"));
                     continue;
                 }
 
@@ -159,24 +161,25 @@ public static partial class DagCompiler
                     var nearMiss = SourceFunction.NearMissKwarg(option);
                     if (nearMiss is not null)
                     {
-                        sourceWarnings.Add(new PzWarning(PzErrorCode.UnresolvedRef,
+                        sourceWarnings.Add(KwargNearMiss(new PzWarning(PzErrorCode.UnresolvedRef,
                             $"pipeline '{pipeline.Name}' passes source('{dep.SourceName}', '{dep.Dataset}', " +
                             $"{option}: ...), which pz does not recognize — it is being sent to the " +
                             $"connector as a read option. Did you mean '{nearMiss}'?",
                             pipeline.FilePath, null,
                             $"rename it to '{nearMiss}', or ignore this if '{option}' really is an " +
-                            $"option of the '{connection.Connector}' connector"));
+                            $"option of the '{connection.Connector}' connector"),
+                            rendered[pipeline.Name], "source", dep.SourceName, dep.Dataset, option, nearMiss));
                     }
                 }
 
                 var declaredInYaml = connection.Datasets.Any(d => d.Name == dep.Dataset);
                 if (declaredInYaml && dep.DeclaredAtCallSite)
                 {
-                    writeSurfaceErrors.Add(new PzError(PzErrorCode.WriteSurfaceSplit,
+                    writeSurfaceErrors.Add(SurfaceSplitError(
                         $"source '{dep.SourceName}.{dep.Dataset}' declares read options in " +
                         "connections.yml AND at its source() call site.",
-                        pipeline.FilePath, null,
-                        "declare in one place: drop the kwargs, or drop the `read:` block"));
+                        "declare in one place: drop the kwargs, or drop the `read:` block",
+                        pipeline, rendered[pipeline.Name], "source", connection, dep.Dataset, "read"));
                     continue;
                 }
 
@@ -337,13 +340,14 @@ public static partial class DagCompiler
                     var nearMiss = SinkFunction.NearMissKwarg(option);
                     if (nearMiss is not null)
                     {
-                        sinkWarnings.Add(new PzWarning(PzErrorCode.InvalidSinkCall,
+                        sinkWarnings.Add(KwargNearMiss(new PzWarning(PzErrorCode.InvalidSinkCall,
                             $"pipeline '{pipeline.Name}' passes sink('{binding.Sink}', '{binding.Output}', " +
                             $"{option}: ...), which pz does not recognize — it is being sent to the " +
                             $"connector as a write option. Did you mean '{nearMiss}'?",
                             pipeline.FilePath, null,
                             $"rename it to '{nearMiss}', or ignore this if '{option}' really is an " +
-                            $"option of the '{project.Connections.FirstOrDefault(s => s.Name == binding.Sink)?.Connector}' connector"));
+                            $"option of the '{project.Connections.FirstOrDefault(s => s.Name == binding.Sink)?.Connector}' connector"),
+                            rendered[pipeline.Name], "sink", binding.Sink, binding.Output, option, nearMiss));
                     }
                 }
 
@@ -432,6 +436,10 @@ public static partial class DagCompiler
         {
             var sorted = readers.OrderBy(n => n, StringComparer.Ordinal).ToList();
             var staged = $"stg_{key.Source}_{key.Dataset}".Replace('.', '_');
+            var readerCalls = project.Pipelines.OrderBy(p => p.Name, StringComparer.Ordinal)
+                .SelectMany(p => rendered[p.Name].CallSites)
+                .Where(c => c.Function == "source" && c.Connection == key.Source && c.Entity == key.Dataset)
+                .ToList();
             multiReaderErrors.Add(new PzError(PzErrorCode.SourceReadByMultiplePipelines,
                 $"source '{key.Source}.{key.Dataset}' is read by {sorted.Count} pipelines: " +
                 string.Join(", ", sorted),
@@ -439,7 +447,15 @@ public static partial class DagCompiler
                 "a source dataset is read by exactly one pipeline -- read it once and ref() that " +
                 $"pipeline:\n  -- pipelines/{staged}.sql\n  select * from " +
                 $"{{{{ source('{key.Source}', '{key.Dataset}') }}}}\nthen replace each " +
-                $"source('{key.Source}', '{key.Dataset}') with ref('{staged}')"));
+                $"source('{key.Source}', '{key.Dataset}') with ref('{staged}')")
+            {
+                Range = readerCalls.FirstOrDefault(c => c.File == project.Pipelines.First(p => p.Name == sorted[0]).FilePath)?.Call,
+                Related = [.. readerCalls.Select(c => new PzRelated(c.File, c.Call,
+                    $"reads source '{key.Source}.{key.Dataset}'"))],
+                Params = new Dictionary<string, string> { ["source"] = key.Source, ["dataset"] = key.Dataset },
+                Fixes = SharedSourceFix.Compute(key.Source, key.Dataset, readerCalls,
+                    project.Pipelines.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase)),
+            });
         }
 
         if (multiReaderErrors.Count > 0)
@@ -781,7 +797,10 @@ public static partial class DagCompiler
         }
 
         // 10b. The (read x write) pairing matrices over the finished node list; see CheckDeliveryMatrices.
-        CheckDeliveryMatrices(nodes);
+        CheckDeliveryMatrices(nodes, (sink, output) => project.Pipelines
+            .OrderBy(p => p.Name, StringComparer.Ordinal)
+            .SelectMany(p => rendered[p.Name].CallSites)
+            .FirstOrDefault(c => c.Function == "sink" && c.Connection == sink && c.Entity == output));
 
         // 10c. Dead-leaf detection: a non-ephemeral pipeline consumed by no ref()
         //      and loaded to no sink — its Pipeline node's Id appears in no other node's DependsOn set.
@@ -847,6 +866,45 @@ public static partial class DagCompiler
     /// <summary>The next step for an unresolved ref()/source()/sink() name: a one-edit-or-case-only
     /// near miss against every name actually declared, or <paramref name="fallback"/> (how to declare
     /// one) when nothing is close enough to guess.</summary>
+    /// <summary>PZ0341 with the call it points at, the YAML block it collides with and the two ways out.</summary>
+    private static PzError SurfaceSplitError(string message, string hint, PipelineDef pipeline, RenderResult render,
+        string function, ConnectionDef connection, string entity, string direction)
+    {
+        var site = render.CallSites.FirstOrDefault(c =>
+            c.Function == function && c.Connection == connection.Name && c.Entity == entity);
+        var block = connection.Blocks.Find(entity, direction);
+        return new PzError(PzErrorCode.WriteSurfaceSplit, message, pipeline.FilePath, null, hint)
+        {
+            Range = site?.Call,
+            Related = block is null ? [] : [new PzRelated(connection.FilePath, block.Key, $"the `{direction}:` block")],
+            Params = new Dictionary<string, string>
+            {
+                ["pipeline"] = pipeline.Name, ["connection"] = connection.Name, ["entity"] = entity,
+                ["direction"] = direction,
+            },
+            Fixes = site is null ? [] : SurfaceSplitFix.Compute(site, connection.Blocks, connection.FilePath, entity, direction),
+        };
+    }
+
+    /// <summary>A near-miss warning for a keyword argument, with the argument's name range and the rename.</summary>
+    private static PzWarning KwargNearMiss(PzWarning warning, RenderResult render, string function, string connection,
+        string entity, string option, string suggestion)
+    {
+        var kwarg = render.CallSites
+            .Where(c => c.Function == function && c.Connection == connection && c.Entity == entity)
+            .SelectMany(c => c.Kwargs.Select(k => (Site: c, Kwarg: k)))
+            .FirstOrDefault(x => x.Kwarg.Name == option);
+        var fix = kwarg.Site is null
+            ? []
+            : new[] { ProjectLoader.RenameFix(kwarg.Site.File, kwarg.Kwarg.NameRange, option, suggestion) };
+        return warning with
+        {
+            Range = kwarg.Site is null ? null : kwarg.Kwarg.NameRange,
+            Params = new Dictionary<string, string> { ["key"] = option, ["suggestion"] = suggestion },
+            Fixes = fix,
+        };
+    }
+
     private static string NearMissHint(IEnumerable<string> known, string requested, string fallback)
     {
         var nearMiss = NearMiss.Find(known, requested);

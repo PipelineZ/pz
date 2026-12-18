@@ -65,7 +65,12 @@ internal static class ExecutionTools
         string? Note = null,
         IReadOnlyList<string>? Notices = null,
         IReadOnlyList<PzWarning>? Warnings = null,
-        string? RunId = null);
+        string? RunId = null)
+    {
+        /// <summary>Set for a sandbox run, whose directory is not under <c>.pz/runs</c>: the envelope is built from
+        /// this instead of the run store.</summary>
+        public RunOutcome? Sandbox { get; init; }
+    }
 
     /// <summary>What a run says on a console, on stderr: the same lines `pz run --log-format json` writes (notes and
     /// summary lines to stderr, <c>warning:</c> advisories) after the compile. Compile-time messages are the
@@ -99,8 +104,32 @@ internal static class ExecutionTools
 
     internal static async Task<string> RunAsync(
         string projectDir, string[] flowNames, bool all, bool fullRefresh, PzHost pz, CancellationToken ct,
-        string? select = null, string? varsJson = null)
+        string? select = null, string? varsJson = null, bool sandbox = false, int? slice = null, bool compare = false,
+        bool allowRun = true, bool allowData = false)
     {
+        // The tool is registered under --allow-run or --allow-data. A sandbox changes nothing real, so either
+        // flag lets it run; a real run still needs --allow-run, and what a sandbox reads from the real sinks or
+        // returns as rows needs --allow-data.
+        if (!sandbox && !allowRun)
+        {
+            return ToolEnvelope.Errors([new PzError(PzErrorCode.SandboxRequestInvalid,
+                "a real run needs a server started with --allow-run; this server allows sandbox runs only", null, null,
+                "call pz_run with sandbox: true")]);
+        }
+
+        if (!sandbox && (slice is not null || compare))
+        {
+            return ToolEnvelope.Errors([new PzError(PzErrorCode.SandboxRequestInvalid,
+                "slice and compare apply to a sandbox run", null, null, "pass sandbox: true")]);
+        }
+
+        if (compare && !allowData)
+        {
+            return ToolEnvelope.Errors([new PzError(PzErrorCode.SandboxRequestInvalid,
+                "compare reads the real sinks, which needs a server started with --allow-data", null, null,
+                "run the sandbox without compare, or ask the operator to start the server with --allow-data")]);
+        }
+
         var stderr = new RunStderr();
         ProjectSession session;
         try
@@ -117,7 +146,8 @@ internal static class ExecutionTools
 
         // An agent-driven caller has no interactive operator to arbitrate a lock conflict, so refusing outright
         // (rather than blocking on the OS lock inside the run) is the only sane behavior.
-        if (PzHost.FindLiveRunDir(projectDir) is { } heldDir)
+        // A sandbox has its own run root and never contends with a real run.
+        if (!sandbox && PzHost.FindLiveRunDir(projectDir) is { } heldDir)
         {
             return ToolEnvelope.Errors([LockHeldError(heldDir)]);
         }
@@ -131,6 +161,10 @@ internal static class ExecutionTools
         stderr.CompileDone();
         var request = new RunRequest
         {
+            Mode = sandbox ? RunMode.Sandbox : RunMode.Run,
+            Slice = slice,
+            Compare = compare,
+            Samples = sandbox && allowData,
             Names = flowNames,
             Select = select,
             All = all,
@@ -214,7 +248,7 @@ internal static class ExecutionTools
         var outcome = result.Value!;
         if (!result.Ok && (outcome.Escaped || outcome.Exit != RunExit.Refused || outcome.RunId is null))
         {
-            return new McpRunOutcome(outcome.Exit == RunExit.Fatal ? ExitFatal : ExitConfigError, result.Errors);
+            return new McpRunOutcome(outcome.Exit == RunExit.Fatal ? ExitFatal : ExitConfigError, DiagnosticMapper.ToErrors(result.Errors));
         }
 
         int exitCode;
@@ -222,7 +256,7 @@ internal static class ExecutionTools
         {
             foreach (var error in result.Errors)
             {
-                Console.Error.WriteLine($"error {error}");
+                Console.Error.WriteLine($"error {DiagnosticText.Format(error)}");
             }
 
             exitCode = result.IsFatal ? ExitFatal : ExitConfigError;
@@ -240,7 +274,10 @@ internal static class ExecutionTools
 
         return new McpRunOutcome(
             exitCode, [], Notices: [.. notices, .. result.Notices],
-            Warnings: [.. compileWarnings, .. outcome.RunWarnings], RunId: outcome.RunId);
+            Warnings: [.. compileWarnings, .. outcome.RunWarnings], RunId: outcome.RunId)
+        {
+            Sandbox = request.Mode == RunMode.Sandbox ? outcome : null,
+        };
     }
 
     private static PzError LockHeldError(string heldDir) => new(PzErrorCode.McpRunLockHeld,
@@ -293,6 +330,11 @@ internal static class ExecutionTools
             return ToolEnvelope.Errors(outcome.Errors);
         }
 
+        if (outcome.Sandbox is { } sandbox)
+        {
+            return RenderSandbox(outcome, sandbox);
+        }
+
         try
         {
             var project = ProjectPhases.Load(projectDir);
@@ -331,6 +373,53 @@ internal static class ExecutionTools
             return ToolEnvelope.Errors([ex.Error]);
         }
     }
+
+    /// <summary>A sandbox run is not in the run store, so its envelope is built from the outcome: the nodes, the
+    /// change report (compact, as the report object) and the usual exit code, notices and warnings.</summary>
+    private static string RenderSandbox(McpRunOutcome outcome, RunOutcome sandbox) =>
+        ToolEnvelope.Ok(json =>
+        {
+            json.WriteStartObject("result");
+            json.WriteString("run_id", sandbox.RunId);
+            json.WriteString("status", sandbox.Status switch
+            {
+                Pz.Engine.Dispatch.RunStatus.Success => "success",
+                Pz.Engine.Dispatch.RunStatus.CompletedWithFailures => "completed_with_failures",
+                _ => "fatal",
+            });
+            json.WriteString("command", "sandbox");
+            json.WriteStartArray("nodes");
+            foreach (var node in sandbox.Nodes)
+            {
+                json.WriteStartObject();
+                json.WriteString("id", node.Id.Value);
+                json.WriteString("name", node.Name);
+                json.WriteString("status", node.Status.ToString().ToLowerInvariant());
+                json.WriteString("kind", node.Kind.ToString());
+                json.WriteNumber("rows", node.RowsMoved);
+                if (node.Error is { } error)
+                {
+                    json.WriteStartObject("error");
+                    json.WriteString("code", error.Code);
+                    json.WriteString("message", error.Message);
+                    json.WriteEndObject();
+                }
+
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+            if (sandbox.Report is { } report)
+            {
+                json.WritePropertyName("change_report");
+                json.WriteRawValue(Pz.Contracts.ChangeReportWriter.Write(report, indented: false), skipInputValidation: true);
+            }
+
+            json.WriteNumber("exit_code", outcome.ExitCode);
+            EnvelopeJson.WriteStringArray(json, "notices", outcome.Notices ?? []);
+            EnvelopeJson.WriteWarnings(json, outcome.Warnings ?? []);
+            json.WriteEndObject();
+        });
 
     /// <summary>Shared by <see cref="RunResults"/> and <see cref="Render"/>: reads one run by id, or
     /// the latest when <paramref name="runId"/> is null. The store has no keyed read, so an id is found

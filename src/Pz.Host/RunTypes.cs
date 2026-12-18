@@ -28,12 +28,19 @@ public enum RunExit
 /// need) execute, and nothing outside the run's own directory changes -- cdc datasets are read as plain snapshots
 /// (no replication slot is touched), schema baselines are compared but never written, no watermark or sync token
 /// advances, no retention sweep runs, no plan.json is written, the state schema is required rather than migrated,
-/// and the run results say <c>"command": "test"</c> so a retry looks past them.</summary>
+/// and the run results say <c>"command": "test"</c> so a retry looks past them. <see cref="Sandbox"/> is
+/// `pz run --sandbox`: the whole selected DAG runs (checks included) in its own directory under
+/// <c>.pz/sandbox/</c>, every source read is capped at <see cref="RunRequest.Slice"/> rows, every sink output is
+/// written to a DuckDB file in that directory instead of its real target, and state is read-only exactly as in a
+/// test (cdc datasets read as snapshots, no watermark or sync advancement, no baseline written, no retention, no
+/// plan.json). It additionally writes <c>change_report.json</c> (<see cref="RunOutcome.Report"/>), which is
+/// information: the exit follows the nodes and checks alone. The run results say <c>"command": "sandbox"</c>.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public enum RunMode
 {
     Run,
     Test,
+    Sandbox,
 }
 
 /// <summary>What one run executes. <see cref="Names"/>, <see cref="Select"/> and <see cref="All"/> choose the
@@ -62,6 +69,18 @@ public sealed record RunRequest
     public bool FullRefresh { get; init; }
 
     public bool LogSql { get; init; }
+
+    /// <summary><see cref="RunMode.Sandbox"/> only: the most rows each source read lands, 1 to 100000 (default
+    /// 100); any other value is <see cref="Pz.Core.Validation.PzErrorCode.SandboxRequestInvalid"/>.</summary>
+    public int? Slice { get; init; }
+
+    /// <summary><see cref="RunMode.Sandbox"/> only: read each real sink's row count and put it next to the
+    /// sandbox's in the change report. Reads the real target.</summary>
+    public bool Compare { get; init; }
+
+    /// <summary><see cref="RunMode.Sandbox"/> only: include up to 20 sampled rows per sink in the change report.
+    /// Off, the report carries counts, schemas and checks only.</summary>
+    public bool Samples { get; init; }
 
     public TelemetryOptions? Telemetry { get; init; }
 
@@ -92,6 +111,9 @@ public sealed record RunOutcome(
     public IReadOnlyList<PzWarning> RunWarnings { get; init; } = [];
 
     public string? Note { get; init; }
+
+    /// <summary>A sandbox run's change report, null for every other run.</summary>
+    public Pz.Contracts.ChangeReport? Report { get; init; }
 
     /// <summary>True when the errors are an exception that escaped the run (mapped to a fatal error, or, for a retry,
     /// a state backend's config failure answered as a refusal), rather than a refusal while the run was setting up.

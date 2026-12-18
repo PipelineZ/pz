@@ -28,8 +28,8 @@ public sealed partial class PzHost
         if (query.Depth is < 1)
         {
             return new HostResult<LineageAnswer>(null,
-                [new PzError(PzErrorCode.LineageArgumentInvalid, $"depth {query.Depth} is not a hop count", null, null,
-                    "pass a depth of 1 or more, or leave it out for the whole graph")], []);
+                [DiagnosticMapper.From(new PzError(PzErrorCode.LineageArgumentInvalid, $"depth {query.Depth} is not a hop count", null, null,
+                    "pass a depth of 1 or more, or leave it out for the whole graph"))], []);
         }
 
         var analyzed = await AnalyzeAsync(projectDir, new AnalyzeOptions(BindSchemas: true), ct).ConfigureAwait(false);
@@ -40,7 +40,7 @@ public sealed partial class PzHost
 
         // SQL errors of single pipelines leave the rest of the manifest complete; say so and carry on.
         var messages = analyzed.Messages
-            .Concat(analyzed.Errors.Select(e => new HostMessage(HostMessageKind.Notice, e.ToString())))
+            .Concat(analyzed.Errors.Select(e => new HostMessage(HostMessageKind.Notice, $"{e.Code}: {e.Message}")))
             .ToList();
 
         var resolved = LineageGraph.Resolve(manifest, query.Reference);
@@ -49,10 +49,10 @@ public sealed partial class PzHost
             var names = manifest.Nodes.Select(LineageGraph.DisplayName).Concat(manifest.Nodes.Select(n => n.Name))
                 .Distinct(StringComparer.Ordinal).ToList();
             return new HostResult<LineageAnswer>(null,
-                [new PzError(PzErrorCode.LineageNodeUnknown, $"no node '{query.Reference}' in the project", null, null,
+                [DiagnosticMapper.From(new PzError(PzErrorCode.LineageNodeUnknown, $"no node '{query.Reference}' in the project", null, null,
                     NearMiss.Find(names, query.Reference) is { } near
                         ? $"did you mean '{near}'?"
-                        : "run `pz ls` for the node names; name a source or sink as connection.entity")], messages);
+                        : "run `pz ls` for the node names; name a source or sink as connection.entity"))], messages);
         }
 
         var (node, column, known) = resolved.Value;
@@ -60,10 +60,10 @@ public sealed partial class PzHost
         if (!known && columns.Count > 0)
         {
             return new HostResult<LineageAnswer>(null,
-                [new PzError(PzErrorCode.LineageColumnUnknown,
+                [DiagnosticMapper.From(new PzError(PzErrorCode.LineageColumnUnknown,
                     $"'{LineageGraph.DisplayName(node)}' has no column '{column}' (it has: {string.Join(", ", columns)})",
                     node.File, null,
-                    NearMiss.Find(columns, column!) is { } near ? $"did you mean '{near}'?" : "pick one of the listed columns")],
+                    NearMiss.Find(columns, column!) is { } near ? $"did you mean '{near}'?" : "pick one of the listed columns"))],
                 messages);
         }
 

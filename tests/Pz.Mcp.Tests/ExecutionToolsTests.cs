@@ -33,6 +33,68 @@ public class ExecutionToolsTests
     /// its bytes: one NDJSON line per event (the <c>docs/events.md</c> shape), <c>run_started</c> first and
     /// <c>run_completed</c> last, then the one summary line, and no note or warning on a clean run. Console.Out is
     /// parked onto the same writer here exactly as `pz mcp` does.</summary>
+    // ---- sandbox runs ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Sandbox_run_returns_the_change_report_and_leaves_the_real_sink_untouched()
+    {
+        using var p = new TempProject();
+        var doc = JsonDocument.Parse(await ExecutionTools.RunAsync(
+            p.Dir, flowNames: ["orders_out"], all: false, fullRefresh: false, RealServices(), CancellationToken.None,
+            sandbox: true, slice: 1, allowRun: false, allowData: true));
+
+        Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+        var result = doc.RootElement.GetProperty("result");
+        Assert.Equal("sandbox", result.GetProperty("command").GetString());
+        Assert.Equal(0, result.GetProperty("exit_code").GetInt32());
+        var report = result.GetProperty("change_report");
+        Assert.Equal(1, report.GetProperty("slice").GetInt32());
+        Assert.False(Directory.Exists(Path.Combine(p.Dir, "out")));
+        Assert.True(File.Exists(Path.Combine(
+            p.Dir, ".pz", "sandbox", result.GetProperty("run_id").GetString()!, "change_report.json")));
+        Assert.False(Directory.Exists(Path.Combine(p.Dir, ".pz", "runs")));
+    }
+
+    [Fact]
+    public async Task A_real_run_is_refused_without_allow_run_and_slice_or_compare_need_a_sandbox()
+    {
+        using var p = new TempProject();
+        var real = JsonDocument.Parse(await ExecutionTools.RunAsync(
+            p.Dir, flowNames: ["orders_out"], all: false, fullRefresh: false, RealServices(), CancellationToken.None,
+            allowRun: false, allowData: true));
+        Assert.False(real.RootElement.GetProperty("ok").GetBoolean());
+        Assert.False(Directory.Exists(Path.Combine(p.Dir, "out")));
+
+        var slice = JsonDocument.Parse(await ExecutionTools.RunAsync(
+            p.Dir, flowNames: ["orders_out"], all: false, fullRefresh: false, RealServices(), CancellationToken.None,
+            slice: 5));
+        Assert.False(slice.RootElement.GetProperty("ok").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Compare_and_sample_rows_need_allow_data()
+    {
+        using var p = new TempProject();
+        var compare = JsonDocument.Parse(await ExecutionTools.RunAsync(
+            p.Dir, flowNames: ["orders_out"], all: false, fullRefresh: false, RealServices(), CancellationToken.None,
+            sandbox: true, compare: true, allowRun: true, allowData: false));
+        Assert.False(compare.RootElement.GetProperty("ok").GetBoolean());
+
+        var noData = JsonDocument.Parse(await ExecutionTools.RunAsync(
+            p.Dir, flowNames: ["orders_out"], all: false, fullRefresh: false, RealServices(), CancellationToken.None,
+            sandbox: true, allowRun: true, allowData: false));
+        Assert.True(noData.RootElement.GetProperty("ok").GetBoolean());
+        Assert.DoesNotContain("\"samples\"", noData.RootElement.GetProperty("result").GetProperty("change_report").GetRawText());
+
+        var withData = JsonDocument.Parse(await ExecutionTools.RunAsync(
+            p.Dir, flowNames: ["orders_out"], all: false, fullRefresh: false, RealServices(), CancellationToken.None,
+            sandbox: true, compare: true, allowRun: true, allowData: true));
+        Assert.True(withData.RootElement.GetProperty("ok").GetBoolean());
+        var report = withData.RootElement.GetProperty("result").GetProperty("change_report");
+        Assert.Contains("\"samples\"", report.GetRawText());
+        Assert.Equal(1, report.GetProperty("compare").GetProperty("sinks").GetArrayLength());
+    }
+
     [Fact]
     public async Task Run_says_its_events_and_summary_on_stderr_exactly_as_the_parked_console_did()
     {

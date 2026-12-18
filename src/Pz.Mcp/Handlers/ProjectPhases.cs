@@ -37,7 +37,7 @@ internal static class ProjectPhases
         var opened = host.Open(projectDir, new OpenOptions(ParseVars(varsJson), RewriteHint, onMessage ?? EmitAdvisory));
         if (!opened.Ok)
         {
-            throw new PzValidationException(opened.Errors);
+            throw new PzValidationException(DiagnosticMapper.ToErrors(opened.Errors));
         }
 
         var session = opened.Value!;
@@ -54,7 +54,7 @@ internal static class ProjectPhases
         var compiled = session.Compile(new CompileOptions(anchor));
         if (!compiled.Ok)
         {
-            throw new PzValidationException(compiled.Errors);
+            throw new PzValidationException(DiagnosticMapper.ToErrors(compiled.Errors));
         }
 
         if (PathGuard.FindEscapes(compiled.Value!.Dag, session.ProjectDir) is { Count: > 0 } escapes)

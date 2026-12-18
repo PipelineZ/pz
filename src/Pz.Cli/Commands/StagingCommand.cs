@@ -69,7 +69,7 @@ internal static partial class StagingCommand
                 args.RunId, args.Sql!, args.Limit, refuseRedactedRuns: false, ct);
             if (!outcome.Ok)
             {
-                return Fail(args, outcome.Errors[0], ExitCodes.ConfigError);
+                return Fail(args, Pz.Host.DiagnosticMapper.ToError(outcome.Errors[0]), ExitCodes.ConfigError);
             }
 
             var result = outcome.Value!;

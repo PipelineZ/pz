@@ -113,6 +113,7 @@ internal static class ConnectionsLoader
                 .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
 
             var (datasets, writes) = LoadEntities(block, name, errors);
+            var blocks = EntityBlocksOf(block, path);
 
             connections.Add(new ConnectionDef(name, connector, config, datasets, FileName,
                 ProjectLoader.ParseRetry(block, FileName, errors, $"connection '{name}' "),
@@ -121,10 +122,52 @@ internal static class ConnectionsLoader
                 ProjectLoader.ParseAllowUnsignedExtensions(block, FileName, name, errors))
             {
                 EntityWrites = writes,
+                Blocks = blocks,
             });
         }
 
         return connections;
+    }
+
+    /// <summary>The position of every <c>read:</c>/<c>write:</c> block under <c>entities:</c>; an entity the
+    /// loader reached through a YAML alias has none.</summary>
+    private static EntityBlocks EntityBlocksOf(Dictionary<string, object?> block, string path)
+    {
+        var found = new Dictionary<(string Entity, string Direction), EntityBlock>();
+        var entities = ProjectLoader.GetDict(block, "entities");
+        foreach (var (entity, value) in entities)
+        {
+            if (value is not Dictionary<string, object?> entityBlock ||
+                !YamlPositions.TryGet(entities, entity, out var entityAt))
+            {
+                continue;
+            }
+
+            foreach (var direction in Directions)
+            {
+                if (!YamlPositions.TryGet(entityBlock, direction, out var at))
+                {
+                    continue;
+                }
+
+                var entries = new Dictionary<string, EntityEntry>(StringComparer.Ordinal);
+                if (entityBlock[direction] is Dictionary<string, object?> options)
+                {
+                    foreach (var key in options.Keys)
+                    {
+                        if (YamlPositions.TryGet(options, key, out var entry))
+                        {
+                            entries[key] = new EntityEntry(entry.Key, entry.Value);
+                        }
+                    }
+                }
+
+                found[(entity, direction)] = new EntityBlock(at.Key, at.Value, entries, entityAt.Key,
+                    entityBlock.Count == 1, entityBlock[direction] as Dictionary<string, object?>);
+            }
+        }
+
+        return found.Count == 0 ? EntityBlocks.Empty : new EntityBlocks(found, File.ReadAllText(path));
     }
 
     private static (List<DatasetDef> Datasets, Dictionary<string, SinkWriteOptions> Writes) LoadEntities(

@@ -18,11 +18,16 @@ namespace Pz.Engine.Events;
 /// them with the runId it was constructed for; <see cref="RunStarted"/>/<see cref="RunCompleted"/>
 /// already receive their own runId argument (in practice always equal to the constructor's) and use
 /// that one directly.</summary>
-public sealed class RunEventPublisher(RunEventBus bus, string runId, TimeProvider clock, RunPhaseClock? phases = null)
-    : IRunEvents
+public sealed class RunEventPublisher(
+    RunEventBus bus, string runId, TimeProvider clock, RunPhaseClock? phases = null, string? mode = null,
+    long? slice = null) : IRunEvents
 {
     public void RunStarted(string startedRunId, string projectName, int nodeCount) =>
-        bus.Publish(new RunStartedEvent(clock.GetUtcNow(), startedRunId, projectName, nodeCount));
+        bus.Publish(new RunStartedEvent(clock.GetUtcNow(), startedRunId, projectName, nodeCount)
+        {
+            Mode = mode,
+            Slice = slice,
+        });
 
     public void NodeStarted(DagNode node) =>
         bus.Publish(new NodeStartedEvent(clock.GetUtcNow(), runId, node.Id.Value, node.Kind.ToString(), node.Name));

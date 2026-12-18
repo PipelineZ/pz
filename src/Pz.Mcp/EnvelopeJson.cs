@@ -3,6 +3,7 @@ using Pz.Contracts;
 using Pz.Core.Dag;
 using Pz.Core.Model;
 using Pz.Core.Validation;
+using Pz.Host;
 
 namespace Pz.Mcp;
 
@@ -12,15 +13,14 @@ internal static class EnvelopeJson
 {
     /// <summary>The <c>errors</c> array: code/message/file?/line?/next_step.</summary>
     internal static void WriteErrors(Utf8JsonWriter json, IReadOnlyList<PzError> errors) =>
-        DiagnosticsJson.WriteErrors(json, [.. errors.Select(ToDiagnostic)]);
+        DiagnosticsJson.WriteErrors(json, DiagnosticMapper.From(errors));
+
+    internal static void WriteErrors(Utf8JsonWriter json, IReadOnlyList<Diagnostic> errors) =>
+        DiagnosticsJson.WriteErrors(json, errors);
 
     /// <summary>The <c>warnings</c> array: code/message/file?/line?/hint?.</summary>
     internal static void WriteWarnings(Utf8JsonWriter json, IReadOnlyList<PzWarning> warnings) =>
-        DiagnosticsJson.WriteWarnings(json, [.. warnings.Select(ToDiagnostic)]);
-
-    internal static Diagnostic ToDiagnostic(PzError e) => new(e.Code, e.Message, e.File, e.Line, e.Hint);
-
-    internal static Diagnostic ToDiagnostic(PzWarning w) => new(w.Code, w.Message, w.File, w.Line, w.Hint);
+        DiagnosticsJson.WriteWarnings(json, [.. warnings.Select(DiagnosticMapper.From)]);
 
     internal static void WriteStringArray(Utf8JsonWriter json, string propertyName, IReadOnlyList<string> values)
     {

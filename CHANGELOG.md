@@ -9,6 +9,8 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Changed
 
+- **`HostResult<T>.Errors` is `IReadOnlyList<Diagnostic>` (`Pz.Contracts`), not `PzError`.** `Pz.Host` no longer
+  exposes the core error type in its result shape; `DiagnosticText.Format` gives the console text `PzError.ToString` gave.
 - **`PzHost.Analyze` drops a URL's whole query string from manifest settings and options.** 0.25.0 removed only
   query parameters with known secret names (`sig`, `token`, …), so a signed URL using another name (`sas=`,
   `X-Goog-Signature=`) kept its credential. The manifest now keeps scheme, host and path.
@@ -31,6 +33,39 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   `.pz/target/manifest.json`. `LineageGraph` computes transitive upstream and downstream edges and resolves a name
   to a node and column; `LineageJson` writes the slice; `lineage.schema.json` describes both. `ISqlAstReader` gains
   `AnalyzeLineage`, which returns `Unavailable` by default.
+- **Sandbox runs: `pz run --sandbox [--slice N]` and the change report.** A sandbox is a real run of the selected
+  flow (pipelines and checks included) that changes nothing real: every source read is capped at `--slice` rows
+  (default 100, 1 to 100000), every sink output is written to a DuckDB file under `.pz/sandbox/<run-id>/` instead of its
+  target (a pure retarget of the DAG before the connector registry and the planner exist, so no real sink connector is
+  opened, backed by a `SandboxEscape` guard, PZ0551), cdc datasets are read as snapshots (no replication slot is
+  touched), and state is read-only as in `pz test` (no watermark, sync token or schema baseline is written, no retention
+  sweep, no `plan.json`). A sandbox has its own run root, so `pz runs`, `pz retry` and `pz clean` never see it. It writes
+  `change_report.json` next to its `run_results.json` (`"command": "sandbox"`): the effects a real run would have
+  (sink writes with strategy, keys and the real target; watermark and sync advancements; `effects.hash_inputs`, a stable
+  core with no counts, timestamps or paths), the observed sink schemas against the last recorded schema, check results,
+  up to 20 sample rows per sink (redacted columns replaced), and the plan (real versus sandbox strategy per edge). The
+  report is information: the exit code follows node and check failures alone. `--log-format json` prints the report as
+  one NDJSON line after the events. `pz run --sandbox` is refused with `--until-caught-up`; a bad slice is PZ0550.
+  `RunMode.Sandbox`, `RunRequest.Slice`/`Samples` and `RunOutcome.Report` are new in `Pz.Host`; `Pz.Contracts` gains
+  `ChangeReport`, `ChangeReportWriter`, `ChangeReportReader` and the `change_report` JSON Schema. `run_started` gains
+  `mode` and `slice` (sandbox runs only) and a new `change_report_written` event follows `run_completed`; both are
+  documented in the events reference and absent from every other run. `pz run --sandbox --compare` adds each real
+  sink's row count (read through the sink connector's own read side, never written) and the delta to the sandbox's;
+  a connector without a native read of the entity reports `unreadable`. The newest 5 sandbox runs are kept (older ones
+  are swept when the next sandbox starts) and `pz clean --sandbox [--dry-run]` removes them all. The MCP `pz_run` tool
+  gains `sandbox`, `slice` and `compare` and is now listed under `--allow-run` or `--allow-data`: a real run still needs
+  `--allow-run`, `sandbox: true` needs either, and sample rows in the report and `compare` need `--allow-data`.
+- **Diagnostics v2 and fix-its.** An error or warning in `--json`, in an MCP envelope and in `HostResult.Errors` may
+  now carry `location` (file and range), `nodeId`, `related`, `params`, `fingerprint` and `fixes[]` (a title and range
+  edits, total or not offered): all optional, written only when set, so a diagnostic without them has the bytes it always
+  had, and the console text of every error is unchanged. Fixes exist for a `source()`/`sink()` call split across lines,
+  a key or keyword argument one edit away from a name pz owns, an entity side declared on both surfaces (PZ0341, either
+  direction), an incremental dataset feeding `strategy: append` (PZ0214: accept duplicates, or switch to merge when
+  the output declares its keys) and a source read by several pipelines (PZ0349: read it once in a new
+  `pipelines/stg_*.sql` and `ref()` it). `pz validate --show-fixes` and `pz compile --show-fixes` print the titles; the
+  new MCP tool `pz_apply_fix` applies one fix's edits to all files or none (PZ0614 when the diagnostic is gone, the
+  files changed or the choice is ambiguous). `Pz.Contracts` gains `DiagnosticRange`, `DiagnosticFix` and the other
+  v2 records, `Fingerprint` and the schema members; `Pz.Host` gains `DiagnosticMapper`, `DiagnosticText` and `FixApplier`.
 - **Manifest v2 (`Pz.Contracts`, `Pz.Host`; analysis only).** `PzHost.Analyze` returns more of what a project
   declares, all new members optional and absent from `.pz/target/manifest.json`, which is unchanged:
   `ManifestNode.Options` (an entity's read or write options, secrets removed by the connector schema's `writeOnly`

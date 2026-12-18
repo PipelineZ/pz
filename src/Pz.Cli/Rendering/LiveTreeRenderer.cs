@@ -152,6 +152,7 @@ public sealed class LiveTreeRenderer : IEventRenderer, IDisposable
                     _stopping = true;
                     break;
 
+                case ChangeReportWrittenEvent:
                 case RetentionSweptEvent:
                     // The stream's first (and only) event after RunCompletedEvent, which already set
                     // _stopping above. The live loop only polls _stopping every 100ms, and a GB-scale sweep easily

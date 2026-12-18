@@ -857,6 +857,17 @@ public static class PzErrorCode
     /// the schema. `pz run` once with this pz does.</summary>
     public const string StateSchemaNotCurrent = "PZ0549";
 
+    /// <summary>A sandbox run was asked for something it cannot do: a slice outside 1..100000, a retry (a sandbox is
+    /// never retried), a comparison without data access, or a project whose engine settings the sandbox sink cannot
+    /// honour. Next step: fix the request; `pz run --sandbox --slice N` takes N from 1 to 100000.</summary>
+    public const string SandboxRequestInvalid = "PZ0550";
+
+    /// <summary>A sandbox run reached a sink write that was not redirected to the sandbox database: the sink
+    /// connection is not the sandbox's, or its file lies outside `.pz/sandbox/`. The node fails before the connector
+    /// is opened, so nothing real was written. This is a pz defect, not a project error. Next step: report it, with
+    /// the run id.</summary>
+    public const string SandboxEscape = "PZ0551";
+
     /// <summary>An authoring tool's connection-config value looks like a literal credential (a
     /// password/token/key typed directly into YAML) rather than an env var reference (`${VAR}`) --
     /// refused rather than written, so a generated connections.yml never carries a secret in
@@ -938,6 +949,13 @@ public static class PzErrorCode
     /// message echoes the input; the hint names the nearest code when one is a single edit away. Next step:
     /// run `pz explain --all` for the list.</summary>
     public const string ExplainCodeUnknown = "PZ0613";
+
+    /// <summary>A fix could not be applied: <c>pz_apply_fix</c> found no diagnostic matching what the caller named (or
+    /// several), the fix index is out of range, an edit lies outside the project directory, or the files no longer
+    /// hold what the diagnostic saw (an edit's range is outside the text, two edits overlap, a file to create exists, a
+    /// file changed while the fix was being applied). Nothing is written: a fix applies whole or not at all. Next step:
+    /// run pz_validate again and apply the fix of the diagnostic it reports now.</summary>
+    public const string FixNotApplicable = "PZ0614";
 
     /// <summary><c>pz lineage</c> / <c>pz_lineage</c> was given a node that is not in the project. The message
     /// echoes the name and the hint names the nearest node when one is a single edit away. Next step: run `pz ls`

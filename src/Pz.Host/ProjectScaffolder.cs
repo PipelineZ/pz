@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
@@ -113,7 +114,7 @@ public sealed partial class PzHost
     }
 
     private static HostResult<ScaffoldOutcome> Refuse(string code, string message, string nextStep) =>
-        new(null, [new PzError(code, message, null, null, nextStep)], []);
+        new(null, [new Diagnostic(code, message, null, null, nextStep)], []);
 
     /// <summary>Lowercase, <c>[a-z0-9_]</c>, leading letter. Any other character (including <c>-</c>, spaces,
     /// punctuation) becomes <c>_</c>; runs of <c>_</c> collapse to one and leading/trailing <c>_</c> are

@@ -158,6 +158,11 @@ public sealed record RunContext(IDuckSession Duck, ConnectorRegistry Connectors,
     /// runtime setting: never part of a NodeId or the SourceLoad hash.</summary>
     public long? SourceSliceRows { get; init; }
 
+    /// <summary>Set only by a sandbox run: the check <see cref="SinkWriteExecutor"/> makes before it opens any sink
+    /// connector, so a write that was not redirected to the sandbox database fails the node instead of reaching a
+    /// real target. Null for every other run.</summary>
+    public SandboxSinkGuard? SandboxGuard { get; init; }
+
     /// <summary>Set by <c>--log-sql</c>: Pipeline nodes and <c>custom_sql</c> checks publish the statement they
     /// hand DuckDB (<see cref="IRunEvents.NodeSql"/>). Off by default, because <c>env()</c> can inline a secret
     /// into SQL and pz has no masker.</summary>

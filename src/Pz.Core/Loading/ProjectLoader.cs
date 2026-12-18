@@ -117,18 +117,32 @@ public static partial class ProjectLoader
     /// message prefix (e.g. <c>"project.yml: "</c>, <c>"connection 'x' engine.breaker: "</c>) and is
     /// reused verbatim as the hint's lead-in.</summary>
     internal static void RefuseUnknownKeys(Dictionary<string, object?> dict, IReadOnlyList<string> allowed,
-        string code, string relativePath, string where, List<PzError> errors)
+        string code, string relativePath, string where, List<PzError> errors,
+        Dictionary<string, object?>? positionsFrom = null)
     {
         foreach (var key in dict.Keys.Where(k => !allowed.Contains(k, StringComparer.Ordinal))
             .OrderBy(k => k, StringComparer.Ordinal))
         {
             var nearMiss = NearMiss.Find(allowed, key);
+            var range = YamlPositions.KeyRange(positionsFrom ?? dict, key);
             errors.Add(new PzError(code,
                 $"{where}unknown key '{key}'" + (nearMiss is null ? "" : $" -- did you mean '{nearMiss}'") + ".",
                 relativePath, null,
-                $"{where}accepts: {string.Join(", ", allowed.OrderBy(a => a, StringComparer.Ordinal))}"));
+                $"{where}accepts: {string.Join(", ", allowed.OrderBy(a => a, StringComparer.Ordinal))}")
+            {
+                Range = range,
+                Params = nearMiss is null ? new Dictionary<string, string>() : new Dictionary<string, string>
+                {
+                    ["key"] = key, ["suggestion"] = nearMiss,
+                },
+                Fixes = range is { } at && nearMiss is not null ? [RenameFix(relativePath, at, key, nearMiss)] : [],
+            });
         }
     }
+
+    /// <summary>The fix for a key written one edit away from the one pz owns.</summary>
+    internal static PzFix RenameFix(string file, PzSpan range, string written, string suggestion) =>
+        new($"Rename `{written}` to `{suggestion}`", [new PzEdit(file, range, suggestion)]);
 
     /// <summary>A value that is present but not readable as its declared shape is an error, never a
     /// silent fallback to the default -- a typo'd <c>threads: banana</c> must not quietly run on 4

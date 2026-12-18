@@ -1,3 +1,212 @@
+sealed class Pz.Contracts.ChangeCheck : System.IEquatable<Pz.Contracts.ChangeCheck>
+  System.Boolean Equals(Pz.Contracts.ChangeCheck other)
+  ctor()
+  property System.String Message { get; init; }
+  property System.String Name { get; init; }
+  property System.String Status { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeCompare : System.IEquatable<Pz.Contracts.ChangeCompare>
+  System.Boolean Equals(Pz.Contracts.ChangeCompare other)
+  ctor()
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeCompareSink> Sinks { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeCompareSink : System.IEquatable<Pz.Contracts.ChangeCompareSink>
+  System.Boolean Equals(Pz.Contracts.ChangeCompareSink other)
+  ctor()
+  property System.Int64 SandboxRows { get; init; }
+  property System.Int64? RealRows { get; init; }
+  property System.Int64? RowCountDelta { get; init; }
+  property System.String Note { get; init; }
+  property System.String Output { get; init; }
+  property System.String Status { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeData : System.IEquatable<Pz.Contracts.ChangeData>
+  System.Boolean Equals(Pz.Contracts.ChangeData other)
+  ctor()
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeCheck> Checks { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeSample> Samples { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Notes { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeEffectItem : System.IEquatable<Pz.Contracts.ChangeEffectItem>
+  System.Boolean Equals(Pz.Contracts.ChangeEffectItem other)
+  ctor()
+  property System.Collections.Generic.IReadOnlyList<System.String> MergeKeys { get; init; }
+  property System.String Duplicates { get; init; }
+  property System.String Kind { get; init; }
+  property System.String NodeId { get; init; }
+  property System.String Strategy { get; init; }
+  property System.String Target { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeEffects : System.IEquatable<Pz.Contracts.ChangeEffects>
+  System.Boolean Equals(Pz.Contracts.ChangeEffects other)
+  ctor()
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeEffectItem> HashInputs { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeSinkEffect> Sinks { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeSourceEffect> Sources { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeStateOp> StateOps { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangePlan : System.IEquatable<Pz.Contracts.ChangePlan>
+  System.Boolean Equals(Pz.Contracts.ChangePlan other)
+  ctor()
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangePlanEdge> Edges { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangePlanWarning> Warnings { get; init; }
+  property System.Int64? MemoryBudgetBytes { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangePlanEdge : System.IEquatable<Pz.Contracts.ChangePlanEdge>
+  System.Boolean Equals(Pz.Contracts.ChangePlanEdge other)
+  ctor()
+  property System.String Node { get; init; }
+  property System.String RealStrategy { get; init; }
+  property System.String ReasonCode { get; init; }
+  property System.String SandboxStrategy { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangePlanWarning : System.IEquatable<Pz.Contracts.ChangePlanWarning>
+  System.Boolean Equals(Pz.Contracts.ChangePlanWarning other)
+  ctor()
+  property System.String Code { get; init; }
+  property System.String Node { get; init; }
+  property System.String Text { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeReport : System.IEquatable<Pz.Contracts.ChangeReport>
+  System.Boolean Equals(Pz.Contracts.ChangeReport other)
+  ctor()
+  property Pz.Contracts.ChangeCompare Compare { get; init; }
+  property Pz.Contracts.ChangeData Data { get; init; }
+  property Pz.Contracts.ChangeEffects Effects { get; init; }
+  property Pz.Contracts.ChangePlan Plan { get; init; }
+  property Pz.Contracts.ChangeSchema Schema { get; init; }
+  property System.Int32 SchemaVersion { get; init; }
+  property System.Int64? Slice { get; init; }
+  property System.String GeneratedAt { get; init; }
+  property System.String Project { get; init; }
+  property System.String RunId { get; init; }
+  static field System.Int32 CurrentSchemaVersion
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+static class Pz.Contracts.ChangeReportReader
+  static Pz.Contracts.ChangeReport Read(System.ReadOnlySpan<System.Byte> utf8Json)
+  static Pz.Contracts.ChangeReport Read(System.String json)
+  static Pz.Contracts.ChangeReport ReadFile(System.String path)
+static class Pz.Contracts.ChangeReportWriter
+  static System.Byte[] Write(Pz.Contracts.ChangeReport report)
+  static System.Byte[] Write(Pz.Contracts.ChangeReport report, System.Boolean indented)
+  static System.Void Write(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.ChangeReport report)
+sealed class Pz.Contracts.ChangeSample : System.IEquatable<Pz.Contracts.ChangeSample>
+  System.Boolean Equals(Pz.Contracts.ChangeSample other)
+  ctor()
+  property System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.Text.Json.JsonElement>> Rows { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Columns { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Redacted { get; init; }
+  property System.String Output { get; init; }
+  static System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<System.Text.Json.JsonElement>> CellsToJson(System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<Pz.Contracts.PreviewCell>> rows)
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeSchema : System.IEquatable<Pz.Contracts.ChangeSchema>
+  System.Boolean Equals(Pz.Contracts.ChangeSchema other)
+  ctor()
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeSinkSchema> Sinks { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeSchemaDiff : System.IEquatable<Pz.Contracts.ChangeSchemaDiff>
+  System.Boolean Equals(Pz.Contracts.ChangeSchemaDiff other)
+  ctor()
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ChangeTypeChange> TypeChanged { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Added { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Removed { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeSinkEffect : System.IEquatable<Pz.Contracts.ChangeSinkEffect>
+  System.Boolean Equals(Pz.Contracts.ChangeSinkEffect other)
+  ctor()
+  property System.Boolean ReplacesTarget { get; init; }
+  property System.Boolean Sliced { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> MergeKeys { get; init; }
+  property System.Int64? RowsWouldWrite { get; init; }
+  property System.String Connection { get; init; }
+  property System.String Connector { get; init; }
+  property System.String Duplicates { get; init; }
+  property System.String Name { get; init; }
+  property System.String Output { get; init; }
+  property System.String RealTarget { get; init; }
+  property System.String SandboxPath { get; init; }
+  property System.String Status { get; init; }
+  property System.String Strategy { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeSinkSchema : System.IEquatable<Pz.Contracts.ChangeSinkSchema>
+  System.Boolean Equals(Pz.Contracts.ChangeSinkSchema other)
+  ctor()
+  property Pz.Contracts.ChangeSchemaDiff Diff { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.NodeColumn> Columns { get; init; }
+  property System.String Baseline { get; init; }
+  property System.String Connection { get; init; }
+  property System.String Output { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeSourceEffect : System.IEquatable<Pz.Contracts.ChangeSourceEffect>
+  System.Boolean Equals(Pz.Contracts.ChangeSourceEffect other)
+  ctor()
+  property Pz.Contracts.ChangeWatermark Watermark { get; init; }
+  property System.Int64 RowsLanded { get; init; }
+  property System.String Connection { get; init; }
+  property System.String Name { get; init; }
+  property System.String ReadShape { get; init; }
+  property System.String SyncState { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeStateOp : System.IEquatable<Pz.Contracts.ChangeStateOp>
+  System.Boolean Equals(Pz.Contracts.ChangeStateOp other)
+  ctor()
+  property System.Boolean WouldApply { get; init; }
+  property System.String Op { get; init; }
+  property System.String Target { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeTypeChange : System.IEquatable<Pz.Contracts.ChangeTypeChange>
+  System.Boolean Equals(Pz.Contracts.ChangeTypeChange other)
+  ctor()
+  property System.String From { get; init; }
+  property System.String Name { get; init; }
+  property System.String To { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ChangeWatermark : System.IEquatable<Pz.Contracts.ChangeWatermark>
+  System.Boolean Equals(Pz.Contracts.ChangeWatermark other)
+  ctor()
+  property System.Boolean Sliced { get; init; }
+  property System.String Column { get; init; }
+  property System.String From { get; init; }
+  property System.String To { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 sealed class Pz.Contracts.ConnectorListing : System.IEquatable<Pz.Contracts.ConnectorListing>
   System.Boolean Equals(Pz.Contracts.ConnectorListing other)
   System.Void Deconstruct(ref System.String Name, ref System.String Package, ref System.String Version, ref System.Boolean Builtin, ref Pz.Contracts.ConnectorSdk Sdk, ref System.String SourceTier, ref System.String SinkTier, ref System.Collections.Generic.IReadOnlyList<System.String> Capabilities)
@@ -33,15 +242,78 @@ sealed class Pz.Contracts.Diagnostic : System.IEquatable<Pz.Contracts.Diagnostic
   System.Boolean Equals(Pz.Contracts.Diagnostic other)
   System.Void Deconstruct(ref System.String Code, ref System.String Message, ref System.String File, ref System.Int32? Line, ref System.String Hint)
   ctor(System.String Code, System.String Message, System.String File, System.Int32? Line, System.String Hint)
+  property Pz.Contracts.DiagnosticLocation Location { get; init; }
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Params { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticFix> Fixes { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticRelated> Related { get; init; }
   property System.Int32? Line { get; init; }
   property System.String Code { get; init; }
   property System.String File { get; init; }
+  property System.String Fingerprint { get; init; }
   property System.String Hint { get; init; }
+  property System.String Message { get; init; }
+  property System.String NodeId { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.DiagnosticEdit : System.IEquatable<Pz.Contracts.DiagnosticEdit>
+  System.Boolean Equals(Pz.Contracts.DiagnosticEdit other)
+  System.Void Deconstruct(ref System.String File, ref Pz.Contracts.DiagnosticRange? Range, ref System.String NewText)
+  ctor(System.String File, Pz.Contracts.DiagnosticRange? Range, System.String NewText)
+  property Pz.Contracts.DiagnosticRange? Range { get; init; }
+  property System.String File { get; init; }
+  property System.String NewText { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.DiagnosticFix : System.IEquatable<Pz.Contracts.DiagnosticFix>
+  System.Boolean Equals(Pz.Contracts.DiagnosticFix other)
+  System.Void Deconstruct(ref System.String Title, ref System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticEdit> Edits)
+  ctor(System.String Title, System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticEdit> Edits)
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticEdit> Edits { get; init; }
+  property System.String Title { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.DiagnosticLocation : System.IEquatable<Pz.Contracts.DiagnosticLocation>
+  System.Boolean Equals(Pz.Contracts.DiagnosticLocation other)
+  System.Void Deconstruct(ref System.String File, ref Pz.Contracts.DiagnosticRange? Range)
+  ctor(System.String File, Pz.Contracts.DiagnosticRange? Range)
+  property Pz.Contracts.DiagnosticRange? Range { get; init; }
+  property System.String File { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+struct Pz.Contracts.DiagnosticPosition : System.IEquatable<Pz.Contracts.DiagnosticPosition>
+  System.Boolean Equals(Pz.Contracts.DiagnosticPosition other)
+  System.Void Deconstruct(ref System.Int32 Line, ref System.Int32 Col)
+  ctor(System.Int32 Line, System.Int32 Col)
+  property System.Int32 Col { get; init; }
+  property System.Int32 Line { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+struct Pz.Contracts.DiagnosticRange : System.IEquatable<Pz.Contracts.DiagnosticRange>
+  System.Boolean Equals(Pz.Contracts.DiagnosticRange other)
+  System.Void Deconstruct(ref Pz.Contracts.DiagnosticPosition Start, ref Pz.Contracts.DiagnosticPosition End)
+  ctor(Pz.Contracts.DiagnosticPosition Start, Pz.Contracts.DiagnosticPosition End)
+  property Pz.Contracts.DiagnosticPosition End { get; init; }
+  property Pz.Contracts.DiagnosticPosition Start { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.DiagnosticRelated : System.IEquatable<Pz.Contracts.DiagnosticRelated>
+  System.Boolean Equals(Pz.Contracts.DiagnosticRelated other)
+  System.Void Deconstruct(ref System.String File, ref Pz.Contracts.DiagnosticRange? Range, ref System.String Message)
+  ctor(System.String File, Pz.Contracts.DiagnosticRange? Range, System.String Message)
+  property Pz.Contracts.DiagnosticRange? Range { get; init; }
+  property System.String File { get; init; }
   property System.String Message { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
 static class Pz.Contracts.DiagnosticsJson
+  static System.Void WriteError(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.Diagnostic e)
   static System.Void WriteErrors(System.Text.Json.Utf8JsonWriter json, System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> errors)
   static System.Void WriteWarnings(System.Text.Json.Utf8JsonWriter json, System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> warnings)
 static class Pz.Contracts.Envelope
@@ -59,6 +331,9 @@ sealed class Pz.Contracts.ExplainEntry : System.IEquatable<Pz.Contracts.ExplainE
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+static class Pz.Contracts.Fingerprint
+  static System.String ForDiagnostic(System.String code, System.String nodeKind, System.String connectorType, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> parameters)
+  static System.String ForFailure(System.String code, System.String failureClass, System.String nodeKind, System.String connectorType)
 static class Pz.Contracts.LineageClasses
   static field System.String Aggregated
   static field System.String Derived

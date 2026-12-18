@@ -1,4 +1,6 @@
+using Pz.Core.Fixes;
 using Pz.Core.Model;
+using Pz.Core.Templating;
 using Pz.Core.Validation;
 
 namespace Pz.Core.Dag;
@@ -7,9 +9,23 @@ namespace Pz.Core.Dag;
 /// against the write strategy of every sink they reach.</summary>
 public static partial class DagCompiler
 {
+    private static IReadOnlyDictionary<string, string> AppendParams(SinkOutputDef sink, SourceDatasetDef src)
+    {
+        var p = new Dictionary<string, string>
+        {
+            ["source"] = src.Source.Name, ["dataset"] = src.Dataset.Name, ["strategy"] = "append",
+        };
+        if (AppendConsentFix.DeclaredKeys(sink.Sink.Blocks, sink.Output.Name) is { Length: > 0 } keys)
+        {
+            p["key"] = keys;
+        }
+
+        return p;
+    }
+
     /// <summary>Throws every pairing violation found; stamps <see cref="SinkOutputDef.CdcDeleteOrigin"/>
     /// onto the cdc-fed outputs whose delete keys can be routed.</summary>
-    private static void CheckDeliveryMatrices(List<DagNode> nodes)
+    private static void CheckDeliveryMatrices(List<DagNode> nodes, Func<string, string, CallSite?> sinkCallSite)
     {
         // Incremental matrix: the (read x write) pairing for an EXPLICITLY declared incremental
         //      dataset -- append without consent (PZ0214) and replace (PzErrorCode.IncompatiblePair)
@@ -59,7 +75,13 @@ public static partial class DagCompiler
                         sinkDef.Sink.FilePath, null,
                         "use write.strategy: merge (with keys:) or write.strategy: replace, or set\n" +
                         "write:\n  strategy: append\n  duplicates: accept\n" +
-                        "on the output to accept at-least-once delivery"));
+                        "on the output to accept at-least-once delivery")
+                    {
+                        Range = AppendConsentFix.YamlRange(sinkDef.Sink.Blocks, sinkDef.Output.Name),
+                        Params = AppendParams(sinkDef, src),
+                        Fixes = AppendConsentFix.Compute(sinkDef.Sink.Blocks, sinkDef.Sink.FilePath,
+                            sinkDef.Output.Name, sinkCallSite(sinkDef.Sink.Name, sinkDef.Output.Name)),
+                    });
                 }
             }
         }

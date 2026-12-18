@@ -24,6 +24,7 @@ public static class RunEventFields
         NodeCompletedEvent => "node_completed",
         RunCompletedEvent => "run_completed",
         RetentionSweptEvent => "retention_swept",
+        ChangeReportWrittenEvent => "change_report_written",
         SourceDriftDetectedEvent => "source_drift_detected",
         MergeKeyDuplicatesDetectedEvent => "merge_key_duplicates_detected",
         LossyIntegerInferenceDetectedEvent => "lossy_integer_inference_detected",
@@ -44,6 +45,8 @@ public static class RunEventFields
             case RunStartedEvent e:
                 json.WriteString("projectName", e.ProjectName);
                 json.WriteNumber("nodeCount", e.NodeCount);
+                if (e.Mode is { } mode) { json.WriteString("mode", mode); }
+                if (e.Slice is { } slice) { json.WriteNumber("slice", slice); }
                 break;
 
             case NodeStartedEvent e:
@@ -226,6 +229,12 @@ public static class RunEventFields
                     json.WriteEndObject();
                 }
 
+                break;
+
+            case ChangeReportWrittenEvent e:
+                json.WriteString("path", e.Path);
+                json.WriteNumber("effects", e.Effects);
+                json.WriteNumber("errors", e.Errors);
                 break;
 
             case RetentionSweptEvent e:
