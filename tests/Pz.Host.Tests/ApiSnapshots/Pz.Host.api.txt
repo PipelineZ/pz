@@ -219,6 +219,20 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   virtual System.String ToString()
 [Experimental] static class Pz.Host.ProcessSocketRoot
   static System.ValueTuple<System.String, System.Boolean> Resolve(System.String projectDir, System.String runId)
+[Experimental] sealed class Pz.Host.ProfileQuery : System.IEquatable<Pz.Host.ProfileQuery>
+  System.Boolean Equals(Pz.Host.ProfileQuery other)
+  System.Void Deconstruct(ref System.String Run, ref System.String Node, ref System.String Column, ref System.Int32 History, ref System.Boolean Recompute, ref System.String RunDir, ref System.Boolean CountsOnlyWhenRedacted)
+  ctor(System.String Run, System.String Node, System.String Column = null, System.Int32 History = 0, System.Boolean Recompute = false, System.String RunDir = null, System.Boolean CountsOnlyWhenRedacted = false)
+  property System.Boolean CountsOnlyWhenRedacted { get; init; }
+  property System.Boolean Recompute { get; init; }
+  property System.Int32 History { get; init; }
+  property System.String Column { get; init; }
+  property System.String Node { get; init; }
+  property System.String Run { get; init; }
+  property System.String RunDir { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 [Experimental] sealed class Pz.Host.ProjectSession : System.IAsyncDisposable
   Pz.Core.Model.PzProject Anchored(Pz.Core.Model.PzProject project)
   Pz.Host.HostResult<Pz.Host.CompiledProject> Compile(Pz.Host.CompileOptions options = null)
@@ -247,6 +261,7 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.Manifest>> AnalyzeAsync(System.String projectDir, Pz.Host.AnalyzeOptions options = null, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewFreshAsync(Pz.Host.PreviewFreshRequest request, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.ProfileReport>> ReadProfileAsync(Pz.Engine.Artifacts.IRunArtifactStore store, Pz.Host.ProfileQuery query, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Engine.Staging.StagingQueryResult>> QueryStagingAsync(System.String runDir, System.String runId, System.String sql, System.Int32 limit, System.Boolean refuseRedactedRuns, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.LineageAnswer>> LineageAsync(System.String projectDir, Pz.Host.LineageQuery query, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RestoreOutcome>> RestoreAsync(System.String projectDir, System.Collections.Generic.IReadOnlyList<System.String> feeds, System.Boolean update, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)

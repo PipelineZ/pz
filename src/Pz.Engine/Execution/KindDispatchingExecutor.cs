@@ -100,7 +100,30 @@ public sealed class KindDispatchingExecutor(
             ctx.NoteStatsDrops(facts.Connector ?? "connector", remote.Drops);
         }
 
-        return result with { Facts = facts };
+        result = result with { Facts = facts };
+        return await ProfileAsync(node, ctx, result, ct).ConfigureAwait(false);
+    }
+
+    private static readonly Profiling.ProfileCollector DefaultProfiler = new();
+
+    /// <summary>Profiles the table a succeeded SourceLoad or table-materialized Pipeline left in staging, for a node that
+    /// opted in. Runs after the node's own work and is bounded and failure-proof (see
+    /// <see cref="Profiling.ProfileCollector"/>), so the node's result is unchanged but for the profile.</summary>
+    private static async Task<NodeResult> ProfileAsync(DagNode node, RunContext ctx, NodeResult result, CancellationToken ct)
+    {
+        if (result.Status != NodeStatus.Success || node.Kind is not (NodeKind.SourceLoad or NodeKind.Pipeline))
+        {
+            return result;
+        }
+
+        var collector = ctx.ProfileCollector ?? DefaultProfiler;
+        if (await collector.CollectAsync(node, ctx.Profile, ctx.Duck, ct).ConfigureAwait(false) is not { } profile)
+        {
+            return result;
+        }
+
+        ctx.Events.SafeProfileComputed(node, profile);
+        return result with { Profile = profile };
     }
 
     private async Task<NodeResult> ExecuteWithRetriesAsync(

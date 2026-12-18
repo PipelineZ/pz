@@ -319,7 +319,7 @@ internal static class ConnectionsLoader
 
         var options = read
             .Where(kv => kv.Key is not ("columns" or "incremental" or "retry" or "sync" or "rate_limit"
-                or "schema" or "table" or "variant" or ColumnContract.PointersOption))
+                or "schema" or "table" or "variant" or "profile" or ColumnContract.PointersOption))
             .ToDictionary(kv => kv.Key, kv => kv.Value);
         parsedContract?.AddPointersTo(options);
 
@@ -329,6 +329,7 @@ internal static class ConnectionsLoader
         {
             RedactedColumns = redacted,
             Variant = ProjectLoader.ParseVariant(read, FileName, errors, $"{where} read "),
+            Profile = ProjectLoader.ParseProfile(read, FileName, errors, $"{where} read "),
         };
     }
 

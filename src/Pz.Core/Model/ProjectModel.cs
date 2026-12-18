@@ -25,6 +25,9 @@ public sealed record PzProject(string Name, string Version, EngineConfig Engine,
     /// <summary>project.yml's <c>extensions:</c> -- DuckDB extension names, in file order, that every
     /// session running or dry-compiling this project's SQL installs and loads. Empty when absent.</summary>
     public IReadOnlyList<string> Extensions { get; init; } = [];
+
+    /// <summary>project.yml's <c>profile:</c> block (and the <c>PZ_PROFILE=off</c> switch): the project's profile default and bounds.</summary>
+    public ProfileSettings Profile { get; init; } = new();
 }
 /// <summary>project.yml's <c>engine:</c> block.
 ///

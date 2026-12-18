@@ -15,7 +15,7 @@ be added to any event without notice; consumers must ignore fields they don't re
 
 Ordering guarantee: for any single node, events are observed as `node_started` → `node_progress`* →
 [`retry_scheduled`*] → [`lossy_integer_inference_detected`] → [`ambiguous_date_inference_detected`] → [`source_drift_detected`] → [`merge_key_duplicates_detected`] →
-`node_completed`, because the engine publishes them
+[`profile_computed`] → `node_completed`, because the engine publishes them
 from one logical flow per node onto a single-reader channel. Under `--log-sql`, each attempt's `node_sql`
 comes after `node_started` and after any `retry_scheduled` for the previous attempt, and before
 `node_completed`. Interleaving across concurrently-running
@@ -417,6 +417,27 @@ or exported anywhere else.
 | `sql` | string | The statement, cut to at most 65,536 UTF-16 characters, never between the halves of a surrogate pair. The statement itself always executes in full. |
 | `truncated` | boolean | True when `sql` was cut. |
 | `chars` | number | The full statement's length in characters. |
+
+## `profile_computed`
+
+Published once for a node that opted in to profiling (`profile:` on the node, or `profile.default` in
+`project.yml`) and succeeded: a SourceLoad, or a Pipeline materialized as a table. It comes right after the node's
+own work and before its `node_completed`. A run whose nodes did not opt in never publishes it. The event carries
+counts and timing only; the profile itself, with its per-column statistics, is the `profile` block of the node in
+`run_results.json`. A profile never fails the node: one that could not be taken is reported with `status`
+`skipped`.
+
+| Field | Type | Description |
+|---|---|---|
+| `nodeId` | string | Node id. |
+| `name` | string | Node name. |
+| `mode` | string | `basic` (row count and per-column null counts) \| `full` (adds min, max, approximate distinct count, mean, median and the most frequent values of low-cardinality columns). |
+| `status` | string | `computed` \| `skipped`. |
+| `reason` | string | Present when `status` is `skipped` (`timeout` \| `row_cap` \| `error`), or `column_cap` on a computed profile that stopped at 200 columns. |
+| `rowCount` | number | Rows in the node's table. Absent when the profile was skipped before the count. |
+| `columns` | number | How many columns the profile covers. |
+| `sampled` | boolean | Present, `true`, when the statistics were computed over a row sample (`profile.sample`). |
+| `durationMs` | number | Time the profile took, which is not part of the node's own `durationMs`. |
 
 ## `retention_swept`
 

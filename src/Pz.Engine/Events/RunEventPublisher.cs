@@ -168,6 +168,10 @@ public sealed class RunEventPublisher(
             attempt, text, truncated, sql.Length));
     }
 
+    public void ProfileComputed(DagNode node, Pz.Contracts.NodeProfile profile) =>
+        bus.Publish(new ProfileComputedEvent(clock.GetUtcNow(), runId, node.Id.Value, node.Name, profile.Mode,
+            profile.Status, profile.Reason, profile.RowCount, profile.Columns.Count, profile.Sampled, profile.DurationMs));
+
     private static string SnakeKind(NodeKind kind) => kind switch
     {
         NodeKind.SourceLoad => "source_load",

@@ -11,6 +11,7 @@ namespace Pz.Contracts;
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(RunResults))]
+[JsonSerializable(typeof(NodeProfile))]
 [JsonSerializable(typeof(Manifest))]
 [JsonSerializable(typeof(StateView))]
 [JsonSerializable(typeof(ChangeReport))]
@@ -231,6 +232,7 @@ public static class RunResultsJson
             json.WriteEndObject();
         }
 
+        if (node.Profile is { } profile) { NodeProfileJson.Write(json, profile); }
         WriteExtra(json, node.Extra);
         json.WriteEndObject();
     }
