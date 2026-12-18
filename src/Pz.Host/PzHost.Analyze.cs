@@ -422,7 +422,7 @@ internal static partial class ManifestBuilder
 
         return node.Definition switch
         {
-            PipelineDef pipeline => WithIntent(manifest, pipeline) with { File = pipeline.FilePath },
+            PipelineDef pipeline => WithIntent(manifest, pipeline) with { File = pipeline.FilePath, Materialization = pipeline.Materialization },
             SourceDatasetDef source => WithIntent(manifest, source.Source, source.Dataset.Name, source.Dataset) with
             {
                 File = source.Source.FilePath, Connection = source.Source.Name, Entity = source.Dataset.Name,

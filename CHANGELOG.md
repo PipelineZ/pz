@@ -20,6 +20,9 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **`ManifestNode.Materialization` in the analysed manifest.** A pipeline node carries its `materialization`
+  (`table`, `view` or `ephemeral`) in `PzHost.AnalyzeAsync`'s `Manifest` and the manifest schema; written only when
+  set, and never to `.pz/target/manifest.json`.
 - **`policy.yml`, the plan gate and `--approved-plan` (PZ0620-PZ0626).** An optional `policy.yml` at the project root
   says what a run may do, per environment (`--env`, `PZ_ENV`, else `default`) and actor (`human`, or `agent` via
   `--actor`/`PZ_ACTOR`; the MCP server is always the agent): `run: none|sandbox|real`, `connections.read|write` globs
