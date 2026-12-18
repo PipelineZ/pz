@@ -29,6 +29,7 @@
     <Project Path="src/Pz.DuckDb/Pz.DuckDb.csproj" />
     <Project Path="src/Pz.Engine/Pz.Engine.csproj" />
     <Project Path="src/Pz.Host/Pz.Host.csproj" />
+    <Project Path="src/Pz.Lsp/Pz.Lsp.csproj" />
     <Project Path="src/Pz.Mcp/Pz.Mcp.csproj" />
     <Project Path="src/Pz.PackageManagement/Pz.PackageManagement.csproj" />
     <Project Path="src/Pz.State.Http/Pz.State.Http.csproj" />
@@ -65,6 +66,7 @@
     <Project Path="tests/Pz.Engine.Tests/Pz.Engine.Tests.csproj" />
     <Project Path="tests/Pz.EndToEnd.Tests/Pz.EndToEnd.Tests.csproj" />
     <Project Path="tests/fixtures/PcpFakeConnector/PcpFakeConnector.csproj" />
+    <Project Path="tests/Pz.Lsp.Tests/Pz.Lsp.Tests.csproj" />
     <Project Path="tests/Pz.Mcp.Tests/Pz.Mcp.Tests.csproj" />
     <Project Path="tests/Pz.PackageManagement.Tests/Pz.PackageManagement.Tests.csproj" />
     <Project Path="tests/Pz.State.Http.Tests/Pz.State.Http.Tests.csproj" />
