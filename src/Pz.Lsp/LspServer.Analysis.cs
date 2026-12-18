@@ -132,7 +132,7 @@ public sealed partial class LspServer
                 byUri[uri] = list = [];
             }
 
-            list.Add(ToLsp(state.Root, d, finding.Severity));
+            list.Push(ToLsp(state.Root, d, finding.Severity));
         }
 
         // An open document always hears the outcome, an empty list included.
@@ -270,7 +270,7 @@ public sealed partial class LspServer
                     continue;
                 }
 
-                actions.Add(new JsonObject
+                actions.Push(new JsonObject
                 {
                     ["title"] = fix.Title,
                     ["kind"] = "quickfix",
@@ -308,13 +308,13 @@ public sealed partial class LspServer
             {
                 if (e.Range is null)
                 {
-                    changes.Add(new JsonObject { ["kind"] = "create", ["uri"] = uri, ["options"] = new JsonObject { ["ignoreIfExists"] = true } });
-                    edits.Add(new JsonObject { ["range"] = LspRange(0, 0, 0, 0), ["newText"] = e.NewText });
+                    changes.Push(new JsonObject { ["kind"] = "create", ["uri"] = uri, ["options"] = new JsonObject { ["ignoreIfExists"] = true } });
+                    edits.Push(new JsonObject { ["range"] = LspRange(0, 0, 0, 0), ["newText"] = e.NewText });
                 }
                 else
                 {
                     var r = e.Range.Value;
-                    edits.Add(new JsonObject
+                    edits.Push(new JsonObject
                     {
                         ["range"] = LspRange(r.Start.Line - 1, r.Start.Col - 1, r.End.Line - 1, r.End.Col - 1),
                         ["newText"] = e.NewText,
@@ -322,7 +322,7 @@ public sealed partial class LspServer
                 }
             }
 
-            changes.Add(new JsonObject
+            changes.Push(new JsonObject
             {
                 ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = open?.Version },
                 ["edits"] = edits,
@@ -335,6 +335,10 @@ public sealed partial class LspServer
 
 internal static class PositionExtensions
 {
+    /// <summary>Adds a node without the generic <c>JsonArray.Add&lt;T&gt;</c>, which serializes arbitrary types by
+    /// reflection and is neither trim- nor AOT-safe; every value here is already a <see cref="JsonNode"/>.</summary>
+    public static void Push(this JsonArray array, JsonNode? node) => array.Add(node);
+
     public static int CompareTo(this (int Line, int Character) a, (int Line, int Character) b) =>
         a.Line != b.Line ? a.Line.CompareTo(b.Line) : a.Character.CompareTo(b.Character);
 }

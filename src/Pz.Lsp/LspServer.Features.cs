@@ -190,7 +190,7 @@ public sealed partial class LspServer
     }
 
     private static void Add(JsonArray items, Cursor c, int replaceFrom, string label, int kind, string? detail = null) =>
-        items.Add(new JsonObject
+        items.Push(new JsonObject
         {
             ["label"] = label,
             ["kind"] = kind,
