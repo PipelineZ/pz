@@ -1,8 +1,10 @@
 [Experimental] sealed class Pz.Host.AnalyzeOptions : System.IEquatable<Pz.Host.AnalyzeOptions>
   System.Boolean Equals(Pz.Host.AnalyzeOptions other)
-  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment, ref Pz.Host.EnvPolicy Env, ref System.String RunId, ref System.DateTimeOffset? RenderTime)
-  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment = null, Pz.Host.EnvPolicy Env = Strict, System.String RunId = "analysis", System.DateTimeOffset? RenderTime = null)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment, ref Pz.Host.EnvPolicy Env, ref System.String RunId, ref System.DateTimeOffset? RenderTime, ref System.Boolean BindSchemas, ref System.Boolean PartialOnCompileError)
+  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment = null, Pz.Host.EnvPolicy Env = Strict, System.String RunId = "analysis", System.DateTimeOffset? RenderTime = null, System.Boolean BindSchemas = false, System.Boolean PartialOnCompileError = false)
   property Pz.Host.EnvPolicy Env { get; init; }
+  property System.Boolean BindSchemas { get; init; }
+  property System.Boolean PartialOnCompileError { get; init; }
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment { get; init; }
   property System.DateTimeOffset? RenderTime { get; init; }
   property System.String RunId { get; init; }
@@ -158,6 +160,7 @@
   Pz.Host.StateStores OpenReadyState(Pz.Core.Model.PzProject project, System.String projectDir)
   Pz.Host.StateStores OpenState(Pz.Core.Model.PzProject project, System.String projectDir, System.String runId = null, System.Threading.CancellationToken ct = null)
   Pz.Host.StateStores OpenState(Pz.Core.Model.StateConfig state, System.String projectName, System.Collections.Generic.IReadOnlyList<Pz.Core.Model.ConnectionDef> connections, System.String projectDir, System.String runId = null, System.Threading.CancellationToken ct = null)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.Manifest>> AnalyzeAsync(System.String projectDir, Pz.Host.AnalyzeOptions options = null, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewFreshAsync(Pz.Host.PreviewFreshRequest request, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Engine.Staging.StagingQueryResult>> QueryStagingAsync(System.String runDir, System.String runId, System.String sql, System.Int32 limit, System.Boolean refuseRedactedRuns, System.Threading.CancellationToken ct)

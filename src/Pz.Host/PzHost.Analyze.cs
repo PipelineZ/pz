@@ -11,6 +11,7 @@ using Pz.Core.Model;
 using Pz.Core.Templating;
 using Pz.Core.Validation;
 using Pz.DuckDb;
+using Pz.Engine.Validation;
 
 namespace Pz.Host;
 
@@ -29,13 +30,18 @@ public enum EnvPolicy
 /// <summary><paramref name="Environment"/> null means this process's environment (ignored under
 /// <see cref="EnvPolicy.Permissive"/>, which reads none of it). <paramref name="RunId"/> and
 /// <paramref name="RenderTime"/> are what templates see as the run's identity and start time; the defaults are fixed
-/// so an analysis, and every node id derived from it, is the same every time.</summary>
+/// so an analysis, and every node id derived from it, is the same every time. <paramref name="BindSchemas"/> asks
+/// <see cref="PzHost.AnalyzeAsync"/> for each node's output columns (a DuckDB spin-up, and project.yml's
+/// <c>extensions:</c> are loaded); <see cref="PzHost.Analyze"/> ignores it. <paramref name="PartialOnCompileError"/>
+/// makes a project that loads but does not compile return a partial manifest next to its errors instead of none.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record AnalyzeOptions(
     IReadOnlyDictionary<string, string>? Environment = null,
     EnvPolicy Env = EnvPolicy.Strict,
     string RunId = "analysis",
-    DateTimeOffset? RenderTime = null);
+    DateTimeOffset? RenderTime = null,
+    bool BindSchemas = false,
+    bool PartialOnCompileError = false);
 
 /// <summary>The environment of a <see cref="EnvPolicy.Permissive"/> analysis: every name resolves to
 /// <c>pzvar_&lt;NAME&gt;</c> and is recorded, so no real value ever enters the analysis. Names pz itself reads
@@ -80,54 +86,128 @@ public sealed partial class PzHost
     /// throws for a project that does not load or compile: the findings come back as
     /// <see cref="HostResult{T}.Errors"/>, and an analysis that cannot run at all (the SQL parser cannot start)
     /// as a PZ0500 error that says so. Warnings and compile notices arrive as <see cref="HostResult{T}.Messages"/>
-    /// and, for the notices, in <see cref="Manifest.Notices"/>.</summary>
+    /// and, for the notices, in <see cref="Manifest.Notices"/>. An error while loading or compiling leaves
+    /// <see cref="HostResult{T}.Value"/> null, unless <see cref="AnalyzeOptions.PartialOnCompileError"/> is set:
+    /// then a compile error (the project loaded) returns a partial manifest next to the errors
+    /// (<c>Value != null</c> and <c>Errors.Count &gt; 0</c>): connections, entities, connectors, lock file, CDC
+    /// datasets, notices and referenced variables, with no nodes. Never binds output schemas;
+    /// <see cref="AnalyzeAsync"/> does.</summary>
     public HostResult<Manifest> Analyze(string projectDir, AnalyzeOptions? options = null)
     {
-        options ??= new AnalyzeOptions();
-        var permissive = options.Env == EnvPolicy.Permissive ? new PermissiveEnvironment() : null;
-        IReadOnlyDictionary<string, string> env =
-            permissive ?? options.Environment ?? ProjectSession.SnapshotEnvironment();
+        var stage = AnalyzeCompile(projectDir, options ?? new AnalyzeOptions());
+        return stage.Failed ?? new HostResult<Manifest>(
+            ManifestBuilder.Build(stage.Loaded!, stage.Anchored!, stage.Dag!, stage.Notices, stage.Referenced, projectDir),
+            [], stage.Messages);
+    }
 
-        try
+    /// <summary>As <see cref="Analyze"/>, and when <see cref="AnalyzeOptions.BindSchemas"/> is set also runs the
+    /// dry compile (an in-memory DuckDB session: no files, connectors or network, but project.yml's
+    /// <c>extensions:</c> are loaded) and fills <see cref="ManifestNode.OutputSchema"/> on source-load and
+    /// pipeline nodes. A pipeline that cannot bind (an upstream has no <c>columns:</c> contract, or a failed
+    /// pipeline) gets no schema and a notice; its SQL errors (PZ0401) and extension-load errors are
+    /// <see cref="HostResult{T}.Errors"/> next to the otherwise complete manifest. Without
+    /// <see cref="AnalyzeOptions.BindSchemas"/> this is <see cref="Analyze"/>.</summary>
+    public async Task<HostResult<Manifest>> AnalyzeAsync(
+        string projectDir, AnalyzeOptions? options = null, CancellationToken ct = default)
+    {
+        options ??= new AnalyzeOptions();
+        var stage = AnalyzeCompile(projectDir, options);
+        if (stage.Failed is not null)
         {
-            var project = ProjectLoader.Load(projectDir, env);
-            var anchored = ProjectSession.AnchorTo(project, projectDir);
-            var notices = new List<string>();
-            CompiledDag dag;
+            return stage.Failed;
+        }
+
+        IReadOnlyList<string> notices = stage.Notices;
+        var messages = stage.Messages.ToList();
+        var errors = new List<PzError>();
+        IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas = null;
+        if (options.BindSchemas)
+        {
             try
             {
-                using var sqlAst = new DuckDbSqlAstReader();
-                dag = DagCompiler.Compile(
-                    anchored,
-                    new RenderContext(anchored, options.RunId, options.RenderTime ?? DateTimeOffset.UnixEpoch) { Env = env },
-                    notices, sqlAst);
+                var dry = await SqlDryCompiler.RunAsync(stage.Dag!, stage.Loaded!.Extensions, ct, bindSchemas: true)
+                    .ConfigureAwait(false);
+                errors.AddRange(dry.Errors);
+                messages.AddRange(dry.Warnings.Select(w => new HostMessage(HostMessageKind.Warning, w.Message, w)));
+                schemas = dry.OutputSchemas;
+                notices = [.. notices, .. ManifestBuilder.UnboundNotices(stage.Dag!, schemas)];
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.Data.Common.DbException
                 or DllNotFoundException or TypeInitializationException)
             {
-                // The compiler's own preconditions and the native SQL parser failing are limits of this
-                // analysis, not findings about the project: name them instead of throwing.
-                return new HostResult<Manifest>(null,
-                    [new PzError(PzErrorCode.UnexpectedEngineFailure,
-                        $"analysis could not compile this project: {ex.GetType().Name}: {ex.Message}",
-                        null, null, "run `pz compile` for the full report; if it passes, the analysis host cannot reproduce it")],
-                    []);
+                notices = [.. notices, $"output schemas unavailable: the dry compile could not run ({ex.GetType().Name}: {ex.Message})"];
             }
+        }
 
-            var messages = new List<HostMessage>();
-            foreach (var warning in dag.Warnings)
-            {
-                messages.Add(new HostMessage(HostMessageKind.Warning, warning.Message, warning));
-            }
+        messages.AddRange(notices.Skip(stage.Notices.Count).Select(n => new HostMessage(HostMessageKind.Notice, n)));
+        return new HostResult<Manifest>(
+            ManifestBuilder.Build(stage.Loaded!, stage.Anchored!, stage.Dag!, notices, stage.Referenced, projectDir, schemas),
+            errors, messages);
+    }
 
-            messages.AddRange(notices.Select(n => new HostMessage(HostMessageKind.Notice, n)));
-            return new HostResult<Manifest>(
-                ManifestBuilder.Build(project, anchored, dag, notices, permissive?.Requested), [], messages);
+    private sealed record AnalyzeStage(
+        PzProject? Loaded, PzProject? Anchored, CompiledDag? Dag, IReadOnlyList<string> Notices,
+        IReadOnlyList<string>? Referenced, IReadOnlyList<HostMessage> Messages, HostResult<Manifest>? Failed);
+
+    private static AnalyzeStage AnalyzeCompile(string projectDir, AnalyzeOptions options)
+    {
+        var permissive = options.Env == EnvPolicy.Permissive ? new PermissiveEnvironment() : null;
+        IReadOnlyDictionary<string, string> env =
+            permissive ?? options.Environment ?? ProjectSession.SnapshotEnvironment();
+        static AnalyzeStage Failure(HostResult<Manifest> result) => new(null, null, null, [], null, [], result);
+
+        PzProject project;
+        try
+        {
+            project = ProjectLoader.Load(projectDir, env);
         }
         catch (PzValidationException ex)
         {
-            return new HostResult<Manifest>(null, ex.Errors, [], ex.IsFatal);
+            return Failure(new HostResult<Manifest>(null, ex.Errors, [], ex.IsFatal));
         }
+
+        var anchored = ProjectSession.AnchorTo(project, projectDir);
+        var notices = new List<string>();
+        CompiledDag dag;
+        try
+        {
+            using var sqlAst = new DuckDbSqlAstReader();
+            dag = DagCompiler.Compile(
+                anchored,
+                new RenderContext(anchored, options.RunId, options.RenderTime ?? DateTimeOffset.UnixEpoch) { Env = env },
+                notices, sqlAst);
+        }
+        catch (PzValidationException ex) when (!options.PartialOnCompileError)
+        {
+            return Failure(new HostResult<Manifest>(null, ex.Errors, [], ex.IsFatal));
+        }
+        catch (PzValidationException ex)
+        {
+            // The project loaded, so what it declares is still worth listing next to the errors.
+            return Failure(new HostResult<Manifest>(
+                ManifestBuilder.BuildPartial(project, anchored, notices, permissive?.Requested, projectDir),
+                ex.Errors, [.. notices.Select(n => new HostMessage(HostMessageKind.Notice, n))], ex.IsFatal));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Data.Common.DbException
+            or DllNotFoundException or TypeInitializationException)
+        {
+            // The compiler's own preconditions and the native SQL parser failing are limits of this
+            // analysis, not findings about the project: name them instead of throwing.
+            return Failure(new HostResult<Manifest>(null,
+                [new PzError(PzErrorCode.UnexpectedEngineFailure,
+                    $"analysis could not compile this project: {ex.GetType().Name}: {ex.Message}",
+                    null, null, "run `pz compile` for the full report; if it passes, the analysis host cannot reproduce it")],
+                []));
+        }
+
+        var messages = new List<HostMessage>();
+        foreach (var warning in dag.Warnings)
+        {
+            messages.Add(new HostMessage(HostMessageKind.Warning, warning.Message, warning));
+        }
+
+        messages.AddRange(notices.Select(n => new HostMessage(HostMessageKind.Notice, n)));
+        return new AnalyzeStage(project, anchored, dag, notices, permissive?.Requested, messages, null);
     }
 }
 
@@ -160,16 +240,37 @@ internal static partial class ManifestBuilder
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.\-]*://")]
     private static partial Regex Scheme();
 
+    private const string LockFileName = "pz.lock.json";
+
     public static Manifest Build(
         PzProject loaded, PzProject anchored, CompiledDag dag, IReadOnlyList<string> notices,
-        IReadOnlyList<string>? referencedVariables)
+        IReadOnlyList<string>? referencedVariables, string projectDir,
+        IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas = null)
     {
         var pipelineFiles = anchored.Pipelines.ToDictionary(p => p.Name, p => p.FilePath, StringComparer.Ordinal);
-        var nodes = dag.Nodes.Select(node => Node(node, pipelineFiles)).ToList();
-
         var registry = BuiltinConnectors.CreateRegistry();
+        var nodes = dag.Nodes.Select(node => Node(node, pipelineFiles, registry, schemas)).ToList();
+        return Declared(loaded, anchored, dag.Connections, dag.Nodes, notices, referencedVariables, projectDir, registry) with
+        {
+            Nodes = nodes,
+        };
+    }
+
+    /// <summary>What a project that loaded but did not compile still declares: no nodes, and the entities its YAML
+    /// lists (a source() or sink() call site's own entity is only known once the pipelines render).</summary>
+    public static Manifest BuildPartial(
+        PzProject loaded, PzProject anchored, IReadOnlyList<string> notices,
+        IReadOnlyList<string>? referencedVariables, string projectDir) =>
+        Declared(loaded, anchored, anchored.Connections, [], notices, referencedVariables, projectDir,
+            BuiltinConnectors.CreateRegistry());
+
+    private static Manifest Declared(
+        PzProject loaded, PzProject anchored, IReadOnlyList<ConnectionDef> effective, IReadOnlyList<DagNode> nodes,
+        IReadOnlyList<string> notices, IReadOnlyList<string>? referencedVariables, string projectDir,
+        Pz.Engine.Execution.ConnectorRegistry registry)
+    {
         var loadedByName = loaded.Connections.ToDictionary(c => c.Name, StringComparer.Ordinal);
-        var connections = dag.Connections
+        var connections = effective
             .OrderBy(c => c.Name, StringComparer.Ordinal)
             .Select(c => new ManifestConnection
             {
@@ -178,7 +279,29 @@ internal static partial class ManifestBuilder
                 Settings = Settings(
                     loadedByName.TryGetValue(c.Name, out var authored) ? authored.Connection : c.Connection,
                     SchemaOf(registry, c.Connector)),
+                File = c.FilePath,
+                Entities = [.. c.Datasets.OrderBy(d => d.Name, StringComparer.Ordinal).Select(Entity)],
             })
+            .ToList();
+
+        var readers = nodes
+            .Where(n => n.Definition is SourceDatasetDef)
+            .GroupBy(n => ((SourceDatasetDef)n.Definition).Source.Name + "\0" + ((SourceDatasetDef)n.Definition).Dataset.Name,
+                StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Id.Value, StringComparer.Ordinal);
+        var cdc = effective
+            .OrderBy(c => c.Name, StringComparer.Ordinal)
+            .SelectMany(c => c.Datasets
+                .Where(d => d.SyncMode?.Mode == Pz.Core.Model.SyncMode.Cdc)
+                .OrderBy(d => d.Name, StringComparer.Ordinal)
+                .Select(d => new ManifestCdcDataset
+                {
+                    Connection = c.Name,
+                    Entity = d.Name,
+                    Connector = c.Connector,
+                    Slot = d.SyncMode!.Slot,
+                    NodeId = readers.GetValueOrDefault(c.Name + "\0" + d.Name),
+                }))
             .ToList();
 
         return new Manifest
@@ -186,14 +309,56 @@ internal static partial class ManifestBuilder
             Project = anchored.Name,
             Version = anchored.Version,
             GeneratedBy = "pz",
-            Nodes = nodes,
+            Nodes = [],
             Connections = connections,
             Notices = [.. notices],
             ReferencedVariables = referencedVariables,
+            Connectors = [.. anchored.Connectors
+                .Where(r => !BuiltinConnectors.PackageIds.Contains(r.Package))
+                .Select(r => new ManifestConnector { Id = r.Package, Version = r.Version })],
+            LockFile = new ManifestLockFile
+            {
+                Present = File.Exists(Path.Combine(projectDir, LockFileName)),
+                Path = LockFileName,
+            },
+            CdcDatasets = cdc,
         };
     }
 
-    private static ManifestNode Node(DagNode node, IReadOnlyDictionary<string, string> pipelineFiles)
+    private static ManifestEntity Entity(DatasetDef dataset) => new()
+    {
+        Name = dataset.Name,
+        ColumnCount = dataset.Columns?.Count,
+        Columns = dataset.Columns is null
+            ? null
+            : [.. dataset.Columns.Select(c => new ManifestColumn { Name = c.Key, Type = c.Value })],
+    };
+
+    /// <summary>One notice per pipeline that could not be bound because an upstream has no columns.</summary>
+    public static IEnumerable<string> UnboundNotices(
+        CompiledDag dag, IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>> schemas)
+    {
+        var byId = dag.Nodes.ToDictionary(n => n.Id);
+        foreach (var node in dag.Nodes.Where(n => n.Kind == NodeKind.Pipeline && !schemas.ContainsKey(n.Id)))
+        {
+            var missing = node.DependsOn
+                .Where(d => !schemas.ContainsKey(d) && byId.ContainsKey(d))
+                .Select(d => byId[d])
+                .Select(d => d.Definition is SourceDatasetDef source
+                    ? $"{source.Source.Name}.{source.Dataset.Name} has no columns: contract"
+                    : $"pipeline '{d.Name}' has no bound output schema")
+                .ToList();
+            if (missing.Count > 0)
+            {
+                yield return $"output schema unavailable for pipeline '{node.Name}': upstream {string.Join("; ", missing)}";
+            }
+        }
+    }
+
+    private static ManifestNode Node(
+        DagNode node, IReadOnlyDictionary<string, string> pipelineFiles,
+        Pz.Engine.Execution.ConnectorRegistry registry,
+        IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas)
     {
         var manifest = new ManifestNode
         {
@@ -209,6 +374,9 @@ internal static partial class ManifestBuilder
             Name = node.Name,
             DependsOn = [.. node.DependsOn.Select(d => d.Value).OrderBy(v => v, StringComparer.Ordinal)],
             Tags = node.Definition is PipelineDef p ? p.Tags : [],
+            OutputSchema = schemas is not null && schemas.TryGetValue(node.Id, out var columns)
+                ? [.. columns.Select(c => new ManifestColumn { Name = c.Name, Type = c.DuckDbType, Nullable = c.Nullable })]
+                : null,
         };
 
         return node.Definition switch
@@ -218,11 +386,13 @@ internal static partial class ManifestBuilder
             {
                 File = source.Source.FilePath, Connection = source.Source.Name, Entity = source.Dataset.Name,
                 Connector = source.Source.Connector, Direction = "read",
+                Options = Options(source.Dataset.Options, OptionSchema(registry, source.Source.Connector, write: false)),
             },
             SinkOutputDef sink => manifest with
             {
                 File = sink.Sink.FilePath, Connection = sink.Sink.Name, Entity = sink.Output.Name,
                 Connector = sink.Sink.Connector, Direction = "write",
+                Options = Options(sink.Output.Options, OptionSchema(registry, sink.Sink.Connector, write: true)),
             },
             CheckNodeDef check => manifest with { File = pipelineFiles.GetValueOrDefault(check.PipelineName) },
             _ => manifest,

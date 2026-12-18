@@ -10,7 +10,18 @@ public sealed record DryCompileResult(
     IReadOnlyList<PzError> Errors,            // PZ0401 per failing pipeline
     IReadOnlyList<string> SkippedPipelines,   // unavailable transitive inputs
     IReadOnlyList<string> UndeclaredDatasets, // "source.dataset" without columns:
-    IReadOnlyList<PzWarning> Warnings);       // PZ0403 per redact mark missing from a pipeline's output
+    IReadOnlyList<PzWarning> Warnings)        // PZ0403 per redact mark missing from a pipeline's output
+{
+    /// <summary>The columns each dry-materialized node binds to (a source load from its declared contract, a
+    /// pipeline from its SQL), filled only when the run asked for them. A node absent here was skipped, failed
+    /// or has no contract.</summary>
+    public IReadOnlyDictionary<NodeId, IReadOnlyList<BoundColumn>> OutputSchemas { get; init; } =
+        new Dictionary<NodeId, IReadOnlyList<BoundColumn>>();
+}
+
+/// <summary>A column of a bound relation: its DuckDB type name as <c>describe</c> reports it. <paramref name="Nullable"/>
+/// is set only when known (never from DuckDB's own flag, which says yes for every contract-derived table).</summary>
+public sealed record BoundColumn(string Name, string DuckDbType, bool? Nullable = null);
 
 /// <summary>
 /// Tier 4: EXPLAIN-by-materialization against contract-derived empty tables in a
@@ -34,8 +45,9 @@ public static class SqlDryCompiler
     /// pipeline is dry-compiled so their functions bind; if any fails to load, those errors are the whole
     /// result -- every pipeline calling them would only repeat the failure as an unknown function.</summary>
     public static async Task<DryCompileResult> RunAsync(CompiledDag dag, IReadOnlyList<string> extensions,
-        CancellationToken ct)
+        CancellationToken ct, bool bindSchemas = false)
     {
+        var schemas = new Dictionary<NodeId, IReadOnlyList<BoundColumn>>();
         var errors = new List<PzError>();
         var skipped = new List<string>();
         var undeclared = new List<string>();
@@ -63,10 +75,10 @@ public static class SqlDryCompiler
                 switch (node.Kind)
                 {
                     case NodeKind.SourceLoad:
-                        await HandleSourceLoadAsync(node, duck, available, undeclared, ct).ConfigureAwait(false);
+                        await HandleSourceLoadAsync(node, duck, available, undeclared, bindSchemas ? schemas : null, ct).ConfigureAwait(false);
                         break;
                     case NodeKind.Pipeline:
-                        await HandlePipelineAsync(node, duck, available, errors, skipped, warnings, ct).ConfigureAwait(false);
+                        await HandlePipelineAsync(node, duck, available, errors, skipped, warnings, bindSchemas ? schemas : null, ct).ConfigureAwait(false);
                         break;
                     case NodeKind.Check:
                     case NodeKind.SinkWrite:
@@ -77,11 +89,12 @@ public static class SqlDryCompiler
             }
         }
 
-        return new DryCompileResult(errors, skipped, undeclared, warnings);
+        return new DryCompileResult(errors, skipped, undeclared, warnings) { OutputSchemas = schemas };
     }
 
     private static async Task HandleSourceLoadAsync(
-        DagNode node, IDuckSession duck, HashSet<NodeId> available, List<string> undeclared, CancellationToken ct)
+        DagNode node, IDuckSession duck, HashSet<NodeId> available, List<string> undeclared,
+        Dictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas, CancellationToken ct)
     {
         var def = (SourceDatasetDef)node.Definition;
         if (def.Dataset.Columns is not { Count: > 0 } columns)
@@ -100,11 +113,24 @@ public static class SqlDryCompiler
                     .Select(v => $"{ArrowInterop.QuoteQualified(v)} VARIANT")));
         await duck.ExecuteAsync($"create table {StagingRelation(node.Name)} ({columnDdl})", ct).ConfigureAwait(false);
         available.Add(node.Id);
+        await BindAsync(node, duck, schemas, ct).ConfigureAwait(false);
+    }
+
+    private static async Task BindAsync(DagNode node, IDuckSession duck,
+        Dictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas, CancellationToken ct)
+    {
+        if (schemas is null)
+        {
+            return;
+        }
+
+        schemas[node.Id] = [.. (await StagedColumns.DescribeAsync(duck, StagingRelation(node.Name), ct).ConfigureAwait(false))
+            .Select(c => new BoundColumn(c.Name, c.Type))];
     }
 
     private static async Task HandlePipelineAsync(
         DagNode node, IDuckSession duck, HashSet<NodeId> available, List<PzError> errors, List<string> skipped,
-        List<PzWarning> warnings, CancellationToken ct)
+        List<PzWarning> warnings, Dictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas, CancellationToken ct)
     {
         if (!node.DependsOn.All(available.Contains))
         {
@@ -142,6 +168,7 @@ public static class SqlDryCompiler
         }
 
         available.Add(node.Id);
+        await BindAsync(node, duck, schemas, ct).ConfigureAwait(false);
 
         if (def.RedactedColumns.Count > 0)
         {
