@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/change_report/v1.json",
+  "title": "pz change report",
+  "description": "What a sandbox run would change: .pz/sandbox/<run-id>/change_report.json. Information, never a verdict. Every count and sample is of the slice, not of the full volume. Keys are append-only.",
+  "type": "object",
+  "required": ["schema_version", "run_id", "project", "generated_at", "effects", "schema", "data", "plan"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "run_id": { "type": "string" },
+    "project": { "type": "string" },
+    "generated_at": { "type": "string" },
+    "slice": { "type": "integer", "minimum": 1, "description": "The most rows any source read landed." },
+    "effects": {
+      "type": "object",
+      "required": ["sinks", "sources", "state_ops", "hash_inputs"],
+      "properties": {
+        "sinks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "output", "connection", "connector", "real_target", "strategy", "replaces_target", "merge_keys", "sliced", "status"],
+            "properties": {
+              "name": { "type": "string" },
+              "output": { "type": "string" },
+              "connection": { "type": "string" },
+              "connector": { "type": "string" },
+              "real_target": { "type": "string", "description": "Connector, connection, entity and declared path; never a connection value." },
+              "strategy": { "type": "string" },
+              "replaces_target": { "type": "boolean" },
+              "merge_keys": { "type": "array", "items": { "type": "string" } },
+              "duplicates": { "type": "string" },
+              "rows_would_write": { "type": "integer" },
+              "sliced": { "type": "boolean" },
+              "sandbox_path": { "type": "string" },
+              "status": { "enum": ["success", "failed", "skipped"] }
+            }
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "connection", "read_shape", "rows_landed"],
+            "properties": {
+              "name": { "type": "string" },
+              "connection": { "type": "string" },
+              "read_shape": { "enum": ["full", "incremental", "cdc_as_snapshot"] },
+              "rows_landed": { "type": "integer" },
+              "watermark": {
+                "type": "object",
+                "required": ["column", "sliced"],
+                "properties": {
+                  "column": { "type": "string" },
+                  "from": { "type": "string" },
+                  "to": { "type": "string" },
+                  "sliced": { "type": "boolean" }
+                }
+              },
+              "sync_state": { "const": "untouched" }
+            }
+          }
+        },
+        "state_ops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["op", "target", "would_apply"],
+            "properties": {
+              "op": { "enum": ["watermark_advance", "sync_advance", "baseline_record"] },
+              "target": { "type": "string" },
+              "would_apply": { "type": "boolean" }
+            }
+          }
+        },
+        "hash_inputs": {
+          "type": "array",
+          "description": "The stable core of the effects: no row counts, timestamps or paths. Sorted by (kind, node_id).",
+          "items": {
+            "type": "object",
+            "required": ["kind", "node_id", "target"],
+            "properties": {
+              "kind": { "enum": ["sink_write", "watermark_advance", "sync_advance"] },
+              "node_id": { "type": "string" },
+              "target": { "type": "string" },
+              "strategy": { "type": "string" },
+              "merge_keys": { "type": "array", "items": { "type": "string" } },
+              "duplicates": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "schema": {
+      "type": "object",
+      "required": ["sinks"],
+      "properties": {
+        "sinks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["output", "connection", "columns", "baseline"],
+            "properties": {
+              "output": { "type": "string" },
+              "connection": { "type": "string" },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "type"],
+                  "properties": { "name": { "type": "string" }, "type": { "type": "string" } }
+                }
+              },
+              "baseline": { "enum": ["last_run", "none"] },
+              "diff": {
+                "type": "object",
+                "required": ["added", "removed", "type_changed"],
+                "properties": {
+                  "added": { "type": "array", "items": { "type": "string" } },
+                  "removed": { "type": "array", "items": { "type": "string" } },
+                  "type_changed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["name", "from", "to"],
+                      "properties": { "name": { "type": "string" }, "from": { "type": "string" }, "to": { "type": "string" } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "data": {
+      "type": "object",
+      "required": ["checks", "notes"],
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "status"],
+            "properties": {
+              "name": { "type": "string" },
+              "status": { "enum": ["passed", "failed", "skipped"] },
+              "message": { "type": "string" }
+            }
+          }
+        },
+        "samples": {
+          "type": "array",
+          "description": "Absent without data access. Up to 20 rows per sink; redacted columns are replaced.",
+          "items": {
+            "type": "object",
+            "required": ["output", "columns", "rows", "redacted"],
+            "properties": {
+              "output": { "type": "string" },
+              "columns": { "type": "array", "items": { "type": "string" } },
+              "rows": { "type": "array", "items": { "type": "array" } },
+              "redacted": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "required": ["edges", "warnings"],
+      "properties": {
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["node", "real_strategy", "sandbox_strategy"],
+            "properties": {
+              "node": { "type": "string" },
+              "real_strategy": { "type": "string" },
+              "sandbox_strategy": { "type": "string" },
+              "reason_code": { "type": "string" }
+            }
+          }
+        },
+        "memory_budget_bytes": { "type": "integer" },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "text"],
+            "properties": { "code": { "type": "string" }, "node": { "type": "string" }, "text": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "compare": {
+      "type": "object",
+      "description": "Present only when the run asked to compare. Row-count delta only.",
+      "required": ["sinks"],
+      "properties": {
+        "sinks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["output", "status", "sandbox_rows"],
+            "properties": {
+              "output": { "type": "string" },
+              "status": { "enum": ["ok", "unreadable", "refused"] },
+              "real_rows": { "type": "integer" },
+              "sandbox_rows": { "type": "integer" },
+              "row_count_delta": { "type": "integer" },
+              "note": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

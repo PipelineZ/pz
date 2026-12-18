@@ -21,7 +21,7 @@ comes after `node_started` and after any `retry_scheduled` for the previous atte
 `node_completed`. Interleaving across concurrently-running
 nodes reflects real concurrency and carries no ordering guarantee relative to each other. Exactly one
 `run_started` opens the stream and exactly one `run_completed` closes the node stream; a
-`retention_swept` line may follow it as the stream's final event (see below).
+`retention_swept` line (or, for a sandbox run, a `change_report_written` line) may follow it as the stream's final event (see below).
 
 ## `run_started`
 
@@ -31,6 +31,8 @@ Fired once, before any node begins.
 |---|---|---|
 | `projectName` | string | The project's `name:` from `project.yml`. |
 | `nodeCount` | number | Size of the effective node set for this run (after `--select` expansion). A `pz retry` run may additionally emit `node_completed` events for carried-forward nodes that lie outside this set, so the count of `node_completed` events can exceed `nodeCount`. |
+| `mode` | string | Present only for a sandbox run: `sandbox`. Absent for `pz run`, `pz retry` and `pz test`. |
+| `slice` | number | Present only for a sandbox run: the most rows any source read landed. |
 
 ## `node_started`
 
@@ -436,6 +438,20 @@ When `state.artifacts` resolves to a SQL Server store,
 `runsSwept` counts whole runs deleted from `pz.runs`/`run_nodes`/`run_events` instead of `staging.duckdb`
 files, and those runs contribute nothing to `bytesFreed` (a row count is not a byte count) — only stale
 `.pz/tmp` bytes do. Field meanings for the local backend are unchanged.
+
+## `change_report_written`
+
+Emitted once by a sandbox run (`pz run --sandbox`), after `run_completed`, when `change_report.json` has been
+written next to the sandbox run's `run_results.json`. A sandbox run never emits `retention_swept`. Absent for every
+other run.
+
+| Field | Type | Description |
+|---|---|---|
+| `path` | string | The report's path relative to the project directory, with forward slashes. |
+| `effects` | number | How many effects the report lists as `effects.hash_inputs`: sink writes, watermark advancements and sync advancements the real run would make. |
+| `errors` | number | Nodes of the sandbox run that failed. |
+
+The report is information, not a verdict: nothing in it changes the run's exit code.
 
 ## CDC admin stream
 

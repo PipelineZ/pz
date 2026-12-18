@@ -424,6 +424,16 @@ be attempted.
    tools are absent from the tool listing entirely when the server was not started with
    `--allow-run` — there is nothing to call, not a runtime refusal. `pz_run` also takes `select` (the
    `--select` grammar, instead of `flow_names`) and `vars` (a JSON object, the same as `--vars`).
+   **Prefer a sandbox run as the inner loop:** `pz_run` with `sandbox: true` (CLI: `pz run --sandbox`) runs
+   the flow for real against the real sources but caps every read at `slice` rows (default 100), writes every
+   sink to a DuckDB file under `.pz/sandbox/<run-id>/` instead of its target, reads cdc as a snapshot and
+   leaves watermarks, sync state and schema baselines alone. It returns a change report (`change_report.json`):
+   per sink the strategy, merge keys, real target and the rows it would write; per source the watermark
+   it would advance; the sink schemas against the last recorded schema; check results; the plan. The
+   report is information, not a verdict: only a node or check failure changes the exit code, so read the
+   report, fix, and run it again before any real run. Counts are of the slice, never of the full volume.
+   A sandbox is registered under `--allow-run` or `--allow-data`; `sandbox: false` still needs `--allow-run`;
+   sample rows (redacted) and `compare: true` (the real sinks' row counts next to the sandbox's) need `--allow-data`.
 5. **Look back** — `pz_runs` (always available; `limit`, default 20) lists prior runs, newest first:
    `run_id`, `command`, `status`, `started_at`, `finished_at`, `duration_ms`, and the node counts
    `succeeded`/`failed`/`skipped`/`reused`/`carried_forward`. Metadata only: no rows, no error messages

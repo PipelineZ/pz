@@ -857,6 +857,17 @@ public static class PzErrorCode
     /// the schema. `pz run` once with this pz does.</summary>
     public const string StateSchemaNotCurrent = "PZ0549";
 
+    /// <summary>A sandbox run was asked for something it cannot do: a slice outside 1..100000, a retry (a sandbox is
+    /// never retried), a comparison without data access, or a project whose engine settings the sandbox sink cannot
+    /// honour. Next step: fix the request; `pz run --sandbox --slice N` takes N from 1 to 100000.</summary>
+    public const string SandboxRequestInvalid = "PZ0550";
+
+    /// <summary>A sandbox run reached a sink write that was not redirected to the sandbox database: the sink
+    /// connection is not the sandbox's, or its file lies outside `.pz/sandbox/`. The node fails before the connector
+    /// is opened, so nothing real was written. This is a pz defect, not a project error. Next step: report it, with
+    /// the run id.</summary>
+    public const string SandboxEscape = "PZ0551";
+
     /// <summary>An authoring tool's connection-config value looks like a literal credential (a
     /// password/token/key typed directly into YAML) rather than an env var reference (`${VAR}`) --
     /// refused rather than written, so a generated connections.yml never carries a secret in

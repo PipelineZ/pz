@@ -60,7 +60,8 @@ public class ServerRoundTripTests
 
         Assert.Equal(allowData, names.Contains("pz_preview"));
         Assert.Equal(allowData, names.Contains("pz_staging_query"));
-        Assert.Equal(allowRun, names.Contains("pz_run"));
+        // pz_run is also registered under --allow-data alone, where it only runs sandboxes.
+        Assert.Equal(allowRun || allowData, names.Contains("pz_run"));
         Assert.Equal(allowRun, names.Contains("pz_retry"));
         Assert.Equal(allowRun, names.Contains("pz_run_results"));
         Assert.Contains("pz_runs", names);
@@ -135,7 +136,7 @@ public class ServerRoundTripTests
         var tools = (await client.ListToolsAsync()).ToDictionary(t => t.Name, t => t.ProtocolTool.InputSchema);
 
         Assert.Equal(
-            ["all", "flow_names", "full_refresh", "select", "vars"],
+            ["all", "compare", "flow_names", "full_refresh", "sandbox", "select", "slice", "vars"],
             PropertyNames(tools["pz_run"]));
         Assert.Equal(
             ["checks_yaml", "name", "sql"],

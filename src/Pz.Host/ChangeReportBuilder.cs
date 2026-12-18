@@ -1,0 +1,330 @@
+using Pz.Connectors.Abstractions;
+using Pz.Contracts;
+using Pz.Core.Dag;
+using Pz.Core.Model;
+using Pz.DuckDb;
+using Pz.Engine.Artifacts;
+using Pz.Engine.Execution;
+using Pz.Engine.Planning;
+using Pz.Engine.Preview;
+using Pz.Engine.State;
+
+namespace Pz.Host;
+
+/// <summary>What the report is built from. <see cref="RealDag"/> is the DAG as the project declared it (before cdc
+/// datasets were read as snapshots and before the sinks were redirected), so every effect names the real target and
+/// the real strategy; <see cref="Results"/> are the sandbox run's node results.</summary>
+internal sealed record ChangeReportInputs(
+    string RunId, string ProjectName, CompiledDag RealDag, IReadOnlyList<NodeResult> Results, IDuckSession Duck,
+    ConnectorRegistry Registry, ExecutionPlan Plan, StateStores State, long Slice, bool Samples, bool ForceUniversal,
+    DateTimeOffset At);
+
+/// <summary>Builds the change report of a sandbox run: what the real run would write, advance and record, observed
+/// from the sandbox run's own results and staging. It reads, never writes: state is consulted through the read side
+/// and the real sinks are not opened (their strategy is read from static capabilities).</summary>
+internal static class ChangeReportBuilder
+{
+    private const int SampleRows = 20;
+
+    internal static async Task<ChangeReport> BuildAsync(ChangeReportInputs input, CancellationToken ct)
+    {
+        var results = input.Results.ToDictionary(r => r.Id);
+        var sinks = input.RealDag.Nodes.Where(n => n.Definition is SinkOutputDef)
+            .OrderBy(n => ((SinkOutputDef)n.Definition).Sink.Name, StringComparer.Ordinal)
+            .ThenBy(n => ((SinkOutputDef)n.Definition).Output.Name, StringComparer.Ordinal)
+            .ToList();
+        var sources = input.RealDag.Nodes.Where(n => n.Definition is SourceDatasetDef)
+            .OrderBy(n => SourceName((SourceDatasetDef)n.Definition), StringComparer.Ordinal)
+            .ToList();
+        var runDir = $".pz/{RunPaths.SandboxRoot}/{input.RunId}";
+
+        var sinkEffects = new List<ChangeSinkEffect>();
+        var sinkSchemas = new List<ChangeSinkSchema>();
+        var samples = new List<ChangeSample>();
+        var edges = new List<ChangePlanEdge>();
+        var hashInputs = new List<ChangeEffectItem>();
+        foreach (var node in sinks)
+        {
+            var def = (SinkOutputDef)node.Definition;
+            results.TryGetValue(node.Id, out var result);
+            var succeeded = result is { Status: NodeStatus.Success };
+            var merging = string.Equals(def.Output.Mode, "merge", StringComparison.Ordinal);
+            sinkEffects.Add(new ChangeSinkEffect
+            {
+                Name = node.Name,
+                Output = def.Output.Name,
+                Connection = def.Sink.Name,
+                Connector = def.Sink.Connector,
+                RealTarget = RealTarget(def),
+                Strategy = def.Output.Mode,
+                ReplacesTarget = string.Equals(def.Output.Mode, "replace", StringComparison.Ordinal),
+                MergeKeys = merging ? def.Output.Keys : [],
+                Duplicates = def.Output.Duplicates,
+                RowsWouldWrite = succeeded ? result!.RowsMoved : null,
+                Sliced = true,
+                SandboxPath = $"{runDir}/{SandboxRun.DatabaseFile}#{SandboxRun.TableName(def)}",
+                Status = StatusName(result),
+            });
+            hashInputs.Add(new ChangeEffectItem
+            {
+                Kind = "sink_write",
+                NodeId = node.Id.Value,
+                Target = $"{def.Sink.Name}/{def.Output.Name}",
+                Strategy = def.Output.Mode,
+                MergeKeys = merging ? def.Output.Keys : null,
+                Duplicates = def.Output.Duplicates,
+            });
+
+            var relation = StagingNames.ForSinkInput(def.Output.Input);
+            var columns = await DescribeAsync(input.Duck, relation, ct).ConfigureAwait(false);
+            sinkSchemas.Add(SchemaOf(def, columns, input.State.Schemas));
+            if (input.Samples && succeeded && columns.Count > 0)
+            {
+                samples.Add(await SampleAsync(input, def, relation, ct).ConfigureAwait(false));
+            }
+
+            edges.Add(new ChangePlanEdge
+            {
+                Node = node.Name,
+                RealStrategy = RealStrategy(input.Registry, def),
+                SandboxStrategy = StrategyName(input.Plan.StrategyFor(node.Id)),
+                ReasonCode = "static_capabilities",
+            });
+        }
+
+        var sourceEffects = new List<ChangeSourceEffect>();
+        var stateOps = new List<ChangeStateOp>();
+        var cdcSources = new List<string>();
+        foreach (var node in sources)
+        {
+            var def = (SourceDatasetDef)node.Definition;
+            var name = SourceName(def);
+            results.TryGetValue(node.Id, out var result);
+            var mode = def.Dataset.SyncMode;
+            var shape = mode?.Mode == SyncMode.Cdc ? "cdc_as_snapshot" : mode?.Incremental is not null ? "incremental" : "full";
+            ChangeWatermark? watermark = null;
+            if (mode?.Incremental is { } incremental)
+            {
+                var key = WatermarkStore.Key(def.Source.Name, def.Dataset.Name);
+                var candidate = result?.WatermarkCandidate;
+                watermark = new ChangeWatermark
+                {
+                    Column = candidate?.Cursor ?? incremental.Cursor,
+                    From = input.State.Watermarks.Get(key)?.Value,
+                    To = candidate?.Value,
+                    Sliced = true,
+                };
+                hashInputs.Add(new ChangeEffectItem { Kind = "watermark_advance", NodeId = node.Id.Value, Target = key });
+                stateOps.Add(new ChangeStateOp { Op = "watermark_advance", Target = key, WouldApply = candidate is not null });
+            }
+
+            if (mode?.Mode == SyncMode.Cdc)
+            {
+                var key = WatermarkStore.Key(def.Source.Name, def.Dataset.Name);
+                cdcSources.Add(name);
+                hashInputs.Add(new ChangeEffectItem { Kind = "sync_advance", NodeId = node.Id.Value, Target = key });
+                stateOps.Add(new ChangeStateOp { Op = "sync_advance", Target = key, WouldApply = true });
+            }
+
+            if (result?.Observed is not null &&
+                input.State.Schemas.Get(SchemaBaselineStore.Key(def.Source.Name, def.Dataset.Name)) is null)
+            {
+                stateOps.Add(new ChangeStateOp
+                {
+                    Op = "baseline_record",
+                    Target = SchemaBaselineStore.Key(def.Source.Name, def.Dataset.Name),
+                    WouldApply = true,
+                });
+            }
+
+            sourceEffects.Add(new ChangeSourceEffect
+            {
+                Name = name,
+                Connection = def.Source.Name,
+                ReadShape = shape,
+                RowsLanded = result is { Status: NodeStatus.Success } ? result.RowsMoved : 0,
+                Watermark = watermark,
+                SyncState = mode?.Mode == SyncMode.Cdc ? "untouched" : null,
+            });
+
+            var strategy = StrategyName(input.Plan.StrategyFor(node.Id));
+            edges.Add(new ChangePlanEdge
+            {
+                Node = name,
+                RealStrategy = strategy,
+                SandboxStrategy = strategy,
+                ReasonCode = strategy == "native_scan" ? "slice_native_limit" : "slice_read_stopped",
+            });
+        }
+
+        var checks = input.RealDag.Nodes.Where(n => n.Kind == NodeKind.Check)
+            .OrderBy(n => n.Name, StringComparer.Ordinal)
+            .Select(n =>
+            {
+                results.TryGetValue(n.Id, out var r);
+                return new ChangeCheck
+                {
+                    Name = n.Name,
+                    Status = r?.Status switch
+                    {
+                        NodeStatus.Success => "passed",
+                        NodeStatus.Failed => "failed",
+                        _ => "skipped",
+                    },
+                    Message = r?.Error?.Message,
+                };
+            })
+            .ToList();
+
+        var notes = new List<string>
+        {
+            $"Counts, samples and schemas describe a slice of at most {input.Slice} row(s) per source; a join or " +
+            "aggregation over sliced inputs can return fewer rows than a full run would.",
+            "Sources are read for real (egress, source load and API quota included); only writes and state are sandboxed.",
+            "The sandbox sink is DuckDB: a real sink's own type mapping is not applied to the columns shown.",
+        };
+        if (cdcSources.Count > 0)
+        {
+            notes.Add($"cdc datasets read as snapshots: {string.Join(", ", cdcSources)}.");
+        }
+
+        var warnings = new List<ChangePlanWarning>();
+        if (input.ForceUniversal)
+        {
+            warnings.Add(new ChangePlanWarning
+            {
+                Code = "force_universal_ignored",
+                Text = "engine.force_universal is set, but the sandbox sink is native-only: sources were planned " +
+                    "without it.",
+            });
+        }
+
+        return new ChangeReport
+        {
+            RunId = input.RunId,
+            Project = input.ProjectName,
+            GeneratedAt = ArtifactTimestamp.Render(input.At.UtcDateTime),
+            Slice = input.Slice,
+            Effects = new ChangeEffects
+            {
+                Sinks = sinkEffects,
+                Sources = sourceEffects,
+                StateOps = [.. stateOps.OrderBy(o => o.Op, StringComparer.Ordinal).ThenBy(o => o.Target, StringComparer.Ordinal)],
+                HashInputs = [.. hashInputs
+                    .OrderBy(i => i.Kind, StringComparer.Ordinal).ThenBy(i => i.NodeId, StringComparer.Ordinal)],
+            },
+            Schema = new ChangeSchema { Sinks = sinkSchemas },
+            Data = new ChangeData
+            {
+                Checks = checks,
+                Samples = input.Samples ? samples : null,
+                Notes = notes,
+            },
+            Plan = new ChangePlan
+            {
+                Edges = [.. edges.OrderBy(e => e.Node, StringComparer.Ordinal)],
+                MemoryBudgetBytes = input.Plan.MemoryBudget.TotalBytes,
+                Warnings = warnings,
+            },
+        };
+    }
+
+    private static string SourceName(SourceDatasetDef def) => $"{def.Source.Name}.{def.Dataset.Name}";
+
+    private static string StatusName(NodeResult? result) => result?.Status switch
+    {
+        NodeStatus.Success => "success",
+        NodeStatus.Failed => "failed",
+        _ => "skipped",
+    };
+
+    /// <summary>The connector, connection and entity (and the declared path), never a connection value.</summary>
+    private static string RealTarget(SinkOutputDef def)
+    {
+        var target = $"{def.Sink.Connector}:{def.Sink.Name}/{def.Output.Name}";
+        return def.Output.Options.TryGetValue("path", out var path) && path is string text && text.Length > 0
+            ? $"{target} path={text}"
+            : target;
+    }
+
+    /// <summary>Read from the real connector's static capabilities: the real sink is never opened by a sandbox.</summary>
+    private static string RealStrategy(ConnectorRegistry registry, SinkOutputDef def) =>
+        registry.TryGetSink(def.Sink.Connector, out var connector) &&
+        connector.Capabilities.HasFlag(ConnectorCapabilities.NativeCopy)
+            ? "native_copy"
+            : "arrow_stream";
+
+    private static string StrategyName(EdgeStrategy strategy) => strategy switch
+    {
+        EdgeStrategy.NativeScan => "native_scan",
+        EdgeStrategy.NativeCopy => "native_copy",
+        EdgeStrategy.Spool => "spool",
+        EdgeStrategy.ArrowStream => "arrow_stream",
+        _ => "duck_sql",
+    };
+
+    private static async Task<IReadOnlyList<(string Name, string Type)>> DescribeAsync(
+        IDuckSession duck, string relation, CancellationToken ct)
+    {
+        try
+        {
+            return await StagedColumns.DescribeAsync(duck, relation, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The feeding pipeline never ran (a failed or skipped upstream): there is nothing to describe.
+            return [];
+        }
+    }
+
+    private static ChangeSinkSchema SchemaOf(
+        SinkOutputDef def, IReadOnlyList<(string Name, string Type)> columns, SchemaBaselineStore baselines)
+    {
+        var observed = columns.Select(c => new NodeColumn { Name = c.Name, Type = c.Type }).ToList();
+        var baseline = columns.Count > 0
+            ? baselines.Get(SchemaBaselineStore.Key(def.Sink.Name, def.Output.Name))
+            : null;
+        ChangeSchemaDiff? diff = null;
+        if (baseline is not null)
+        {
+            var before = baseline.Columns.ToDictionary(c => c.Name, c => c.Type, StringComparer.Ordinal);
+            var after = columns.ToDictionary(c => c.Name, c => c.Type, StringComparer.Ordinal);
+            diff = new ChangeSchemaDiff
+            {
+                Added = [.. after.Keys.Where(k => !before.ContainsKey(k)).Order(StringComparer.Ordinal)],
+                Removed = [.. before.Keys.Where(k => !after.ContainsKey(k)).Order(StringComparer.Ordinal)],
+                TypeChanged = [.. after
+                    .Where(kv => before.TryGetValue(kv.Key, out var type) && !string.Equals(type, kv.Value, StringComparison.Ordinal))
+                    .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                    .Select(kv => new ChangeTypeChange { Name = kv.Key, From = before[kv.Key], To = kv.Value })],
+            };
+        }
+
+        return new ChangeSinkSchema
+        {
+            Output = def.Output.Name,
+            Connection = def.Sink.Name,
+            Columns = observed,
+            Baseline = baseline is null ? "none" : "last_run",
+            Diff = diff,
+        };
+    }
+
+    private static async Task<ChangeSample> SampleAsync(
+        ChangeReportInputs input, SinkOutputDef def, string relation, CancellationToken ct)
+    {
+        var marks = input.RealDag.Nodes
+            .Where(n => n.Definition is PipelineDef p && string.Equals(p.Name, def.Output.Input, StringComparison.Ordinal))
+            .Select(n => ((PipelineDef)n.Definition).RedactedColumns)
+            .FirstOrDefault() ?? [];
+        var (columns, rows) = await PreviewSampler
+            .SampleAsync(input.Duck, relation, marks, SampleRows, ct).ConfigureAwait(false);
+        return new ChangeSample
+        {
+            Output = def.Output.Name,
+            Columns = [.. columns.Select(c => c.Name)],
+            Rows = ChangeSample.CellsToJson(rows),
+            Redacted = [.. columns.Where(c => c.Redacted).Select(c => c.Name)],
+        };
+    }
+}

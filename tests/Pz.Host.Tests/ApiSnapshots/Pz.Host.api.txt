@@ -268,6 +268,7 @@
   Succeeded = 0
 [Experimental] enum Pz.Host.RunMode : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
   Run = 0
+  Sandbox = 2
   Test = 1
 [Experimental] sealed class Pz.Host.RunObserver : System.IEquatable<Pz.Host.RunObserver>
   System.Boolean Equals(Pz.Host.RunObserver other)
@@ -281,6 +282,7 @@
   System.Boolean Equals(Pz.Host.RunOutcome other)
   System.Void Deconstruct(ref System.String RunId, ref Pz.Host.RunExit Exit, ref Pz.Engine.Dispatch.RunStatus? Status, ref System.Collections.Generic.IReadOnlyList<Pz.Engine.Execution.NodeResult> Nodes)
   ctor(System.String RunId, Pz.Host.RunExit Exit, Pz.Engine.Dispatch.RunStatus? Status, System.Collections.Generic.IReadOnlyList<Pz.Engine.Execution.NodeResult> Nodes)
+  property Pz.Contracts.ChangeReport Report { get; init; }
   property Pz.Engine.Dispatch.RunStatus? Status { get; init; }
   property Pz.Host.RunExit Exit { get; init; }
   property System.Boolean Escaped { get; init; }
@@ -298,10 +300,13 @@
   property Pz.Host.RunMode Mode { get; init; }
   property Pz.Host.TelemetryOptions Telemetry { get; init; }
   property System.Boolean All { get; init; }
+  property System.Boolean Compare { get; init; }
   property System.Boolean FailFast { get; init; }
   property System.Boolean FullRefresh { get; init; }
   property System.Boolean LogSql { get; init; }
   property System.Boolean NoLockCheck { get; init; }
+  property System.Boolean Samples { get; init; }
+  property System.Int32? Slice { get; init; }
   property System.String Select { get; init; }
   property System.String TraceParent { get; init; }
   property System.String TraceState { get; init; }

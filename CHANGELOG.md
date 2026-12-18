@@ -17,6 +17,28 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **Sandbox runs: `pz run --sandbox [--slice N]` and the change report.** A sandbox is a real run of the selected
+  flow (pipelines and checks included) that changes nothing real: every source read is capped at `--slice` rows
+  (default 100, 1 to 100000), every sink output is written to a DuckDB file under `.pz/sandbox/<run-id>/` instead of its
+  target (a pure retarget of the DAG before the connector registry and the planner exist, so no real sink connector is
+  opened, backed by a `SandboxEscape` guard, PZ0551), cdc datasets are read as snapshots (no replication slot is
+  touched), and state is read-only as in `pz test` (no watermark, sync token or schema baseline is written, no retention
+  sweep, no `plan.json`). A sandbox has its own run root, so `pz runs`, `pz retry` and `pz clean` never see it. It writes
+  `change_report.json` next to its `run_results.json` (`"command": "sandbox"`): the effects a real run would have
+  (sink writes with strategy, keys and the real target; watermark and sync advancements; `effects.hash_inputs`, a stable
+  core with no counts, timestamps or paths), the observed sink schemas against the last recorded schema, check results,
+  up to 20 sample rows per sink (redacted columns replaced), and the plan (real versus sandbox strategy per edge). The
+  report is information: the exit code follows node and check failures alone. `--log-format json` prints the report as
+  one NDJSON line after the events. `pz run --sandbox` is refused with `--until-caught-up`; a bad slice is PZ0550.
+  `RunMode.Sandbox`, `RunRequest.Slice`/`Samples` and `RunOutcome.Report` are new in `Pz.Host`; `Pz.Contracts` gains
+  `ChangeReport`, `ChangeReportWriter`, `ChangeReportReader` and the `change_report` JSON Schema. `run_started` gains
+  `mode` and `slice` (sandbox runs only) and a new `change_report_written` event follows `run_completed`; both are
+  documented in the events reference and absent from every other run. `pz run --sandbox --compare` adds each real
+  sink's row count (read through the sink connector's own read side, never written) and the delta to the sandbox's;
+  a connector without a native read of the entity reports `unreadable`. The newest 5 sandbox runs are kept (older ones
+  are swept when the next sandbox starts) and `pz clean --sandbox [--dry-run]` removes them all. The MCP `pz_run` tool
+  gains `sandbox`, `slice` and `compare` and is now listed under `--allow-run` or `--allow-data`: a real run still needs
+  `--allow-run`, `sandbox: true` needs either, and sample rows in the report and `compare` need `--allow-data`.
 - **Diagnostics v2 and fix-its.** An error or warning in `--json`, in an MCP envelope and in `HostResult.Errors` may
   now carry `location` (file and range), `nodeId`, `related`, `params`, `fingerprint` and `fixes[]` (a title and range
   edits, total or not offered): all optional, written only when set, so a diagnostic without them has the bytes it always

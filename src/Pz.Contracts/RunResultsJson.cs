@@ -13,6 +13,7 @@ namespace Pz.Contracts;
 [JsonSerializable(typeof(RunResults))]
 [JsonSerializable(typeof(Manifest))]
 [JsonSerializable(typeof(StateView))]
+[JsonSerializable(typeof(ChangeReport))]
 internal sealed partial class PzContractsJsonContext : JsonSerializerContext;
 
 /// <summary>Reads and writes <c>run_results.json</c>. The writer reproduces the engine's bytes exactly (compact,
