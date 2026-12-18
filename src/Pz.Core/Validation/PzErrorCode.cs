@@ -1085,4 +1085,16 @@ public static class PzErrorCode
     /// sandbox's own redirected sink under <c>.pz/sandbox/</c> is made after compilation and is not affected. Next
     /// step: use another directory (a sibling such as <c>.pzdata/</c> is fine).</summary>
     public const string LocationInsideProjectState = "PZ0629";
+
+    /// <summary><c>pz serve --http</c> was asked to listen on an address that is not loopback (or on a name that is not
+    /// known to be) with no bearer token configured. A server reachable from other machines that accepts any caller
+    /// would hand an unauthenticated stranger the project's tools, so it refuses to start. Next step: set
+    /// <c>PZ_SERVE_TOKEN</c> (or pass <c>--token-file</c>), or listen on 127.0.0.1.</summary>
+    public const string ServeListenRefused = "PZ0616";
+
+    /// <summary>A request to <c>pz serve --http</c> was refused before reaching any tool: the bearer token is missing
+    /// or wrong, the <c>Origin</c> is not allowed (a browser page on another site), or the <c>Host</c> header is not a
+    /// loopback name on a loopback listener (DNS rebinding). The response body names which. Next step: send
+    /// <c>Authorization: Bearer &lt;token&gt;</c>, or have the operator list the origin with <c>--allow-origin</c>.</summary>
+    public const string ServeRequestRefused = "PZ0617";
 }

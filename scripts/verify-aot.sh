@@ -15,6 +15,8 @@
 #                                 an attempted upload against a dead endpoint failing as a CLASSIFIED
 #                                 node error, never an AOT MissingMetadata crash
 #   pz mcp                     -> the MCP SDK's stdio server: initialize handshake + tools/list
+#   pz serve                   -> Kestrel + the MCP streamable HTTP transport: initialize + one tools/call on loopback,
+#                                 a foreign Origin refused, a non-loopback listen without a token refused (PZ0616)
 #   pz lsp                     -> the Language Server: initialize + shutdown + exit, stdout only the two replies
 #
 # Linux only (the PCP fixture serves unix domain sockets; AOT cross-OS compiles are impossible anyway).
@@ -205,6 +207,40 @@ MCP_OUT="$( (printf '%s\n' \
 grep -q '"serverInfo":{"name":"pz"' <<<"${MCP_OUT}" || { echo "FAIL: MCP initialize gave no pz serverInfo"; exit 1; }
 grep -q 'pz_validate' <<<"${MCP_OUT}" || { echo "FAIL: tools/list missing pz_validate"; exit 1; }
 
+echo "-- pz serve: streamable HTTP on loopback (initialize + one tools/call), and the non-loopback refusal --"
+SERVE_LOG="${WORK_DIR}/serve.stderr"
+(cd "${WORK_DIR}/hello" && exec "${PZ}" serve --http --listen 127.0.0.1:0 2>"${SERVE_LOG}") &
+SERVE_PID=$!
+trap 'kill "${SERVE_PID:-}" 2>/dev/null || true; rm -rf "${WORK_DIR}"' EXIT
+SERVE_URL=""
+for _ in $(seq 1 100); do
+  SERVE_URL="$(grep -o 'http://127.0.0.1:[0-9]*/mcp' "${SERVE_LOG}" 2>/dev/null | head -n1 || true)"
+  [[ -n "${SERVE_URL}" ]] && break
+  kill -0 "${SERVE_PID}" 2>/dev/null || { echo "FAIL: pz serve exited early: $(cat "${SERVE_LOG}")"; exit 1; }
+  sleep 0.2
+done
+[[ -n "${SERVE_URL}" ]] || { echo "FAIL: pz serve never reported its address: $(cat "${SERVE_LOG}")"; exit 1; }
+MCP_HEADERS=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
+INIT_OUT="$(curl -sS --max-time 30 -D "${WORK_DIR}/serve.headers" "${MCP_HEADERS[@]}" -X POST "${SERVE_URL}" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify-aot","version":"0"}}}')"
+grep -q '"serverInfo":{"name":"pz"' <<<"${INIT_OUT}" || { echo "FAIL: serve initialize gave no pz serverInfo: ${INIT_OUT}"; exit 1; }
+SESSION_ID="$(grep -i '^mcp-session-id:' "${WORK_DIR}/serve.headers" | head -n1 | cut -d' ' -f2 | tr -d '\r\n')"
+[[ -n "${SESSION_ID}" ]] || { echo "FAIL: serve gave no Mcp-Session-Id"; exit 1; }
+curl -sS --max-time 30 "${MCP_HEADERS[@]}" -H "Mcp-Session-Id: ${SESSION_ID}" -X POST "${SERVE_URL}" \
+  -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null
+CALL_OUT="$(curl -sS --max-time 60 "${MCP_HEADERS[@]}" -H "Mcp-Session-Id: ${SESSION_ID}" -X POST "${SERVE_URL}" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"pz_compile","arguments":{}}}')"
+grep -q '"structuredContent"' <<<"${CALL_OUT}" || { echo "FAIL: pz_compile over HTTP carried no structuredContent: ${CALL_OUT}"; exit 1; }
+FOREIGN_CODE="$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "${MCP_HEADERS[@]}" -H 'Origin: https://evil.example' -X POST "${SERVE_URL}" -d '{}')"
+[[ "${FOREIGN_CODE}" == "403" ]] || { echo "FAIL: a foreign Origin was not refused (HTTP ${FOREIGN_CODE})"; exit 1; }
+kill "${SERVE_PID}" 2>/dev/null || true
+wait "${SERVE_PID}" 2>/dev/null || true
+set +e
+REFUSED_OUT="$(cd "${WORK_DIR}/hello" && env -u PZ_SERVE_TOKEN timeout 30 "${PZ}" serve --http --listen 0.0.0.0:0 2>&1)"
+REFUSED_CODE=$?
+set -e
+[[ "${REFUSED_CODE}" == "2" ]] && grep -q 'PZ0616' <<<"${REFUSED_OUT}" || { echo "FAIL: non-loopback listen without a token was not refused with PZ0616 (exit ${REFUSED_CODE}): ${REFUSED_OUT}"; exit 1; }
+
 echo "-- pz lsp: initialize / shutdown / exit --"
 lsp_frame() { printf 'Content-Length: %d\r\n\r\n%s' "${#1}" "$1"; }
 set +e
@@ -220,4 +256,4 @@ grep -q '"hoverProvider":true' <<<"${LSP_OUT}" || { echo "FAIL: LSP capabilities
 echo
 echo "OK: native AOT pz publishes, initializes, runs a pipeline, restores, refuses PZ0360 cleanly,"
 echo "    spawns a PCP connector over gRPC, fails a gcs SDK write classified, fails http azure_ad (certificate)"
-echo "    and oauth2_client_credentials sign-in classified, serves MCP and LSP, and writes xlsx through the excel extension."
+echo "    and oauth2_client_credentials sign-in classified, serves MCP (stdio and streamable HTTP, refusing a non-loopback listen without a token) and LSP, and writes xlsx through the excel extension."
