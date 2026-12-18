@@ -372,6 +372,7 @@ sealed class Pz.Contracts.LineageEdge : System.IEquatable<Pz.Contracts.LineageEd
   virtual System.String ToString()
 static class Pz.Contracts.LineageGraph
   static Pz.Contracts.LineageSlice Walk(Pz.Contracts.Manifest manifest, Pz.Contracts.ManifestNode node, System.String column, Pz.Contracts.LineageDirection direction, System.Int32 depth = 2147483647)
+  static Pz.Contracts.Manifest PiiClosure(Pz.Contracts.Manifest manifest)
   static System.Collections.Generic.IReadOnlyList<Pz.Contracts.ManifestNode> FindNodes(Pz.Contracts.Manifest manifest, System.String reference)
   static System.Collections.Generic.IReadOnlyList<System.String> ColumnNames(Pz.Contracts.ManifestNode node)
   static System.String DisplayName(Pz.Contracts.ManifestNode node)
@@ -404,6 +405,7 @@ sealed class Pz.Contracts.LineageSlice : System.IEquatable<Pz.Contracts.LineageS
 sealed class Pz.Contracts.Manifest : System.IEquatable<Pz.Contracts.Manifest>
   System.Boolean Equals(Pz.Contracts.Manifest other)
   ctor()
+  property Pz.Contracts.ManifestDocs Docs { get; init; }
   property Pz.Contracts.ManifestLockFile LockFile { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ManifestCdcDataset> CdcDatasets { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ManifestConnection> Connections { get; init; }
@@ -431,7 +433,10 @@ sealed class Pz.Contracts.ManifestCdcDataset : System.IEquatable<Pz.Contracts.Ma
 sealed class Pz.Contracts.ManifestColumn : System.IEquatable<Pz.Contracts.ManifestColumn>
   System.Boolean Equals(Pz.Contracts.ManifestColumn other)
   ctor()
+  property System.Boolean? InheritedPii { get; init; }
   property System.Boolean? Nullable { get; init; }
+  property System.Boolean? Pii { get; init; }
+  property System.String Description { get; init; }
   property System.String Name { get; init; }
   property System.String Type { get; init; }
   virtual System.Boolean Equals(System.Object obj)
@@ -443,8 +448,10 @@ sealed class Pz.Contracts.ManifestConnection : System.IEquatable<Pz.Contracts.Ma
   property System.Collections.Generic.Dictionary<System.String, System.String> Settings { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ManifestEntity> Entities { get; init; }
   property System.String Connector { get; init; }
+  property System.String Description { get; init; }
   property System.String File { get; init; }
   property System.String Name { get; init; }
+  property System.String Owner { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
@@ -456,12 +463,22 @@ sealed class Pz.Contracts.ManifestConnector : System.IEquatable<Pz.Contracts.Man
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+sealed class Pz.Contracts.ManifestDocs : System.IEquatable<Pz.Contracts.ManifestDocs>
+  System.Boolean Equals(Pz.Contracts.ManifestDocs other)
+  ctor()
+  property System.String Intro { get; init; }
+  property System.String Title { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 sealed class Pz.Contracts.ManifestEntity : System.IEquatable<Pz.Contracts.ManifestEntity>
   System.Boolean Equals(Pz.Contracts.ManifestEntity other)
   ctor()
   property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ManifestColumn> Columns { get; init; }
   property System.Int32? ColumnCount { get; init; }
+  property System.String Description { get; init; }
   property System.String Name { get; init; }
+  property System.String Owner { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
@@ -486,12 +503,14 @@ sealed class Pz.Contracts.ManifestNode : System.IEquatable<Pz.Contracts.Manifest
   property System.Collections.Generic.IReadOnlyList<System.String> Tags { get; init; }
   property System.String Connection { get; init; }
   property System.String Connector { get; init; }
+  property System.String Description { get; init; }
   property System.String Direction { get; init; }
   property System.String Entity { get; init; }
   property System.String File { get; init; }
   property System.String Id { get; init; }
   property System.String Kind { get; init; }
   property System.String Name { get; init; }
+  property System.String Owner { get; init; }
   property System.Text.Json.Nodes.JsonObject Options { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()

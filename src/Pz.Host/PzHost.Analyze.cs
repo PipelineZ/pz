@@ -276,10 +276,11 @@ internal static partial class ManifestBuilder
         var pipelineFiles = anchored.Pipelines.ToDictionary(p => p.Name, p => p.FilePath, StringComparer.Ordinal);
         var registry = BuiltinConnectors.CreateRegistry();
         var nodes = dag.Nodes.Select(node => Node(node, pipelineFiles, registry, schemas, lineage)).ToList();
-        return Declared(loaded, anchored, dag.Connections, dag.Nodes, notices, referencedVariables, projectDir, registry) with
+        var manifest = Declared(loaded, anchored, dag.Connections, dag.Nodes, notices, referencedVariables, projectDir, registry) with
         {
             Nodes = nodes,
         };
+        return LineageGraph.PiiClosure(manifest);
     }
 
     /// <summary>What a project that loaded but did not compile still declares: no nodes, and the entities its YAML
@@ -306,7 +307,9 @@ internal static partial class ManifestBuilder
                     loadedByName.TryGetValue(c.Name, out var authored) ? authored.Connection : c.Connection,
                     SchemaOf(registry, c.Connector)),
                 File = c.FilePath,
-                Entities = [.. c.Datasets.OrderBy(d => d.Name, StringComparer.Ordinal).Select(Entity)],
+                Entities = [.. Entities(c)],
+                Description = c.Description,
+                Owner = c.Owner,
             })
             .ToList();
 
@@ -348,17 +351,9 @@ internal static partial class ManifestBuilder
                 Path = LockFileName,
             },
             CdcDatasets = cdc,
+            Docs = DocsOf(anchored),
         };
     }
-
-    private static ManifestEntity Entity(DatasetDef dataset) => new()
-    {
-        Name = dataset.Name,
-        ColumnCount = dataset.Columns?.Count,
-        Columns = dataset.Columns is null
-            ? null
-            : [.. dataset.Columns.Select(c => new ManifestColumn { Name = c.Key, Type = c.Value })],
-    };
 
     /// <summary>One notice per pipeline that could not be bound because an upstream has no columns.</summary>
     public static IEnumerable<string> UnboundNotices(
@@ -409,14 +404,14 @@ internal static partial class ManifestBuilder
 
         return node.Definition switch
         {
-            PipelineDef pipeline => manifest with { File = pipeline.FilePath },
-            SourceDatasetDef source => manifest with
+            PipelineDef pipeline => WithIntent(manifest, pipeline) with { File = pipeline.FilePath },
+            SourceDatasetDef source => WithIntent(manifest, source.Source, source.Dataset.Name, source.Dataset) with
             {
                 File = source.Source.FilePath, Connection = source.Source.Name, Entity = source.Dataset.Name,
                 Connector = source.Source.Connector, Direction = "read",
                 Options = Options(source.Dataset.Options, OptionSchema(registry, source.Source.Connector, write: false)),
             },
-            SinkOutputDef sink => manifest with
+            SinkOutputDef sink => WithIntent(manifest, sink.Sink, sink.Output.Name, null) with
             {
                 File = sink.Sink.FilePath, Connection = sink.Sink.Name, Entity = sink.Output.Name,
                 Connector = sink.Sink.Connector, Direction = "write",
