@@ -7,10 +7,17 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
-### Changed
+## [0.26.0] - 2026-12-18
+
+### Breaking
 
 - **`HostResult<T>.Errors` is `IReadOnlyList<Diagnostic>` (`Pz.Contracts`), not `PzError`.** `Pz.Host` no longer
   exposes the core error type in its result shape; `DiagnosticText.Format` gives the console text `PzError.ToString` gave.
+  Migration (`Pz.Host` consumers; the API is experimental, `PZHOST001`): read `Code`, `Message`, `File`, `Line` and the
+  new `Location`/`Fixes` off `Diagnostic`; where the old console text is wanted, call `DiagnosticText.Format(d)`.
+
+### Changed
+
 - **`PzHost.Analyze` drops a URL's whole query string from manifest settings and options.** 0.25.0 removed only
   query parameters with known secret names (`sig`, `token`, …), so a signed URL using another name (`sas=`,
   `X-Goog-Signature=`) kept its credential. The manifest now keeps scheme, host and path.
