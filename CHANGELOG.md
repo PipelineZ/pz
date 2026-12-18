@@ -7,6 +7,26 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Added
+
+- **Manifest v2 (`Pz.Contracts`, `Pz.Host`; analysis only).** `PzHost.Analyze` returns more of what a project
+  declares, all new members optional and absent from `.pz/target/manifest.json`, which is unchanged:
+  `ManifestNode.Options` (an entity's read or write options, secrets removed by the connector schema's `writeOnly`
+  marks at every nesting level; a connector with no schema keeps only location keys), `ManifestNode.OutputSchema`,
+  `ManifestConnection.File` and `Entities` (declared `columns:` contracts), `Manifest.Connectors` (declared non-builtin
+  packages), `Manifest.LockFile` (whether `pz.lock.json` exists), and `Manifest.CdcDatasets`. `ManifestJson.Write` writes
+  a manifest as compact JSON, and `manifest.schema.json` describes the new members.
+- **`PzHost.AnalyzeAsync` with `AnalyzeOptions.BindSchemas`** also dry-compiles the project in memory (no files,
+  connectors or network; `extensions:` are loaded) and fills `OutputSchema` with each source load's and pipeline's
+  columns and DuckDB types. A pipeline over an upstream without a `columns:` contract gets no schema and a notice;
+  SQL errors (PZ0401) come back as errors next to the manifest.
+- **`AnalyzeOptions.PartialOnCompileError`** returns a partial manifest (connections, entities, connectors, lock file,
+  CDC datasets, notices, referenced variables, no nodes) next to the errors when a project loads but does not compile.
+  Without it nothing changes: a compile error still returns no manifest.
+- **`PzHost.RestoreFromLockAsync`** materializes the packages a committed `pz.lock.json` pins, without a project: the
+  lock's requested packages resolve at their locked versions, each package must hash to the locked sha512 (PZ0327
+  otherwise), and nothing is written to a lock.
+
 ## [0.25.0] - 2026-12-17
 
 ### Changed
