@@ -20,6 +20,22 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **`pz metadata` and the `run_metadata` contract: a finished run's metadata.json, with no data in it.** Per node the
+  output schema, the profile the run recorded, the column lineage, description and owner; the analysis diagnostics;
+  for a sandbox run its change report. Built from the run's `run_results.json` and an analysis with schemas bound (no
+  secret needed), written byte-stable by `RunMetadataJson` (Pz.Contracts, schema `run_metadata` v1) and produced by
+  `PzHost.RunMetadataAsync`; `pz metadata [--run <id>] [--out file]` prints or writes it. It is what a tool keeps
+  or uploads after a run's staged data is gone.
+- **`pz serve`: the MCP tools as a long-lived server.** `pz serve --stdio` (the default when stdin is redirected) or
+  `pz serve --http [--listen 127.0.0.1:7433]` (streamable HTTP at `/mcp`) serves exactly the tools of `pz mcp`
+  under the same gates (`--allow-run`, `--allow-data`, `policy.yml`; `pz mcp` is unchanged). It keeps the opened
+  project and its compiled DAG warm between calls, keyed by a content hash of the project's YAML, SQL and lock file
+  that is re-checked on every call, so an edit is never answered from a stale DAG. A run reports MCP progress
+  notifications when the client sent a progress token. HTTP listens on loopback by default; a non-loopback
+  `--listen` is refused (PZ0616) unless `PZ_SERVE_TOKEN` (or `--token-file`) is set, after which every request must
+  carry it as a bearer token (PZ0617 otherwise), and `Origin` and, on loopback, `Host` are checked against
+  DNS-rebinding and cross-site calls (`--allow-origin` adds origins). There is no TLS in pz; use a reverse proxy.
+  `scripts/verify-aot.sh` now drives `pz serve --http` on the native image.
 - **Every MCP tool answers structured content and advertises an output schema.** Each `tools/call` result carries
   the envelope as `structuredContent` beside the unchanged text block (the same bytes, so `pz mcp` text content is
   identical), and `tools/list` gains an `outputSchema` per tool: the Pz.Contracts `envelope` schema with `result`

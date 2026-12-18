@@ -798,6 +798,20 @@ sealed class Pz.Contracts.RunExtension : System.IEquatable<Pz.Contracts.RunExten
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+sealed class Pz.Contracts.RunMetadataInput : System.IEquatable<Pz.Contracts.RunMetadataInput>
+  System.Boolean Equals(Pz.Contracts.RunMetadataInput other)
+  System.Void Deconstruct(ref Pz.Contracts.RunResults Run, ref Pz.Contracts.Manifest Manifest, ref System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> Diagnostics, ref Pz.Contracts.ChangeReport ChangeReport)
+  ctor(Pz.Contracts.RunResults Run, Pz.Contracts.Manifest Manifest, System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> Diagnostics, Pz.Contracts.ChangeReport ChangeReport = null)
+  property Pz.Contracts.ChangeReport ChangeReport { get; init; }
+  property Pz.Contracts.Manifest Manifest { get; init; }
+  property Pz.Contracts.RunResults Run { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> Diagnostics { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+static class Pz.Contracts.RunMetadataJson
+  static System.Byte[] Write(Pz.Contracts.RunMetadataInput input)
+  static field System.Int32 SchemaVersion
 sealed class Pz.Contracts.RunNodeError : System.IEquatable<Pz.Contracts.RunNodeError>
   System.Boolean Equals(Pz.Contracts.RunNodeError other)
   ctor()

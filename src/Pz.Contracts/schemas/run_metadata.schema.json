@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/run_metadata/v1.json",
+  "title": "pz run metadata",
+  "description": "metadata.json: what a run leaves behind that outlives its staged data, with no cell of data in it. Per node the output schema, the profile the run recorded, the column lineage and the declared description and owner; the diagnostics of the project's analysis; for a sandbox run its change report. A stored copy must never carry rows: `sample`, `rows` and `values` are not members of any object here. Append-only; schemaVersion changes only on a breaking change.",
+  "type": "object",
+  "required": ["schemaVersion", "runId", "project", "status", "nodes", "diagnostics"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "runId": { "type": "string" },
+    "project": { "type": "string" },
+    "status": { "type": "string" },
+    "startedAt": { "type": "string" },
+    "finishedAt": { "type": "string" },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "kind": { "type": "string" },
+          "status": { "type": "string", "description": "The node's status in the run; absent for a node the run did not reach." },
+          "description": { "type": "string" },
+          "owner": { "type": "string" },
+          "outputSchema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "type"],
+              "properties": {
+                "name": { "type": "string" },
+                "type": { "type": "string" },
+                "nullable": { "type": "boolean" },
+                "description": { "type": "string" },
+                "pii": { "type": "boolean" },
+                "inheritedPii": { "type": "boolean" }
+              }
+            }
+          },
+          "lineage": { "type": "object", "description": "The lineage schema's nodeLineage." },
+          "profile": {
+            "type": "object",
+            "description": "The node's profile exactly as run_results.json carries it.",
+            "required": ["status", "mode", "columns"],
+            "properties": {
+              "status": { "enum": ["computed", "skipped"] },
+              "mode": { "enum": ["basic", "full"] },
+              "rowCount": { "type": "integer" },
+              "columns": { "type": "array", "items": { "type": "object", "required": ["name", "type", "nullCount"] } }
+            }
+          }
+        }
+      }
+    },
+    "diagnostics": { "type": "array", "items": { "type": "object", "required": ["code", "message"] } },
+    "changeReport": { "type": "object", "description": "The change_report schema, for a sandbox run." }
+  }
+}
