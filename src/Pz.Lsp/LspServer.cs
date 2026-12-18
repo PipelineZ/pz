@@ -137,6 +137,12 @@ public sealed partial class LspServer(Stream input, Stream output, TextWriter? l
                 _shutdown = true;
                 await StopAnalysesAsync().ConfigureAwait(false);
                 return null;
+            case "textDocument/codeAction":
+                return CodeActions(p);
+            case "textDocument/hover":
+                return Hover(p);
+            case "textDocument/completion":
+                return Completion(p);
             default:
                 throw new LspRequestException(-32601, $"method '{method}' is not supported");
         }
@@ -174,6 +180,9 @@ public sealed partial class LspServer(Stream input, Stream output, TextWriter? l
                 ["change"] = 2,
                 ["save"] = new JsonObject { ["includeText"] = false },
             },
+            ["hoverProvider"] = true,
+            ["completionProvider"] = new JsonObject { ["triggerCharacters"] = new JsonArray("(", "'", "\"", ".") },
+            ["codeActionProvider"] = new JsonObject { ["codeActionKinds"] = new JsonArray("quickfix") },
         },
         ["serverInfo"] = new JsonObject
         {
@@ -277,8 +286,4 @@ public sealed partial class LspServer(Stream input, Stream output, TextWriter? l
                 break;
         }
     }
-
-    private Task OnDocumentSavedOrOpenedAsync(string path) => Task.CompletedTask;
-
-    private Task StopAnalysesAsync() => Task.CompletedTask;
 }

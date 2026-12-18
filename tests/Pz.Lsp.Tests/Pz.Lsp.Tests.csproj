@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);PZHOST001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

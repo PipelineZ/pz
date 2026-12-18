@@ -126,4 +126,40 @@ public sealed class ProtocolTests
         await client.NotifyAsync("exit", new JsonObject());
         Assert.Equal(0, await client.ExitCodeAsync());
     }
+
+    [Fact]
+    public async Task EveryByteTheServerWritesBelongsToAValidFrame()
+    {
+        using var project = new ProjectFixture(ProjectFixture.SplitCallSql);
+        string Req(int id, string method, string p) => $"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"{method}\",\"params\":{p}}}";
+        var uri = project.Uri("pipelines/a.sql");
+        var open = new JsonObject
+        {
+            ["jsonrpc"] = "2.0", ["method"] = "textDocument/didOpen",
+            ["params"] = new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = uri, ["languageId"] = "sql", ["version"] = 1, ["text"] = ProjectFixture.SplitCallSql } },
+        }.ToJsonString();
+        var session = new[]
+        {
+            Req(1, "initialize", "{\"rootUri\":\"" + project.Uri("") .TrimEnd('/') + "\",\"capabilities\":{}}"),
+            open,
+            Req(2, "textDocument/hover", "{\"textDocument\":{\"uri\":\"" + uri + "\"},\"position\":{\"line\":0,\"character\":3}}"),
+            Req(3, "workspace/unknown", "{}"),
+            "{broken",
+            Req(4, "shutdown", "null"),
+            "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}",
+        };
+        var output = new MemoryStream();
+        var code = await new LspServer(new MemoryStream(session.SelectMany(Frame).ToArray()), output, new StringWriter()).RunAsync();
+
+        Assert.Equal(0, code);
+        var reader = new LspFrameReader(new MemoryStream(output.ToArray()));
+        var frames = 0;
+        while (await reader.ReadAsync(default) is { } body)
+        {
+            Assert.NotNull(JsonNode.Parse(body));
+            frames++;
+        }
+
+        Assert.True(frames >= 5, $"expected at least the five replies, saw {frames} frames");
+    }
 }
