@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pz.Contracts;
 using Pz.Core.Dag;
 using Pz.Core.Loading;
 using Pz.Core.Model;
@@ -55,7 +56,10 @@ internal static class SharedInputHelpers
 
     /// <summary>Reports a load or compile failure the way the verb's mode says (the <c>ok:false</c> envelope on
     /// stdout under --json, else <c>error</c> lines on stderr) and returns <see cref="ExitCodes.ConfigError"/>.</summary>
-    internal static int FailLoad(bool json, IEnumerable<PzError> errors)
+    internal static int FailLoad(bool json, IEnumerable<PzError> errors, bool showFixes = false) =>
+        FailLoad(json, DiagnosticMapper.From(errors), showFixes);
+
+    internal static int FailLoad(bool json, IEnumerable<Diagnostic> errors, bool showFixes = false)
     {
         if (json)
         {
@@ -63,7 +67,7 @@ internal static class SharedInputHelpers
         }
         else
         {
-            WriteErrors(errors);
+            WriteErrors(errors, showFixes);
         }
 
         return ExitCodes.ConfigError;
@@ -145,11 +149,22 @@ internal static class SharedInputHelpers
 
     /// <summary>Prints each error to stderr as <c>error CODE: message</c>, one per line -- the shape every
     /// verb uses for a failed load, compile or validation.</summary>
-    internal static void WriteErrors(IEnumerable<PzError> errors)
+    internal static void WriteErrors(IEnumerable<PzError> errors) => WriteErrors(DiagnosticMapper.From(errors));
+
+    /// <param name="showFixes">Opt-in (<c>--show-fixes</c>): a <c>  fix: &lt;title&gt;</c> line under each error that
+    /// has fixes. Never printed by default, so the text of every error stays what it was.</param>
+    internal static void WriteErrors(IEnumerable<Diagnostic> errors, bool showFixes = false)
     {
         foreach (var error in errors)
         {
-            Console.Error.WriteLine($"error {error}");
+            Console.Error.WriteLine($"error {DiagnosticText.Format(error)}");
+            if (showFixes)
+            {
+                foreach (var fix in error.Fixes)
+                {
+                    Console.Error.WriteLine($"  fix: {fix.Title}");
+                }
+            }
         }
     }
 }

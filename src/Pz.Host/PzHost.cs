@@ -110,7 +110,7 @@ public sealed partial class PzHost
             IReadOnlyList<PzError> errors = options?.RewriteLoadError is { } rewrite
                 ? [.. ex.Errors.Select(rewrite)]
                 : ex.Errors;
-            return new HostResult<ProjectSession>(null, errors, [], ex.IsFatal);
+            return new HostResult<ProjectSession>(null, DiagnosticMapper.From(errors), [], ex.IsFatal);
         }
     }
 

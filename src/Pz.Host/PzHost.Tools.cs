@@ -40,16 +40,16 @@ public sealed partial class PzHost
         }
         catch (PzValidationException ex)
         {
-            return new HostResult<PreviewResult>(null, ex.Errors, [], ex.IsFatal);
+            return new HostResult<PreviewResult>(null, DiagnosticMapper.From(ex.Errors), [], ex.IsFatal);
         }
         catch (PreviewNodeFailedException ex)
         {
-            return new HostResult<PreviewResult>(null, [ex.Error], [], NodeFailed: true);
+            return new HostResult<PreviewResult>(null, [DiagnosticMapper.From(ex.Error)], [], NodeFailed: true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new HostResult<PreviewResult>(null, [EngineFailureMapper.TryMap(ex) ?? new PzError(
-                PzErrorCode.UnexpectedEngineFailure, $"pz preview failed: {ex.Message}", null, null, null)], [], true);
+            return new HostResult<PreviewResult>(null, [DiagnosticMapper.From(EngineFailureMapper.TryMap(ex) ?? new PzError(
+                PzErrorCode.UnexpectedEngineFailure, $"pz preview failed: {ex.Message}", null, null, null))], [], true);
         }
     }
 
@@ -65,7 +65,7 @@ public sealed partial class PzHost
         }
         catch (PzValidationException ex)
         {
-            return new HostResult<PreviewResult>(null, ex.Errors, [], ex.IsFatal);
+            return new HostResult<PreviewResult>(null, DiagnosticMapper.From(ex.Errors), [], ex.IsFatal);
         }
     }
 
@@ -83,7 +83,7 @@ public sealed partial class PzHost
         }
         catch (PzValidationException ex)
         {
-            return new HostResult<StagingQueryResult>(null, ex.Errors, [], ex.IsFatal);
+            return new HostResult<StagingQueryResult>(null, DiagnosticMapper.From(ex.Errors), [], ex.IsFatal);
         }
     }
 
@@ -105,7 +105,7 @@ public sealed partial class PzHost
         }
         catch (PzConfigException ex)
         {
-            return new HostResult<IReadOnlyList<RunSummary>>(null, [ex.Error], []);
+            return new HostResult<IReadOnlyList<RunSummary>>(null, [DiagnosticMapper.From(ex.Error)], []);
         }
     }
 

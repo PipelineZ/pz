@@ -37,8 +37,9 @@ internal sealed class SourceFunction : KeywordCallFunction
     /// (connection, entity), and PZ0349 already refuses a dataset read by more than one pipeline.</summary>
     private readonly ISet<DepRef> _dependencies;
 
-    public SourceFunction(PipelineDef pipeline, ISet<DepRef> dependencies, List<PzError> errors)
-        : base(pipeline, errors)
+    public SourceFunction(PipelineDef pipeline, ISet<DepRef> dependencies, List<PzError> errors,
+        List<CallSite>? callSites = null)
+        : base(pipeline, errors, callSites)
     {
         _dependencies = dependencies;
     }
@@ -61,6 +62,7 @@ internal sealed class SourceFunction : KeywordCallFunction
             return string.Empty;
         }
 
+        RecordCallSite(callerContext, connection, entity);
         var read = ParseReadOptions(context, callerContext, connection, entity, line, out var declared);
         _dependencies.Add(new DepRef.Source(connection, entity, read, declared));
         return $"staging.{StagingName.ForSourceLoad(connection, entity)}";

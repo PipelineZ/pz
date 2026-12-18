@@ -227,6 +227,9 @@ public static class YamlMapper
         return dict;
     }
 
+    private static PzSpan Span(YamlNode node) => new(
+        new PzPosition((int)node.Start.Line, (int)node.Start.Column), new PzPosition((int)node.End.Line, (int)node.End.Column));
+
     /// <summary>YamlDotNet reports line 0 for "no position"; an error carries null instead.</summary>
     private static int? LineOrNull(long line) => line > 0 ? (int)line : null;
 
@@ -252,6 +255,8 @@ public static class YamlMapper
         public readonly string RelativePath = relativePath;
         public readonly YamlScalarInterpolator? Interpolate = interpolate;
         public readonly List<string> PathSegments = [];
+        /// <summary>Nodes already converted: a second visit is an alias, which records no positions.</summary>
+        public readonly HashSet<YamlNode> Visited = new(ReferenceEqualityComparer.Instance);
         public int Values;
     }
 
@@ -315,12 +320,17 @@ public static class YamlMapper
     private static Dictionary<string, object?> ConvertMapping(YamlMappingNode mapping, ConversionState state)
     {
         var dict = new Dictionary<string, object?>();
+        var aliased = !state.Visited.Add(mapping);
         foreach (var (key, value) in mapping.Children)
         {
             var keyText = key is YamlScalarNode keyScalar ? keyScalar.Value ?? string.Empty : key.ToString();
             state.PathSegments.Add(keyText);
             dict[keyText] = Convert(value, state);
             state.PathSegments.RemoveAt(state.PathSegments.Count - 1);
+            if (!aliased && key is YamlScalarNode && state.Visited.Add(key))
+            {
+                YamlPositions.Record(dict, keyText, new YamlEntry(Span(key), Span(value)));
+            }
         }
 
         return dict;

@@ -33,15 +33,78 @@ sealed class Pz.Contracts.Diagnostic : System.IEquatable<Pz.Contracts.Diagnostic
   System.Boolean Equals(Pz.Contracts.Diagnostic other)
   System.Void Deconstruct(ref System.String Code, ref System.String Message, ref System.String File, ref System.Int32? Line, ref System.String Hint)
   ctor(System.String Code, System.String Message, System.String File, System.Int32? Line, System.String Hint)
+  property Pz.Contracts.DiagnosticLocation Location { get; init; }
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Params { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticFix> Fixes { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticRelated> Related { get; init; }
   property System.Int32? Line { get; init; }
   property System.String Code { get; init; }
   property System.String File { get; init; }
+  property System.String Fingerprint { get; init; }
   property System.String Hint { get; init; }
+  property System.String Message { get; init; }
+  property System.String NodeId { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.DiagnosticEdit : System.IEquatable<Pz.Contracts.DiagnosticEdit>
+  System.Boolean Equals(Pz.Contracts.DiagnosticEdit other)
+  System.Void Deconstruct(ref System.String File, ref Pz.Contracts.DiagnosticRange? Range, ref System.String NewText)
+  ctor(System.String File, Pz.Contracts.DiagnosticRange? Range, System.String NewText)
+  property Pz.Contracts.DiagnosticRange? Range { get; init; }
+  property System.String File { get; init; }
+  property System.String NewText { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.DiagnosticFix : System.IEquatable<Pz.Contracts.DiagnosticFix>
+  System.Boolean Equals(Pz.Contracts.DiagnosticFix other)
+  System.Void Deconstruct(ref System.String Title, ref System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticEdit> Edits)
+  ctor(System.String Title, System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticEdit> Edits)
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticEdit> Edits { get; init; }
+  property System.String Title { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.DiagnosticLocation : System.IEquatable<Pz.Contracts.DiagnosticLocation>
+  System.Boolean Equals(Pz.Contracts.DiagnosticLocation other)
+  System.Void Deconstruct(ref System.String File, ref Pz.Contracts.DiagnosticRange? Range)
+  ctor(System.String File, Pz.Contracts.DiagnosticRange? Range)
+  property Pz.Contracts.DiagnosticRange? Range { get; init; }
+  property System.String File { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+struct Pz.Contracts.DiagnosticPosition : System.IEquatable<Pz.Contracts.DiagnosticPosition>
+  System.Boolean Equals(Pz.Contracts.DiagnosticPosition other)
+  System.Void Deconstruct(ref System.Int32 Line, ref System.Int32 Col)
+  ctor(System.Int32 Line, System.Int32 Col)
+  property System.Int32 Col { get; init; }
+  property System.Int32 Line { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+struct Pz.Contracts.DiagnosticRange : System.IEquatable<Pz.Contracts.DiagnosticRange>
+  System.Boolean Equals(Pz.Contracts.DiagnosticRange other)
+  System.Void Deconstruct(ref Pz.Contracts.DiagnosticPosition Start, ref Pz.Contracts.DiagnosticPosition End)
+  ctor(Pz.Contracts.DiagnosticPosition Start, Pz.Contracts.DiagnosticPosition End)
+  property Pz.Contracts.DiagnosticPosition End { get; init; }
+  property Pz.Contracts.DiagnosticPosition Start { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.DiagnosticRelated : System.IEquatable<Pz.Contracts.DiagnosticRelated>
+  System.Boolean Equals(Pz.Contracts.DiagnosticRelated other)
+  System.Void Deconstruct(ref System.String File, ref Pz.Contracts.DiagnosticRange? Range, ref System.String Message)
+  ctor(System.String File, Pz.Contracts.DiagnosticRange? Range, System.String Message)
+  property Pz.Contracts.DiagnosticRange? Range { get; init; }
+  property System.String File { get; init; }
   property System.String Message { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
 static class Pz.Contracts.DiagnosticsJson
+  static System.Void WriteError(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.Diagnostic e)
   static System.Void WriteErrors(System.Text.Json.Utf8JsonWriter json, System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> errors)
   static System.Void WriteWarnings(System.Text.Json.Utf8JsonWriter json, System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> warnings)
 static class Pz.Contracts.Envelope
@@ -59,6 +122,9 @@ sealed class Pz.Contracts.ExplainEntry : System.IEquatable<Pz.Contracts.ExplainE
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+static class Pz.Contracts.Fingerprint
+  static System.String ForDiagnostic(System.String code, System.String nodeKind, System.String connectorType, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> parameters)
+  static System.String ForFailure(System.String code, System.String failureClass, System.String nodeKind, System.String connectorType)
 sealed class Pz.Contracts.Manifest : System.IEquatable<Pz.Contracts.Manifest>
   System.Boolean Equals(Pz.Contracts.Manifest other)
   ctor()

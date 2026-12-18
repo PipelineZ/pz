@@ -249,6 +249,20 @@ public static class PzMcpServer
                         "writing.",
                 }),
             McpServerTool.Create(
+                (CancellationToken ct, string? fingerprint = null, string? code = null, string? file = null,
+                        int? line = null, int fix_index = 0) =>
+                    AuthoringTools.ApplyFixAsync(projectDir, fingerprint, code, file, line, fix_index, pz, ct),
+                new McpServerToolCreateOptions
+                {
+                    Name = "pz_apply_fix",
+                    Description = "Apply one fix of a diagnostic pz_validate/pz_compile reports now. Name the " +
+                        "diagnostic by fingerprint, or by code with the file and line it was reported at; " +
+                        "fix_index (default 0) picks among its fixes[]. The edits are range edits applied to " +
+                        "every file or none (comments and layout stay); PZ0614 and nothing written when the " +
+                        "diagnostic is gone, the files changed, or the choice is ambiguous. Self-verifies " +
+                        "after applying.",
+                }),
+            McpServerTool.Create(
                 (string name, CancellationToken ct) =>
                     AuthoringTools.RemovePipelineAsync(projectDir, name, pz, ct),
                 new McpServerToolCreateOptions

@@ -447,3 +447,12 @@ be attempted.
 
 Every tool's error response carries a `code` (`PZ####`), a `message`, and a `next_step` — trust
 that over any generic advice above when they disagree.
+
+An error (or warning) may also carry `location` (the `file` and a `range` with 1-based `line`/`col`, UTF-16
+columns, end exclusive), `related` places, `params`, a `fingerprint` and `fixes[]`: each fix has a `title` and
+`edits[]` of `{file, range, newText}` (a fix that creates a file has an edit with no `range`). A fix is offered
+only when its edits are total. To apply one, call `pz_apply_fix` with the diagnostic's `fingerprint` (or its
+`code`, `file` and `line`) and a `fix_index` (default 0): the project is checked again, all edits are applied to
+every file or none, and a diagnostic the files no longer produce is refused (PZ0614). Read the title before you
+apply it: "Accept at-least-once delivery" records a delivery decision, so pick it only when duplicates are acceptable.
+`pz validate --show-fixes` and `pz compile --show-fixes` list the titles in the console; the edits are in `--json`.

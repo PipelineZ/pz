@@ -94,7 +94,7 @@ internal static partial class PreviewCommand
                     args.RunId, args.Node, args.Limit, ct);
             if (!outcome.Ok)
             {
-                return Fail(args, outcome.Errors[0],
+                return Fail(args, Pz.Host.DiagnosticMapper.ToError(outcome.Errors[0]),
                     outcome.NodeFailed ? ExitCodes.NodeFailures : outcome.IsFatal ? ExitCodes.Fatal : ExitCodes.ConfigError);
             }
 

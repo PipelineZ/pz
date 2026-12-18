@@ -33,6 +33,14 @@
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+[Experimental] static class Pz.Host.DiagnosticMapper
+  static Pz.Contracts.Diagnostic From(Pz.Core.Validation.PzError e)
+  static Pz.Contracts.Diagnostic From(Pz.Core.Validation.PzWarning w)
+  static Pz.Core.Validation.PzError ToError(Pz.Contracts.Diagnostic d)
+  static System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> From(System.Collections.Generic.IEnumerable<Pz.Core.Validation.PzError> errors)
+  static System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> ToErrors(System.Collections.Generic.IEnumerable<Pz.Contracts.Diagnostic> diagnostics)
+[Experimental] static class Pz.Host.DiagnosticText
+  static System.String Format(Pz.Contracts.Diagnostic d)
 [Experimental] static class Pz.Host.EngineFailureMapper
   static Pz.Core.Validation.PzError Map(System.Exception ex)
   static Pz.Core.Validation.PzError TryMap(System.Exception ex)
@@ -45,6 +53,18 @@
   ctor(System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzErrorCatalogEntry> Entries, Pz.Core.Validation.PzError Error)
   property Pz.Core.Validation.PzError Error { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzErrorCatalogEntry> Entries { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] static class Pz.Host.FixApplier
+  static Pz.Host.FixApplyResult Apply(System.String projectDir, Pz.Contracts.DiagnosticFix fix)
+[Experimental] sealed class Pz.Host.FixApplyResult : System.IEquatable<Pz.Host.FixApplyResult>
+  System.Boolean Equals(Pz.Host.FixApplyResult other)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<System.String> Files, ref Pz.Contracts.Diagnostic Error)
+  ctor(System.Collections.Generic.IReadOnlyList<System.String> Files, Pz.Contracts.Diagnostic Error)
+  property Pz.Contracts.Diagnostic Error { get; init; }
+  property System.Boolean Applied { get; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Files { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
@@ -73,13 +93,13 @@
   virtual System.String ToString()
 [Experimental] sealed class Pz.Host.HostResult<T> : IEquatable<Pz.Host.HostResult<T>>
   System.Boolean Equals(Pz.Host.HostResult<T> other)
-  System.Void Deconstruct(ref T Value, ref System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> Errors, ref System.Collections.Generic.IReadOnlyList<Pz.Host.HostMessage> Messages, ref System.Boolean IsFatal, ref System.String Usage, ref System.Boolean NodeFailed)
-  ctor(T Value, System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> Errors, System.Collections.Generic.IReadOnlyList<Pz.Host.HostMessage> Messages, System.Boolean IsFatal = false, System.String Usage = null, System.Boolean NodeFailed = false)
+  System.Void Deconstruct(ref T Value, ref System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> Errors, ref System.Collections.Generic.IReadOnlyList<Pz.Host.HostMessage> Messages, ref System.Boolean IsFatal, ref System.String Usage, ref System.Boolean NodeFailed)
+  ctor(T Value, System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> Errors, System.Collections.Generic.IReadOnlyList<Pz.Host.HostMessage> Messages, System.Boolean IsFatal = false, System.String Usage = null, System.Boolean NodeFailed = false)
   property System.Boolean IsFatal { get; init; }
   property System.Boolean NodeFailed { get; init; }
   property System.Boolean Ok { get; }
   property System.Collections.Generic.IEnumerable<System.String> Notices { get; }
-  property System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzError> Errors { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> Errors { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Core.Validation.PzWarning> Warnings { get; }
   property System.Collections.Generic.IReadOnlyList<Pz.Host.HostMessage> Messages { get; init; }
   property System.String Usage { get; init; }

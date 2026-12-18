@@ -94,14 +94,14 @@ internal static class PlanCommand
                 SharedInputHelpers.ParseVars(varsJson), OnMessage: Print));
             if (!opened.Ok)
             {
-                return Fail(opened.Errors, opened.IsFatal);
+                return Fail(Pz.Host.DiagnosticMapper.ToErrors(opened.Errors), opened.IsFatal);
             }
 
             await using var session = opened.Value!;
             var planned = await session.PlanAsync(new PlanOptions(names, select, all, noLockCheck), ct);
             if (!planned.Ok)
             {
-                return Fail(planned.Errors, planned.IsFatal);
+                return Fail(Pz.Host.DiagnosticMapper.ToErrors(planned.Errors), planned.IsFatal);
             }
 
             var report = planned.Value!;

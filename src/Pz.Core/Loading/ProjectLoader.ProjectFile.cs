@@ -208,7 +208,7 @@ public static partial class ProjectLoader
         }
 
         RefuseUnknownKeys(yaml.Where(kv => kv.Key != "outputs").ToDictionary(kv => kv.Key, kv => kv.Value),
-            KnownProjectKeys, PzErrorCode.YamlShape, relativePath, "project.yml: ", errors);
+            KnownProjectKeys, PzErrorCode.YamlShape, relativePath, "project.yml: ", errors, positionsFrom: yaml);
     }
 
     private static void RefuseUnreadableEngineValue(Dictionary<string, object?> engineYaml, string key,

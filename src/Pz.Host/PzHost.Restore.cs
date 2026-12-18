@@ -1,3 +1,4 @@
+using Pz.Contracts;
 using Pz.Connectors.Abstractions;
 using System.Runtime.InteropServices;
 using Pz.Core.Loading;
@@ -34,7 +35,7 @@ public sealed partial class PzHost
         }
 
         HostResult<RestoreOutcome> Failed(IEnumerable<PzError> errors) =>
-            new(null, [.. errors], messages);
+            new(null, DiagnosticMapper.From(errors), messages);
 
         var env = ProjectSession.SnapshotEnvironment();
 
@@ -257,7 +258,7 @@ public sealed partial class PzHost
         }
 
         HostResult<RestoreOutcome> Failed(string code, string message, string? hint) =>
-            new(null, [new PzError(code, message, null, null, hint)], messages);
+            new(null, [new Diagnostic(code, message, null, null, hint)], messages);
 
         var work = Directory.CreateTempSubdirectory("pz-restore-lock-").FullName;
         IReadOnlyList<string> feedList = [];

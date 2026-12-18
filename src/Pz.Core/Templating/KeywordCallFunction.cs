@@ -12,7 +12,8 @@ namespace Pz.Core.Templating;
 /// <see cref="IScriptCustomFunction"/>s so pz owns the binding of keyword arguments (see
 /// <see cref="ScriptKwargs"/>); they differ only in their rule tables.
 /// </summary>
-internal abstract class KeywordCallFunction(PipelineDef pipeline, List<PzError> errors) : IScriptCustomFunction
+internal abstract class KeywordCallFunction(PipelineDef pipeline, List<PzError> errors, List<CallSite>? callSites = null)
+    : IScriptCustomFunction
 {
     /// <summary>The template function name as the author types it, used to label every message.</summary>
     protected abstract string FunctionName { get; }
@@ -27,6 +28,18 @@ internal abstract class KeywordCallFunction(PipelineDef pipeline, List<PzError> 
     protected abstract string CallHint { get; }
 
     protected PipelineDef Pipeline { get; } = pipeline;
+
+    /// <summary>Records where the call being invoked sits in the pipeline file, so a diagnostic about it can
+    /// carry a range and a fix can edit it. Nothing is recorded when the call's text is not the plain
+    /// <c>name(...)</c> form.</summary>
+    protected void RecordCallSite(ScriptNode? callerContext, string connection, string entity)
+    {
+        if (callSites is not null && callerContext is ScriptFunctionCall call &&
+            CallSite.TryCreate(FunctionName, connection, entity, Pipeline, call) is { } site)
+        {
+            callSites.Add(site);
+        }
+    }
 
     public int RequiredParameterCount => 2;
 

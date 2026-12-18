@@ -1,4 +1,5 @@
 using System.CommandLine;
+using Pz.Contracts;
 using Pz.Core.Dag;
 using Pz.Core.Validation;
 using Pz.Host;
@@ -17,15 +18,18 @@ internal static class CompileCommand
         command.Options.Add(varsOption);
         command.Options.Add(SharedOptions.Select);
         command.Options.Add(SharedOptions.Json);
+        command.Options.Add(SharedOptions.ShowFixes);
         command.SetAction(parseResult => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
             parseResult.GetValue(SharedOptions.Select),
-            parseResult.GetValue(SharedOptions.Json)));
+            parseResult.GetValue(SharedOptions.Json),
+            parseResult.GetValue(SharedOptions.ShowFixes)));
         return command;
     }
 
-    internal static int Execute(string projectDir, string? varsJson, string? select = null, bool json = false)
+    internal static int Execute(string projectDir, string? varsJson, string? select = null, bool json = false,
+        bool showFixes = false)
     {
         try
         {
@@ -33,14 +37,14 @@ internal static class CompileCommand
                 SharedInputHelpers.ParseVars(varsJson), OnMessage: json ? null : SharedInputHelpers.PrintNotice));
             if (!opened.Ok)
             {
-                return SharedInputHelpers.FailLoad(json, opened.Errors);
+                return SharedInputHelpers.FailLoad(json, opened.Errors, showFixes);
             }
 
             var session = opened.Value!;
             var compile = session.Compile();
             if (!compile.Ok)
             {
-                return SharedInputHelpers.FailLoad(json, compile.Errors);
+                return SharedInputHelpers.FailLoad(json, compile.Errors, showFixes);
             }
 
             var compiled = compile.Value!;

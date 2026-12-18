@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Pz.Contracts;
 using Pz.Core.Validation;
+using Pz.Host;
 
 namespace Pz.Mcp;
 
@@ -17,5 +18,10 @@ public static class ToolEnvelope
     /// report about what it did, and those facts are often what explains the errors.</param>
     public static string Errors(
         IReadOnlyList<PzError> errors, bool? applied = null, Action<Utf8JsonWriter>? writeResult = null) =>
-        Envelope.Errors([.. errors.Select(EnvelopeJson.ToDiagnostic)], applied, writeResult);
+        Errors(DiagnosticMapper.From(errors), applied, writeResult);
+
+    /// <summary>The same envelope from diagnostics the host already produced, fixes and ranges included.</summary>
+    public static string Errors(
+        IReadOnlyList<Diagnostic> errors, bool? applied = null, Action<Utf8JsonWriter>? writeResult = null) =>
+        Envelope.Errors(errors, applied, writeResult);
 }

@@ -1,4 +1,5 @@
 using System.Collections;
+using Pz.Contracts;
 using Pz.Core.Artifacts;
 using Pz.Core.Dag;
 using Pz.Core.Loading;
@@ -134,7 +135,7 @@ public sealed class ProjectSession : IAsyncDisposable
     public HostResult<CompiledProject> Compile(CompileOptions? options = null)
     {
         var (compiled, messages, errors, fatal) = CompileCore(options?.Anchor ?? false);
-        return new HostResult<CompiledProject>(compiled, errors, messages, fatal);
+        return new HostResult<CompiledProject>(compiled, DiagnosticMapper.From(errors), messages, fatal);
     }
 
     private (CompiledProject? Compiled, IReadOnlyList<HostMessage> Messages, IReadOnlyList<PzError> Errors, bool Fatal)
@@ -397,6 +398,10 @@ public sealed class ProjectSession : IAsyncDisposable
 
     private static HostResult<T> Failed<T>(
         IReadOnlyList<PzError> errors, IReadOnlyList<HostMessage> messages, bool fatal = false) =>
+        new(default, DiagnosticMapper.From(errors), messages, fatal);
+
+    private static HostResult<T> Failed<T>(
+        IReadOnlyList<Diagnostic> errors, IReadOnlyList<HostMessage> messages, bool fatal = false) =>
         new(default, errors, messages, fatal);
 
     /// <summary>Approximates how many pipelines a given undeclared "source.dataset" notice covers: every

@@ -14,6 +14,11 @@ public static class SharedOptions
     public static Option<bool> Json { get; } =
         new("--json") { Description = "Print the result as one JSON object (the MCP envelope) on stdout instead of text" };
 
+    /// <summary>`--show-fixes` for `validate` and `compile`: under each failed diagnostic that has fixes, one
+    /// <c>  fix: &lt;title&gt;</c> line. Off by default so the error text is unchanged.</summary>
+    public static Option<bool> ShowFixes { get; } =
+        new("--show-fixes") { Description = "Under each error, list the fixes pz can offer (the edits are in --json)" };
+
     /// <summary>The explicit whole-project spelling for `run`/`plan`. Mutually exclusive with positional
     /// flow names and --select (PZ0216).</summary>
     public static Option<bool> All { get; } =

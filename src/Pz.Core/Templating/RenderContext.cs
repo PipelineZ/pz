@@ -18,6 +18,9 @@ public sealed record RenderResult(string Sql, IReadOnlySet<DepRef> Dependencies)
     public IReadOnlyList<InlineSinkBinding> InlineBindings { get; init; } = [];
     public IReadOnlyList<WatermarkRef> WatermarkRefs { get; init; } = [];
 
+    /// <summary>Where every <c>source()</c>/<c>sink()</c> call sits in the pipeline file, in call order.</summary>
+    public IReadOnlyList<CallSite> CallSites { get; init; } = [];
+
     /// <summary>True when the pipeline's SQL referenced the <c>run_id</c> and/or <c>run_started_at</c>
     /// constants -- both change every run, so rendered SQL that embeds either one changes the
     /// Pipeline NodeId every run too, defeating `pz retry`'s node-id matching against a prior run.

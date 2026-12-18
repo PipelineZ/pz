@@ -1,5 +1,6 @@
 using Pz.Host;
 using System.CommandLine;
+using Pz.Contracts;
 using Pz.Core.Dag;
 using Pz.Core.Loading;
 using Pz.Core.Model;
@@ -42,18 +43,21 @@ internal static class ValidateCommand
         command.Options.Add(connectOption);
         command.Options.Add(SharedOptions.NoLockCheck);
         command.Options.Add(SharedOptions.Json);
+        command.Options.Add(SharedOptions.ShowFixes);
         command.SetAction((parseResult, ct) => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
             parseResult.GetValue(connectOption),
             parseResult.GetValue(SharedOptions.NoLockCheck),
             ct,
-            parseResult.GetValue(SharedOptions.Json)));
+            parseResult.GetValue(SharedOptions.Json),
+            parseResult.GetValue(SharedOptions.ShowFixes)));
         return command;
     }
 
     internal static async Task<int> Execute(
-        string projectDir, string? varsJson, bool connect, bool noLockCheck, CancellationToken ct, bool json = false)
+        string projectDir, string? varsJson, bool connect, bool noLockCheck, CancellationToken ct, bool json = false,
+        bool showFixes = false)
     {
         // With --json nothing is printed but the one envelope: notes and warnings ride it, and only the
         // registry's advisories go to stderr as they happen.
@@ -86,7 +90,7 @@ internal static class ValidateCommand
         var opened = new PzHost().Open(projectDir, new OpenOptions(overrides, OnMessage: Print));
         if (!opened.Ok)
         {
-            return Fail(json, opened.Errors);
+            return Fail(json, opened.Errors, showFixes);
         }
 
         await using var session = opened.Value!;
@@ -94,7 +98,7 @@ internal static class ValidateCommand
             new ValidateOptions(connect, noLockCheck, WriteSchemaCache: true), ct);
         if (!result.Ok)
         {
-            return Fail(json, result.Errors);
+            return Fail(json, result.Errors, showFixes);
         }
 
         var report = result.Value!;
@@ -114,7 +118,10 @@ internal static class ValidateCommand
     /// <summary>Reports a validation failure (all of <paramref name="errors"/>) the way the verb's mode
     /// says: the <c>ok:false</c> envelope on stdout under --json, else <c>error</c> lines on stderr. Exit
     /// code 2 either way.</summary>
-    private static int Fail(bool json, IEnumerable<PzError> errors)
+    private static int Fail(bool json, IEnumerable<PzError> errors) =>
+        Fail(json, DiagnosticMapper.From(errors), false);
+
+    private static int Fail(bool json, IEnumerable<Diagnostic> errors, bool showFixes)
     {
         if (json)
         {
@@ -122,7 +129,7 @@ internal static class ValidateCommand
         }
         else
         {
-            SharedInputHelpers.WriteErrors(errors);
+            SharedInputHelpers.WriteErrors(errors, showFixes);
         }
 
         return ExitCodes.ConfigError;
