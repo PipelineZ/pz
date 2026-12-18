@@ -1051,4 +1051,12 @@ public static class PzErrorCode
     /// the agent actor (<c>--actor agent</c> or <c>PZ_ACTOR=agent</c>), or the hash or duration given was not valid.
     /// Next step: run the command as a human, in a shell the agent does not control.</summary>
     public const string PolicyApproveRefused = "PZ0628";
+
+    /// <summary>A source or sink location (<c>root</c>, <c>path</c>, <c>base_dir</c>, <c>data_path</c> or the entity name
+    /// under a root, of localfiles, sqlite, duckdb, ducklake or iceberg) resolves to the project's own <c>.pz</c>
+    /// directory or inside it, where run state, sandboxes and recorded approvals live. Refused for every actor at
+    /// compile, before anything is read or written; <c>..</c> is folded first, so <c>data/../.pz</c> is caught. The
+    /// sandbox's own redirected sink under <c>.pz/sandbox/</c> is made after compilation and is not affected. Next
+    /// step: use another directory (a sibling such as <c>.pzdata/</c> is fine).</summary>
+    public const string LocationInsideProjectState = "PZ0629";
 }

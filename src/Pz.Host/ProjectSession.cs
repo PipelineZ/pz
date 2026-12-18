@@ -187,6 +187,11 @@ public sealed class ProjectSession : IAsyncDisposable
                 dag = DagCompiler.Compile(project, renderCtx, notices, sqlAst);
             }
 
+            if (ProtectedPaths.FindInsideProjectState(dag, ProjectDir) is { Count: > 0 } inside)
+            {
+                return (null, [], inside, false);
+            }
+
             var messages = new List<HostMessage>();
             DeliverWarnings(messages, dag.Warnings);
             foreach (var notice in notices)
