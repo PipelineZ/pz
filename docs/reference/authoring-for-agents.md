@@ -418,6 +418,13 @@ be attempted.
    error carries a code you do not recognise, `pz_explain` (always available, offline; `code` as
    `PZ0214`, `pz0214` or `0214`) returns its name, area, cause and fix; with no `code` it returns the
    whole catalog. On the CLI the same lookup is `pz explain <code>` and `pz explain --all --json`.
+   To see what a change would reach, `pz_lineage` (always available, metadata only) answers column-level lineage:
+   `node` is a pipeline name, or `connection.entity` for a source or sink; `column` is optional; `direction` is
+   `upstream` (the default for a node), `downstream` or `both` (the default for a column); `depth` limits the hops.
+   Each edge has a `class` (`direct`, `derived`, `aggregated` or `opaque`) and a `role`: `output`, or `filter`/`join`
+   for a column that only decides which rows come out. An `opaque` edge is a flagged superset with an `opaqueReason`
+   (for example `unbound_star`: declare the source's `columns:` or run once), never a guess. On the CLI it is
+   `pz lineage <node>[.<column>] [--upstream|--downstream] [--depth N] [--json]`.
 4. **Run** (only if the server was started with execution allowed) — `pz_run` to execute a named
    flow (or `all: true` for the whole project), `pz_run_results` to inspect a prior run's node
    outcomes, `pz_retry` to re-run the last failed run reusing staged data where safe. Execution

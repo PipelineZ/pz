@@ -147,6 +147,21 @@ public static class PzMcpServer
                         "it. code accepts PZ0214, pz0214 or 0214; omit it to get the whole catalog.",
                 }),
             McpServerTool.Create(
+                (string node, CancellationToken ct, string? column = null, string? direction = null, int? depth = null) =>
+                    LineageTools.LineageAsync(projectDir, pz, node, column, direction, depth, ct),
+                new McpServerToolCreateOptions
+                {
+                    Name = "pz_lineage",
+                    Description = "Column-level lineage: which upstream columns a node's (or one column's) values are " +
+                        "computed from, and which downstream columns depend on it. node is a pipeline name or " +
+                        "connection.entity for a source or sink; column is optional. direction: upstream (default " +
+                        "for a node), downstream, or both (default for a column); depth limits the hops. Each edge " +
+                        "has a class (direct, derived, aggregated, opaque) and a role: output, or filter/join for " +
+                        "columns that only shape which rows come out. Opaque edges are a flagged superset with an " +
+                        "opaqueReason, never a guess. Metadata only -- no rows. Needs the project to compile; " +
+                        "a source with no columns: contract and no prior run has unbound columns.",
+                }),
+            McpServerTool.Create(
                 () => IntrospectTools.State(projectDir, pz),
                 new McpServerToolCreateOptions
                 {

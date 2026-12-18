@@ -15,6 +15,22 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **Column-level lineage: `pz lineage`, `pz_lineage`, `PzHost.LineageAsync`.** Shows which upstream columns a node's
+  or a column's values are computed from, and what depends on them. Each output column is `direct` (a bare reference),
+  `derived` (an expression, CASE, function, cast, window function), `aggregated`, or `opaque` (a construct the analysis
+  does not classify: recursive CTE, PIVOT, table function, lateral, `COLUMNS()`, lambda, an unknown function or macro,
+  an ambiguous or unresolved name, a star over a relation with no known columns). An opaque column lists every column in
+  scope as a flagged superset with an `opaqueReason`, never a guess. Columns used only to filter, join, group or order
+  are reported separately (`filterOnly`, `joinKeys`). The SQL is read from DuckDB's own parse tree, never matched as
+  text, and the analysis feeds no node id, so retry and watermarks are unaffected. `pz lineage <node>[.<column>]
+  [--upstream|--downstream] [--depth N] [--json]` (default: upstream for a node, both ways for a column; a source or
+  sink is `connection.entity`); the MCP tool `pz_lineage` is always registered and returns metadata only. New codes
+  PZ0630 (unknown node), PZ0631 (unknown column), PZ0632 (bad direction or depth).
+- **Lineage in the manifest (`Pz.Contracts`, `Pz.Host`; analysis only).** `ManifestNode.Lineage` (`NodeLineage`,
+  `LineageColumn`, `LineageInput`) is filled by `PzHost.AnalyzeAsync` with `BindSchemas` and absent from
+  `.pz/target/manifest.json`. `LineageGraph` computes transitive upstream and downstream edges and resolves a name
+  to a node and column; `LineageJson` writes the slice; `lineage.schema.json` describes both. `ISqlAstReader` gains
+  `AnalyzeLineage`, which returns `Unavailable` by default.
 - **Manifest v2 (`Pz.Contracts`, `Pz.Host`; analysis only).** `PzHost.Analyze` returns more of what a project
   declares, all new members optional and absent from `.pz/target/manifest.json`, which is unchanged:
   `ManifestNode.Options` (an entity's read or write options, secrets removed by the connector schema's `writeOnly`
