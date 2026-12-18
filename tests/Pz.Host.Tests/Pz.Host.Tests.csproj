@@ -32,6 +32,7 @@
     <ProjectReference Include="..\..\src\Pz.PackageManagement\Pz.PackageManagement.csproj" />
     <ProjectReference Include="..\..\src\Pz.State.Http\Pz.State.Http.csproj" />
     <ProjectReference Include="..\..\src\Pz.State.SqlServer\Pz.State.SqlServer.csproj" />
+    <ProjectReference Include="..\Pz.TestSupport\Pz.TestSupport.csproj" />
   </ItemGroup>
 
 </Project>

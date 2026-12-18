@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pipelinez.dev/schemas/manifest/v1.json",
   "title": "pz manifest",
-  "description": "The compiled shape of a project: .pz/target/manifest.json, and the result of PzHost.Analyze (which also fills connections, notices and referencedVariables). Keys are append-only.",
+  "description": "The compiled shape of a project: .pz/target/manifest.json, and the result of PzHost.Analyze (which also fills connections, notices, referencedVariables, connectors, lockFile, cdcDatasets, node options and output schemas). Keys are append-only.",
   "type": "object",
   "required": ["project", "nodes"],
   "properties": {
@@ -24,7 +24,9 @@
           "connection": { "type": "string" },
           "entity": { "type": "string" },
           "connector": { "type": "string" },
-          "direction": { "enum": ["read", "write"] }
+          "direction": { "enum": ["read", "write"] },
+          "options": { "type": "object", "description": "The entity's read or write options; secrets are never present." },
+          "outputSchema": { "type": "array", "items": { "$ref": "#/$defs/column" } }
         }
       }
     },
@@ -36,11 +38,62 @@
         "properties": {
           "name": { "type": "string" },
           "connector": { "type": "string" },
-          "settings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Location settings only; an option a connector schema marks writeOnly is never present." }
+          "settings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Location settings only; an option a connector schema marks writeOnly is never present." },
+          "file": { "type": "string" },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name"],
+              "properties": {
+                "name": { "type": "string" },
+                "columnCount": { "type": "integer" },
+                "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } }
+              }
+            }
+          }
         }
       }
     },
     "notices": { "type": "array", "items": { "type": "string" } },
-    "referencedVariables": { "type": "array", "items": { "type": "string" } }
+    "referencedVariables": { "type": "array", "items": { "type": "string" } },
+    "connectors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "version"],
+        "properties": { "id": { "type": "string" }, "version": { "type": "string" } }
+      }
+    },
+    "lockFile": {
+      "type": "object",
+      "required": ["present", "path"],
+      "properties": { "present": { "type": "boolean" }, "path": { "type": "string" } }
+    },
+    "cdcDatasets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["connection", "entity", "connector"],
+        "properties": {
+          "connection": { "type": "string" },
+          "entity": { "type": "string" },
+          "connector": { "type": "string" },
+          "slot": { "type": "string" },
+          "nodeId": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "column": {
+      "type": "object",
+      "required": ["name", "type"],
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "nullable": { "type": "boolean" }
+      }
+    }
   }
 }

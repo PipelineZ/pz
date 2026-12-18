@@ -261,4 +261,9 @@ public static class ManifestJson
     public static Manifest Read(string json) =>
         JsonSerializer.Deserialize(json, PzContractsJsonContext.Default.Manifest)
             ?? throw new JsonException("manifest.json is empty");
+
+    /// <summary>Compact JSON in declaration order, absent members omitted; <c>Write(Read(bytes))</c> equals
+    /// <c>bytes</c> for any manifest written by this method.</summary>
+    public static byte[] Write(Manifest manifest) =>
+        JsonSerializer.SerializeToUtf8Bytes(manifest, PzContractsJsonContext.Default.Manifest);
 }

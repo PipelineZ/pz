@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Pz.Contracts;
@@ -20,6 +21,56 @@ public sealed record Manifest
     /// <summary>The environment-variable names the project asked for while analysed under a permissive
     /// environment, sorted ordinally. Analysis only.</summary>
     [JsonPropertyName("referencedVariables")] public IReadOnlyList<string>? ReferencedVariables { get; init; }
+    /// <summary>The non-builtin connector packages <c>project.yml</c> declares under <c>connectors:</c>, in
+    /// declaration order. Analysis only.</summary>
+    [JsonPropertyName("connectors")] public IReadOnlyList<ManifestConnector>? Connectors { get; init; }
+    /// <summary>Whether <c>pz.lock.json</c> sits next to <c>project.yml</c>; a stat, never a read. Analysis only.</summary>
+    [JsonPropertyName("lockFile")] public ManifestLockFile? LockFile { get; init; }
+    /// <summary>Every dataset read in change-data-capture mode, ordered by connection then entity. Analysis only.</summary>
+    [JsonPropertyName("cdcDatasets")] public IReadOnlyList<ManifestCdcDataset>? CdcDatasets { get; init; }
+}
+
+/// <summary>A declared connector package: <see cref="Id"/> is the NuGet package id.</summary>
+public sealed record ManifestConnector
+{
+    [JsonPropertyName("id")] public string Id { get; init; } = "";
+    [JsonPropertyName("version")] public string Version { get; init; } = "";
+}
+
+/// <summary><see cref="Path"/> is where <c>pz.lock.json</c> is looked for, relative to the project directory.</summary>
+public sealed record ManifestLockFile
+{
+    [JsonPropertyName("present")] public bool Present { get; init; }
+    [JsonPropertyName("path")] public string Path { get; init; } = "";
+}
+
+/// <summary>An entity read with <c>sync_mode: cdc</c>. <see cref="NodeId"/> is the source-load node that reads it.</summary>
+public sealed record ManifestCdcDataset
+{
+    [JsonPropertyName("connection")] public string Connection { get; init; } = "";
+    [JsonPropertyName("entity")] public string Entity { get; init; } = "";
+    [JsonPropertyName("connector")] public string Connector { get; init; } = "";
+    [JsonPropertyName("slot")] public string? Slot { get; init; }
+    [JsonPropertyName("nodeId")] public string? NodeId { get; init; }
+}
+
+/// <summary>A column: a declared contract column, or a bound pipeline output column. <see cref="Type"/> is the
+/// contract or DuckDB type name. <see cref="Nullable"/> is set only when it is known (a contract column declared
+/// <c>not null</c>); null means unknown, never "nullable".</summary>
+public sealed record ManifestColumn
+{
+    [JsonPropertyName("name")] public string Name { get; init; } = "";
+    [JsonPropertyName("type")] public string Type { get; init; } = "";
+    [JsonPropertyName("nullable")] public bool? Nullable { get; init; }
+}
+
+/// <summary>An entity a connection declares: its name, and its <c>columns:</c> contract when it has one (never
+/// values).</summary>
+public sealed record ManifestEntity
+{
+    [JsonPropertyName("name")] public string Name { get; init; } = "";
+    [JsonPropertyName("columnCount")] public int? ColumnCount { get; init; }
+    [JsonPropertyName("columns")] public IReadOnlyList<ManifestColumn>? Columns { get; init; }
 }
 
 /// <summary>One DAG node. <see cref="Kind"/> is <c>source_load</c>, <c>pipeline</c>, <c>check</c> or
@@ -38,6 +89,14 @@ public sealed record ManifestNode
     [JsonPropertyName("entity")] public string? Entity { get; init; }
     [JsonPropertyName("connector")] public string? Connector { get; init; }
     [JsonPropertyName("direction")] public string? Direction { get; init; }
+    /// <summary>The entity's own read options (source-load) or write options (sink-write), with the same
+    /// fail-closed secret rule as <see cref="ManifestConnection.Settings"/>: only options the connector's schema
+    /// declares and does not mark <c>writeOnly</c> (all nested levels), or location keys when it declares none;
+    /// string values have credentials stripped. Keys sorted ordinally. Analysis only.</summary>
+    [JsonPropertyName("options")] public JsonObject? Options { get; init; }
+    /// <summary>The columns this node produces: a pipeline's bound output (set by a schema-binding analysis) or a
+    /// source-load's declared contract. Null when unknown. Analysis only.</summary>
+    [JsonPropertyName("outputSchema")] public IReadOnlyList<ManifestColumn>? OutputSchema { get; init; }
 }
 
 /// <summary>A declared connection. <see cref="Settings"/> holds only location settings as text: an option the
@@ -48,4 +107,8 @@ public sealed record ManifestConnection
     [JsonPropertyName("name")] public string Name { get; init; } = "";
     [JsonPropertyName("connector")] public string Connector { get; init; } = "";
     [JsonPropertyName("settings")] public Dictionary<string, string> Settings { get; init; } = [];
+    /// <summary>The file that declares the connection, relative to the project directory. Analysis only.</summary>
+    [JsonPropertyName("file")] public string? File { get; init; }
+    /// <summary>The entities the connection declares, ordered by name. Analysis only.</summary>
+    [JsonPropertyName("entities")] public IReadOnlyList<ManifestEntity>? Entities { get; init; }
 }
