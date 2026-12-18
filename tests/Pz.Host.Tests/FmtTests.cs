@@ -208,6 +208,21 @@ public sealed class FmtTests : IDisposable
         Assert.True(formatted >= 5, $"only {formatted} projects were formatted");
     }
 
+    [Fact]
+    public void The_templates_are_already_in_house_key_order()
+    {
+        // Their kwarg-versus-YAML spellings stay as written (they demonstrate both), so only key order is asked for.
+        var root = LocalFeed.FindRepoRoot();
+        foreach (var template in Directory.EnumerateDirectories(Path.Combine(root, "templates")))
+        {
+            var copy = Path.Combine(_work, "t-" + Path.GetFileName(template));
+            CopyTree(template, copy);
+            var result = new PzHost().Fmt(copy, new FmtOptions([Path.Combine(copy, "connections.yml")]));
+            Assert.True(result.Ok, template);
+            Assert.True(result.Value!.Clean, $"{Path.GetFileName(template)}: {string.Join(", ", result.Value.Changes.Select(c => c.Diff))}");
+        }
+    }
+
     private static void CopyTree(string from, string to)
     {
         Directory.CreateDirectory(to);
