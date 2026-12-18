@@ -1016,4 +1016,73 @@ public static class PzErrorCode
     /// <c>--upstream</c> and <c>--downstream</c>, an unknown <c>direction</c>, or a negative <c>depth</c>. Next
     /// step: pass one direction and a depth of 1 or more.</summary>
     public const string LineageArgumentInvalid = "PZ0632";
+
+    /// <summary><c>policy.yml</c> is malformed: not YAML, an unknown key at any level, <c>version</c> missing or not 1,
+    /// an environment or actor block that is not a mapping, a <c>run</c> other than none/sandbox/real, a connection
+    /// glob list that is not a list of strings, an <c>approval</c> entry that names no known strategy, or a budget
+    /// that is not a non-negative integer (sizes may end in KiB, MiB or GiB). Every problem in the file is reported
+    /// at once. Next step: fix the named key; a policy file that cannot be read stops every command rather than
+    /// silently allowing everything.</summary>
+    public const string PolicyInvalid = "PZ0620";
+
+    /// <summary>The project's policy for this environment and actor does not allow this kind of run: <c>run: none</c>
+    /// forbids any run, retry, sandbox or state change, and <c>run: sandbox</c> allows only <c>--sandbox</c>. The
+    /// policy narrows what flags and credentials allow and never widens it, and locally the actor is advisory (anyone
+    /// holding the shell can change it), so this guards a cooperating agent, not a hostile one. Next step: run with
+    /// <c>--sandbox</c>, or ask whoever owns policy.yml to change the rule for this environment.</summary>
+    public const string PolicyRunScopeDenied = "PZ0621";
+
+    /// <summary>A node reads or writes through a connection the policy does not permit for this environment and actor
+    /// (<c>connections.read</c> / <c>connections.write</c> globs, where only <c>*</c> is a wildcard and matching is
+    /// case-sensitive), or <c>--env</c> names an environment policy.yml does not list while <c>strict_env: true</c>.
+    /// The message names the connection and the rule. Next step: use a permitted connection, add the connection to
+    /// the rule, or fix the environment name.</summary>
+    public const string PolicyConnectionDenied = "PZ0622";
+
+    /// <summary>The run would do something policy.yml lists under <c>approval</c> (a replace, merge or append write,
+    /// a full refresh, a state rollback or clear, a cdc drop), and no approved plan was given. An approval is a hash
+    /// of the exact effects, so it binds a person's review to what will happen. The message names each strategy and
+    /// the effects hash to approve. Next step: review <c>pz plan --json</c>, then run again with
+    /// <c>--approved-plan &lt;effectsHash&gt;</c> (MCP: <c>approved_plan</c>). A sandbox run never needs approval.</summary>
+    public const string PolicyApprovalRequired = "PZ0623";
+
+    /// <summary>A run wrote more than the policy's <c>budgets.max_rows_written</c> or <c>max_bytes_written</c>, summed
+    /// over every sink of the run. A sink whose write is transactional is aborted before the batch that crosses the
+    /// cap, so nothing past the cap commits; a sink that writes natively or spools is checked after its write and its
+    /// node fails with this code, so such a sink may already have written. Budgets are enforced while the run
+    /// executes, never estimated beforehand. Next step: narrow the selection, raise the budget, or run in a sandbox.</summary>
+    public const string PolicyBudgetExceeded = "PZ0624";
+
+    /// <summary>The approved plan hash does not match the effects this run would have, so the run was refused before
+    /// any source was read or any target touched. The message lists the effects added, removed and changed, by kind
+    /// and node id; it never carries SQL or connection text. An approval covers effects, not data: the same hash may
+    /// write different rows. Next step: run <c>pz plan --json</c> again, review what changed, and approve the new
+    /// hash.</summary>
+    public const string PolicyApprovedPlanMismatch = "PZ0625";
+
+    /// <summary>A staging query or preview touched a column the policy hides from this actor
+    /// (<c>hide_columns</c>, entity-or-output <c>.</c> column globs). A query can rename, join and compute, so a
+    /// hidden column cannot be tracked through one: the query is refused, not masked. Next step: preview the node
+    /// (hidden columns are masked there) or ask for the column to be removed from <c>hide_columns</c>.</summary>
+    public const string PolicyColumnHidden = "PZ0626";
+
+    /// <summary>An agent (the MCP server, or <c>--actor agent</c>) supplied an approved plan hash, but no unexpired,
+    /// unrevoked approval for that hash was recorded by a person with <c>pz approve</c>. The agent can compute a hash
+    /// itself from the plan, so a bare hash proves nothing; the run was refused before any source was read. Next step:
+    /// a person reviews the plan and runs <c>pz approve &lt;hash&gt;</c> in a shell. Locally this stops an agent that has
+    /// no shell from approving its own plan; it is advisory against anyone who does.</summary>
+    public const string PolicyApprovalNotRecorded = "PZ0627";
+
+    /// <summary>Approval commands (<c>pz approve</c>, <c>--list</c>, <c>--revoke</c>) are for a person: they were run as
+    /// the agent actor (<c>--actor agent</c> or <c>PZ_ACTOR=agent</c>), or the hash or duration given was not valid.
+    /// Next step: run the command as a human, in a shell the agent does not control.</summary>
+    public const string PolicyApproveRefused = "PZ0628";
+
+    /// <summary>A source or sink location (<c>root</c>, <c>path</c>, <c>base_dir</c>, <c>data_path</c> or the entity name
+    /// under a root, of localfiles, sqlite, duckdb, ducklake or iceberg) resolves to the project's own <c>.pz</c>
+    /// directory or inside it, where run state, sandboxes and recorded approvals live. Refused for every actor at
+    /// compile, before anything is read or written; <c>..</c> is folded first, so <c>data/../.pz</c> is caught. The
+    /// sandbox's own redirected sink under <c>.pz/sandbox/</c> is made after compilation and is not affected. Next
+    /// step: use another directory (a sibling such as <c>.pzdata/</c> is fine).</summary>
+    public const string LocationInsideProjectState = "PZ0629";
 }

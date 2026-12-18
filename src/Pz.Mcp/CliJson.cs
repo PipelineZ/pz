@@ -39,8 +39,8 @@ public static class CliJson
     /// <summary>`pz plan --json`: the pz_plan envelope plus notices/warnings.</summary>
     public static string Plan(
         IReadOnlyList<PlannedNode> nodes, ExecutionPlan plan,
-        IReadOnlyList<string> notices, IReadOnlyList<PzWarning> warnings) =>
-        VerifyTools.PlanEnvelope(nodes, plan.MemoryBudget.TotalBytes, notices, warnings);
+        IReadOnlyList<string> notices, IReadOnlyList<PzWarning> warnings, Pz.Host.PlanReport? report = null) =>
+        VerifyTools.PlanEnvelope(nodes, plan.MemoryBudget.TotalBytes, notices, warnings, report);
 
     /// <summary>`pz state show --json`: the pz_state envelope. A non-null <paramref name="key"/> keeps
     /// only the entries stored under that key.</summary>

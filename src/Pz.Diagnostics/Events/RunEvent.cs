@@ -8,13 +8,16 @@ namespace Pz.Diagnostics.Events;
 public abstract record RunEvent(DateTimeOffset At, string RunId);
 
 /// <summary><see cref="Mode"/> and <see cref="Slice"/> are additive and absent for a real run: <c>"sandbox"</c> and the
-/// per-source row cap of a sandbox run.</summary>
+/// per-source row cap of a sandbox run. <see cref="ApprovedPlan"/> is additive too.</summary>
 public sealed record RunStartedEvent(DateTimeOffset At, string RunId, string ProjectName, int NodeCount)
     : RunEvent(At, RunId)
 {
     public string? Mode { get; init; }
 
     public long? Slice { get; init; }
+
+    /// <summary>The effects hash an approved plan named (<c>--approved-plan</c>) that this run matched; absent otherwise.</summary>
+    public string? ApprovedPlan { get; init; }
 }
 
 public sealed record NodeStartedEvent(DateTimeOffset At, string RunId, string NodeId, string Kind, string Name)

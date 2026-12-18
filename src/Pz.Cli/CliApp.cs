@@ -13,6 +13,7 @@ public static class CliApp
             "pz — a lightweight, developer-first batch data pipeline engine for SQL-based ETL/ELT, "
             + "powered by DuckDB, that can run anywhere without requiring a data platform");
 
+        PolicyArgs.AddGlobal(root);
         root.Subcommands.Add(InitCommand.Create());
         root.Subcommands.Add(CompileCommand.Create());
         root.Subcommands.Add(RunCommand.Create());
@@ -34,6 +35,7 @@ public static class CliApp
         root.Subcommands.Add(ConnectorTestCommand.Create());
         root.Subcommands.Add(CdcCommand.Create());
         root.Subcommands.Add(CleanCommand.Create());
+        root.Subcommands.Add(ApproveCommand.Create());
         root.Subcommands.Add(StateCommand.Create());
         root.Subcommands.Add(SchemaCommand.Create());
         root.Subcommands.Add(McpCommand.Create());

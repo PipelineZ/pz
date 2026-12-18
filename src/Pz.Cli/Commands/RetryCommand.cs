@@ -33,7 +33,8 @@ internal static class RetryCommand
         command.Options.Add(SharedOptions.LogFormat);
         SharedOptions.AddOtel(command);
         command.Options.Add(SharedOptions.StateUrl);
-        command.SetAction((parseResult, ct) => Execute(
+        command.Options.Add(PolicyArgs.ApprovedPlan);
+        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(failFastOption),
             parseResult.GetValue(SharedOptions.NoLockCheck),
@@ -42,7 +43,7 @@ internal static class RetryCommand
             parseResult.GetValue(SharedOptions.StateUrl),
             parseResult.GetValue(fullRefreshOption),
             ct,
-            parseResult.GetValue(logSqlOption)));
+            parseResult.GetValue(logSqlOption))));
         return command;
     }
 
@@ -129,6 +130,7 @@ internal static class RetryCommand
             FailFast = failFast,
             FullRefresh = fullRefresh,
             LogSql = logSql,
+            ApprovedPlan = PolicyArgs.ApprovedPlanValue,
             Telemetry = otel,
             TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
             TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),

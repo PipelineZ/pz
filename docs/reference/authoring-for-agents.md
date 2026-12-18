@@ -491,6 +491,18 @@ be attempted.
    report, fix, and run it again before any real run. Counts are of the slice, never of the full volume.
    A sandbox is registered under `--allow-run` or `--allow-data`; `sandbox: false` still needs `--allow-run`;
    sample rows (redacted) and `compare: true` (the real sinks' row counts next to the sandbox's) need `--allow-data`.
+   **Policy and approvals.** A project may carry a `policy.yml` that narrows what you may do in this environment.
+   Call `pz_policy` (always available, read-only) before planning: it returns your `run` scope (`none`, `sandbox`,
+   `real`), the connections you may read and write, the strategies that need an approved plan, the columns hidden from
+   you and the budgets. A refusal names a code: PZ0621 (run scope: use `sandbox: true`), PZ0622 (connection), PZ0623
+   (an approved plan is required), PZ0624 (write budget), PZ0626 (hidden column). To run something that needs approval,
+   call `pz_plan`, show its `effects` and `effects_hash` to the person and ask them to run `pz approve <hash>` in their own
+   shell, then run again with `approved_plan` set to that hash: an agent never approves its own plan, and a hash without the
+   person's recorded approval (PZ0627) is refused even when it is correct. Never run `pz approve` yourself (PZ0628). The hash covers the effects (what is written where,
+   with which strategy, which state advances), not the rows. A run whose effects differ from the approved ones is
+   refused (PZ0625) before anything is read. Locally this stops an agent that only has these tools from approving its own plan, but the actor is advisory (a shell
+   can change it or write the approval): policy keeps a cooperating agent inside its limits; it is not a sandbox against a
+   hostile one. px enforces it server-side.
 5. **Look back** — `pz_runs` (always available; `limit`, default 20) lists prior runs, newest first:
    `run_id`, `command`, `status`, `started_at`, `finished_at`, `duration_ms`, and the node counts
    `succeeded`/`failed`/`skipped`/`reused`/`carried_forward`. Metadata only: no rows, no error messages

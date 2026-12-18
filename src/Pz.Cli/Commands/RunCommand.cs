@@ -78,13 +78,14 @@ internal static class RunCommand
         command.Options.Add(sandboxOption);
         command.Options.Add(sliceOption);
         command.Options.Add(compareOption);
+        command.Options.Add(PolicyArgs.ApprovedPlan);
         command.Options.Add(SharedOptions.Select);
         command.Options.Add(SharedOptions.All);
         command.Options.Add(SharedOptions.NoLockCheck);
         command.Options.Add(SharedOptions.LogFormat);
         SharedOptions.AddOtel(command);
         command.Options.Add(SharedOptions.StateUrl);
-        command.SetAction((parseResult, ct) => Execute(
+        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
             parseResult.GetValue(namesArgument) ?? [],
@@ -102,7 +103,7 @@ internal static class RunCommand
             parseResult.GetValue(logSqlOption),
             parseResult.GetValue(sandboxOption),
             parseResult.GetValue(sliceOption),
-            parseResult.GetValue(compareOption)));
+            parseResult.GetValue(compareOption))));
         return command;
     }
 
@@ -222,7 +223,8 @@ internal static class RunCommand
 
         var sink = new RunMessageSink(logFormat, runtimeNotices: null);
         var open = new PzHost().Open(
-            projectDir, new OpenOptions(overrides, OnMessage: sink.Handle, StateUrl: stateUrlRaw, RecordPhases: true));
+            projectDir, new OpenOptions(overrides, OnMessage: sink.Handle, StateUrl: stateUrlRaw, RecordPhases: true,
+                Environment: PolicyArgs.EnvValue, Actor: PolicyArgs.ActorValue));
         if (open.Usage is { } usage)
         {
             Console.Error.WriteLine($"error: {usage}");
@@ -258,6 +260,7 @@ internal static class RunCommand
             Mode = sandbox ? RunMode.Sandbox : RunMode.Run,
             Slice = slice,
             Samples = sandbox,
+            ApprovedPlan = PolicyArgs.ApprovedPlanValue,
             Compare = compare,
             Telemetry = otel,
             TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
@@ -359,7 +362,8 @@ internal static class RunCommand
         }
 
         var open = new PzHost().Open(
-            projectDir, new OpenOptions(overrides, OnMessage: sink.Handle, StateUrl: stateUrlRaw));
+            projectDir, new OpenOptions(overrides, OnMessage: sink.Handle, StateUrl: stateUrlRaw,
+                Environment: PolicyArgs.EnvValue, Actor: PolicyArgs.ActorValue));
         if (open.Usage is { } usage)
         {
             Console.Error.WriteLine($"error: {usage}");

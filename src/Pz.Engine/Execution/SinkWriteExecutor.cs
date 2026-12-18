@@ -216,6 +216,7 @@ public sealed class SinkWriteExecutor : INodeExecutor
                 File.Move(move.TempPath, move.FinalPath, overwrite: true);
             }
 
+            ctx.WriteBudget?.Reserve(nativeRows, 0, def.Output.Name);
             PzMeters.RowsMoved.Add(nativeRows, NodeMetricTags.Kind[NodeKind.SinkWrite]);
             // Ops: universal tier only -- the native tier never routes through a .NET gate.
             return new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Success, nativeRows, TimeSpan.Zero, null);
@@ -237,6 +238,7 @@ public sealed class SinkWriteExecutor : INodeExecutor
             var spooled = await SpoolWrite.RunAsync(ctx, node.Id.Value, relation, spool,
                 files => spooling.CommitSpoolAsync(stamped, files, ct).AsTask(), ct).ConfigureAwait(false);
             writeStage.SetRows(spooled.RowsWritten);
+            ctx.WriteBudget?.Reserve(spooled.RowsWritten, 0, def.Output.Name);
             PzMeters.RowsMoved.Add(spooled.RowsWritten, NodeMetricTags.Kind[NodeKind.SinkWrite]);
             return new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Success, spooled.RowsWritten, TimeSpan.Zero, null);
         }
@@ -445,6 +447,9 @@ public sealed class SinkWriteExecutor : INodeExecutor
                             {
                                 var writeStart = stall.Timestamp;
                                 inFlightRows = batch.Length;
+                                // Before the batch reaches the sink: the abort below then discards a transactional
+                                // sink's write, so nothing past the cap commits.
+                                ctx.WriteBudget?.Reserve(batch.Length, batch.ApproximateSize(), def.Output.Name);
                                 try
                                 {
                                     await session.WriteBatchAsync(batch, ct).ConfigureAwait(false);

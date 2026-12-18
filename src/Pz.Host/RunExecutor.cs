@@ -12,6 +12,7 @@ using Pz.DuckDb;
 using Pz.Engine.Artifacts;
 using Pz.Engine.Dispatch;
 using Pz.Engine.Events;
+using Pz.Host.Policy;
 using Pz.Engine.Execution;
 using Pz.Engine.Planning;
 using Pz.Engine.Preview;
@@ -63,6 +64,9 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
                     [EngineFailureMapper.Map(ex)]);
         }
     }
+
+    private WriteBudget? writeBudget;
+    private PolicyScope? policyScope;
 
     private async Task<HostResult<RunOutcome>> PrepareAndRunAsync(
         ProjectSession session, CompiledProject compiled, RunRequest request, RunObserver? observer,
@@ -150,6 +154,15 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
                 }
             }
         }
+
+        if (PlanGate.Check(session, fullDag, selection, request) is { Count: > 0 } gateErrors)
+        {
+            return Result(new RunOutcome(null, RunExit.Refused, null, []), gateErrors);
+        }
+
+        // Counts what a real run hands to its sinks; a sandbox writes nothing real and a test writes nothing.
+        writeBudget = request.Mode == RunMode.Run ? PlanGate.BudgetOf(session.Policy) : null;
+        policyScope = session.Policy;
 
         return await ExecuteRunCoreAsync(
             project, fullDag, session.ProjectDir, selection, request.FailFast, request.NoLockCheck, ct,
@@ -331,7 +344,8 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // plan.json describes the last `pz run`/`pz plan`; nothing in a test reads it, so a test leaves it alone.
         if (policy.WritePlanJson)
         {
-            PlanWriter.Write(plan, Path.Combine(projectDir, ".pz", "target"));
+            PlanWriter.Write(plan, Path.Combine(projectDir, ".pz", "target"),
+                EffectCalculator.Items(fullDag.Nodes.Where(n => n.Kind != NodeKind.Check)));
         }
 
         // SnapshotRunEvents keeps its first-class callback position (registered directly, never only a
@@ -349,7 +363,8 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             onWarning: Advisory);
         var bus = new RunEventBus();
         var publisher = new RunEventPublisher(bus, runId, TimeProvider.System, phases,
-            policy.RedirectSinks ? "sandbox" : null, policy.SliceRows);
+            policy.RedirectSinks ? "sandbox" : null, policy.SliceRows,
+            request.ApprovedPlan is { } approvedPlan ? PlanGate.Normalize(approvedPlan) : null);
         var events = new CompositeRunEvents(snapshotEvents, publisher);
         connectorLog.Events = events;
 
@@ -416,6 +431,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             Profile = project.Profile,
             LogSql = logSql,
             SourceSliceRows = policy.SliceRows,
+            WriteBudget = writeBudget,
             SandboxGuard = policy.RedirectSinks
                 ? new SandboxSinkGuard(Path.Combine(projectDir, ".pz", RunPaths.SandboxRoot))
                 : null,
@@ -540,7 +556,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
                 report = await BuildAndWriteReportAsync(
                     new ChangeReportInputs(runId, project.Name, declaredDag, result.Nodes, duck, registry, plan,
                         backends, policy.SliceRows!.Value, request.Samples, project.Engine.ForceUniversal,
-                        TimeProvider.System.GetUtcNow()),
+                        TimeProvider.System.GetUtcNow(), policyScope),
                     paths, result, bus, request.Compare, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pz.Contracts;
 using Pz.Core.Artifacts;
 using Pz.Engine.Planning;
 
@@ -8,14 +9,16 @@ namespace Pz.Engine.Artifacts;
 /// caller's responsibility (ExecutionPlan preserves it), fixed field order, LF, final newline.</summary>
 public static class PlanWriter
 {
-    public static void Write(ExecutionPlan plan, string targetDir)
+    /// <summary>Writes plan.json. <paramref name="effects"/>, when given, adds the <c>effects</c> and
+    /// <c>effectsHash</c> fields (see <see cref="EffectsHasher"/>) after everything else.</summary>
+    public static void Write(ExecutionPlan plan, string targetDir, IReadOnlyList<ChangeEffectItem>? effects = null)
     {
         Directory.CreateDirectory(targetDir);
         var path = Path.Combine(targetDir, "plan.json");
-        AtomicFile.Write(path, stream => WriteTo(stream, plan));
+        AtomicFile.Write(path, stream => WriteTo(stream, plan, effects));
     }
 
-    private static void WriteTo(Stream stream, ExecutionPlan plan)
+    private static void WriteTo(Stream stream, ExecutionPlan plan, IReadOnlyList<ChangeEffectItem>? effects)
     {
         using (var writer = new Utf8JsonWriter(stream, StableJsonWriter.Options))
         {
@@ -61,6 +64,33 @@ public static class PlanWriter
             // rather than introducing a second convention inside one block.
             writer.WriteString("duckdbThreadsDisclaimer", plan.MemoryBudget.DuckDbThreadsDisclaimer);
             writer.WriteEndObject();
+
+            // Additive and last: what a full run of this project would do to the world, and the hash an approval
+            // names. Item text is content-addressed ids, targets and strategies -- never SQL or connection values.
+            if (effects is not null)
+            {
+                writer.WriteStartArray("effects");
+                foreach (var item in EffectsHasher.Sorted(effects))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("kind", item.Kind);
+                    writer.WriteString("nodeId", item.NodeId);
+                    writer.WriteString("target", item.Target);
+                    if (item.Strategy is { } strategy) { writer.WriteString("strategy", strategy); }
+                    if (item.MergeKeys is { } keys)
+                    {
+                        writer.WriteStartArray("mergeKeys");
+                        foreach (var key in keys) { writer.WriteStringValue(key); }
+                        writer.WriteEndArray();
+                    }
+
+                    if (item.Duplicates is { } duplicates) { writer.WriteString("duplicates", duplicates); }
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndArray();
+                writer.WriteString("effectsHash", EffectsHasher.Hash(effects));
+            }
 
             writer.WriteEndObject();
         }

@@ -8,6 +8,7 @@ using Pz.Engine.Execution;
 using Pz.Engine.Planning;
 using Pz.Engine.Preview;
 using Pz.Engine.State;
+using Pz.Host.Policy;
 
 namespace Pz.Host;
 
@@ -17,7 +18,7 @@ namespace Pz.Host;
 internal sealed record ChangeReportInputs(
     string RunId, string ProjectName, CompiledDag RealDag, IReadOnlyList<NodeResult> Results, IDuckSession Duck,
     ConnectorRegistry Registry, ExecutionPlan Plan, StateStores State, long Slice, bool Samples, bool ForceUniversal,
-    DateTimeOffset At);
+    DateTimeOffset At, PolicyScope? Policy = null);
 
 /// <summary>Builds the change report of a sandbox run: what the real run would write, advance and record, observed
 /// from the sandbox run's own results and staging. It reads, never writes: state is consulted through the read side
@@ -42,7 +43,6 @@ internal static class ChangeReportBuilder
         var sinkSchemas = new List<ChangeSinkSchema>();
         var samples = new List<ChangeSample>();
         var edges = new List<ChangePlanEdge>();
-        var hashInputs = new List<ChangeEffectItem>();
         foreach (var node in sinks)
         {
             var def = (SinkOutputDef)node.Definition;
@@ -64,15 +64,6 @@ internal static class ChangeReportBuilder
                 Sliced = true,
                 SandboxPath = $"{runDir}/{SandboxRun.DatabaseFile}#{SandboxRun.TableName(def)}",
                 Status = StatusName(result),
-            });
-            hashInputs.Add(new ChangeEffectItem
-            {
-                Kind = "sink_write",
-                NodeId = node.Id.Value,
-                Target = $"{def.Sink.Name}/{def.Output.Name}",
-                Strategy = def.Output.Mode,
-                MergeKeys = merging ? def.Output.Keys : null,
-                Duplicates = def.Output.Duplicates,
             });
 
             var relation = StagingNames.ForSinkInput(def.Output.Input);
@@ -114,7 +105,6 @@ internal static class ChangeReportBuilder
                     To = candidate?.Value,
                     Sliced = true,
                 };
-                hashInputs.Add(new ChangeEffectItem { Kind = "watermark_advance", NodeId = node.Id.Value, Target = key });
                 stateOps.Add(new ChangeStateOp { Op = "watermark_advance", Target = key, WouldApply = candidate is not null });
             }
 
@@ -122,7 +112,6 @@ internal static class ChangeReportBuilder
             {
                 var key = WatermarkStore.Key(def.Source.Name, def.Dataset.Name);
                 cdcSources.Add(name);
-                hashInputs.Add(new ChangeEffectItem { Kind = "sync_advance", NodeId = node.Id.Value, Target = key });
                 stateOps.Add(new ChangeStateOp { Op = "sync_advance", Target = key, WouldApply = true });
             }
 
@@ -210,8 +199,7 @@ internal static class ChangeReportBuilder
                 Sinks = sinkEffects,
                 Sources = sourceEffects,
                 StateOps = [.. stateOps.OrderBy(o => o.Op, StringComparer.Ordinal).ThenBy(o => o.Target, StringComparer.Ordinal)],
-                HashInputs = [.. hashInputs
-                    .OrderBy(i => i.Kind, StringComparer.Ordinal).ThenBy(i => i.NodeId, StringComparer.Ordinal)],
+                HashInputs = [.. EffectCalculator.Items(input.RealDag.Nodes)],
             },
             Schema = new ChangeSchema { Sinks = sinkSchemas },
             Data = new ChangeData
@@ -318,7 +306,8 @@ internal static class ChangeReportBuilder
             .Select(n => ((PipelineDef)n.Definition).RedactedColumns)
             .FirstOrDefault() ?? [];
         var (columns, rows) = await PreviewSampler
-            .SampleAsync(input.Duck, relation, marks, SampleRows, ct).ConfigureAwait(false);
+            .SampleAsync(input.Duck, relation, marks, PolicyData.Limit(input.Policy, SampleRows), ct,
+                PolicyData.Hidden(input.Policy), def.Output.Input).ConfigureAwait(false);
         return new ChangeSample
         {
             Output = def.Output.Name,

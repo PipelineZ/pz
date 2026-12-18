@@ -7,6 +7,7 @@ using Pz.Core.Validation;
 using Pz.Engine.Artifacts;
 using Pz.Engine.Execution;
 using Pz.Engine.State;
+using Pz.Host.Policy;
 using Pz.Mcp;
 
 namespace Pz.Cli.Commands;
@@ -280,8 +281,9 @@ internal static class StateCommand
         command.Options.Add(reason);
         command.Options.Add(dryRun);
         command.Options.Add(yes);
+        command.Options.Add(PolicyArgs.ApprovedPlan);
         command.Arguments.Add(keyArgument);
-        command.SetAction(parseResult => Write(
+        command.SetAction(parseResult => PolicyArgs.With(parseResult, () => Write(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             StateEditAction.Rollback,
             parseResult.GetValue(keyArgument),
@@ -290,7 +292,7 @@ internal static class StateCommand
             parseResult.GetValue(reason),
             parseResult.GetValue(dryRun),
             parseResult.GetValue(yes),
-            TimeProvider.System));
+            TimeProvider.System)));
         return command;
     }
 
@@ -326,8 +328,9 @@ internal static class StateCommand
         command.Options.Add(reason);
         command.Options.Add(dryRun);
         command.Options.Add(yes);
+        command.Options.Add(PolicyArgs.ApprovedPlan);
         command.Arguments.Add(keyArgument);
-        command.SetAction(parseResult => Write(
+        command.SetAction(parseResult => PolicyArgs.With(parseResult, () => Write(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             StateEditAction.Set,
             parseResult.GetValue(keyArgument),
@@ -338,7 +341,7 @@ internal static class StateCommand
             parseResult.GetValue(yes),
             TimeProvider.System,
             cursor: parseResult.GetValue(cursorOption),
-            type: parseResult.GetValue(typeOption)));
+            type: parseResult.GetValue(typeOption))));
         return command;
     }
 
@@ -358,8 +361,9 @@ internal static class StateCommand
         command.Options.Add(reason);
         command.Options.Add(dryRun);
         command.Options.Add(yes);
+        command.Options.Add(PolicyArgs.ApprovedPlan);
         command.Arguments.Add(keyArgument);
-        command.SetAction(parseResult => Write(
+        command.SetAction(parseResult => PolicyArgs.With(parseResult, () => Write(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             StateEditAction.Clear,
             parseResult.GetValue(keyArgument),
@@ -368,7 +372,7 @@ internal static class StateCommand
             parseResult.GetValue(reason),
             parseResult.GetValue(dryRun),
             parseResult.GetValue(yes),
-            TimeProvider.System));
+            TimeProvider.System)));
         return command;
     }
 
@@ -410,6 +414,16 @@ internal static class StateCommand
                 "pz state rollback needs --to-run <id> — pick one from pz state show <key>");
         }
 
+        // Policy: a state change is real, so it needs a run scope of `real`, and rollback/clear are approvals of their
+        // own effect (state_op). Refused before any state is read.
+        var policy = StatePolicy.Evaluate(
+            projectDir, PolicyArgs.EnvValue, PolicyArgs.ActorValue, Verb(action), key, PolicyArgs.ApprovedPlanValue);
+        if (policy.Errors.Count > 0)
+        {
+            SharedInputHelpers.WriteErrors(policy.Errors);
+            return ExitCodes.ConfigError;
+        }
+
         // Guard 1: KeyedJsonStateStore.Set is a read-modify-write with no compare-and-swap, so a
         // live run's advancement would silently overwrite this edit the moment it commits.
         if (LiveRunId(projectDir) is { } liveRun)
@@ -444,6 +458,11 @@ internal static class StateCommand
 
         if (dryRun)
         {
+            if (policy.HasPolicy)
+            {
+                Console.WriteLine($"{prefix}effects: {policy.EffectsHash}");
+            }
+
             return ExitCodes.Ok;
         }
 

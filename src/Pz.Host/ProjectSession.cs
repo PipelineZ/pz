@@ -12,6 +12,7 @@ using Pz.Engine.Artifacts;
 using Pz.Engine.Dispatch;
 using Pz.Engine.Planning;
 using Pz.Engine.Validation;
+using Pz.Host.Policy;
 using Pz.PackageManagement.Hosting;
 
 namespace Pz.Host;
@@ -23,14 +24,17 @@ namespace Pz.Host;
 /// <c>--state-url</c>: it outranks project.yml's <c>state:</c> block and every inherited <c>PZ_STATE_*</c>
 /// variable (a malformed one is <see cref="HostResult{T}.Usage"/>). <see cref="RecordPhases"/> makes the session
 /// time its own load and compile, for the run that adopts them (`pz run`); without it a run's load and compile
-/// are not timed.</summary>
+/// are not timed. <see cref="Environment"/> and <see cref="Actor"/> choose the rules of policy.yml that apply (see
+/// <see cref="PolicyScopes"/>); a malformed policy.yml is an error of Open, never a silent allow-all.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record OpenOptions(
     IReadOnlyDictionary<string, object?>? VarOverrides = null,
     Func<PzError, PzError>? RewriteLoadError = null,
     Action<HostMessage>? OnMessage = null,
     string? StateUrl = null,
-    bool RecordPhases = false);
+    bool RecordPhases = false,
+    string? Environment = null,
+    Pz.Core.Policy.PolicyActor? Actor = null);
 
 /// <summary><see cref="Anchor"/> applies the project-directory anchor before compiling (what `pz plan` does):
 /// every node carries its connection's config, so a caller that opens connectors from the DAG needs the anchor
@@ -56,7 +60,8 @@ public sealed record ValidationReport(
 /// effective set exactly as `pz run` would (see <see cref="RunSelection"/>), without gating a bare
 /// multi-flow project.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
-public sealed record PlanOptions(string[]? Names = null, string? Select = null, bool All = false, bool NoLockCheck = false);
+public sealed record PlanOptions(
+    string[]? Names = null, string? Select = null, bool All = false, bool NoLockCheck = false, bool FullRefresh = false);
 
 /// <summary><see cref="Plan"/> always covers the full project; <see cref="Rows"/> is the part a selection
 /// narrows it to, and <see cref="FilteredBySelection"/> says whether one did. <see cref="Project"/> is the
@@ -64,7 +69,20 @@ public sealed record PlanOptions(string[]? Names = null, string? Select = null, 
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record PlanReport(
     PzProject Project, CompiledDag FullDag, ExecutionPlan Plan, IReadOnlyList<PlannedNode> Rows,
-    bool FilteredBySelection);
+    bool FilteredBySelection)
+{
+    /// <summary>What the effective selection would do to the world (see <see cref="EffectCalculator"/>), derived from the
+    /// compiled DAG; nothing executed.</summary>
+    public IReadOnlyList<Pz.Contracts.ChangeEffectItem> Effects { get; init; } = [];
+
+    /// <summary><c>sha256:</c> of <see cref="Effects"/> (see <see cref="Pz.Contracts.EffectsHasher"/>): what an approval
+    /// of this plan names.</summary>
+    public string EffectsHash { get; init; } = string.Empty;
+
+    /// <summary>What policy.yml says about running this plan as the session's actor; empty when it allows, or when there
+    /// is no policy.</summary>
+    public IReadOnlyList<PolicyDecision> PolicyDecisions { get; init; } = [];
+}
 
 /// <summary>One loaded project and everything derived from it. Holds no unmanaged resource: the run lock, the
 /// staging database and the connector hosts live exactly as long as a <see cref="RunAsync"/> call, so
@@ -91,6 +109,10 @@ public sealed class ProjectSession : IAsyncDisposable
 
     internal PzHost Host => _host;
 
+    /// <summary>The environment, actor and rules policy.yml selected for this session
+    /// (<see cref="PolicyScope.None"/> when the project has no policy).</summary>
+    public PolicyScope Policy { get; internal init; } = PolicyScope.None;
+
     internal Action<HostMessage>? OnMessage => _onMessage;
 
     /// <summary>The clock that timed this session's load and compile, when it was opened with
@@ -101,6 +123,9 @@ public sealed class ProjectSession : IAsyncDisposable
     public PzProject Project { get; }
 
     public string ProjectDir { get; }
+
+    /// <summary>The host's clock, for the plan gate's approval expiry.</summary>
+    internal TimeProvider Time => _host.Time;
 
     /// <summary>Snapshots every environment variable visible to this process into a string-to-string map: a
     /// plain foreach, last value wins per key (not a LINQ <c>ToDictionary</c>, which throws on the duplicate
@@ -160,6 +185,11 @@ public sealed class ProjectSession : IAsyncDisposable
                 };
                 using var sqlAst = new DuckDbSqlAstReader();
                 dag = DagCompiler.Compile(project, renderCtx, notices, sqlAst);
+            }
+
+            if (ProtectedPaths.FindInsideProjectState(dag, ProjectDir) is { Count: > 0 } inside)
+            {
+                return (null, [], inside, false);
             }
 
             var messages = new List<HostMessage>();
@@ -316,8 +346,17 @@ public sealed class ProjectSession : IAsyncDisposable
                     RunOrchestrator.EffectiveNodeIds(runDag, selection))
                 .ConfigureAwait(false);
             var rows = selection is null ? plan.Nodes : [.. plan.Nodes.Where(n => selection.Contains(n.Id))];
+            var effective = RunOrchestrator.EffectiveNodeIds(runDag, selection);
+            IReadOnlyList<DagNode> effectiveNodes = [.. runDag.Nodes.Where(n => effective is null || effective.Contains(n.Id))];
+            var effects = EffectCalculator.Items(effectiveNodes, options.FullRefresh);
             return new HostResult<PlanReport>(
-                new PlanReport(project, fullDag, plan, rows, selection is not null), [], messages);
+                new PlanReport(project, fullDag, plan, rows, selection is not null)
+                {
+                    Effects = effects,
+                    EffectsHash = EffectsHasher.Hash(effects),
+                    PolicyDecisions = EffectCalculator.Decide(Policy, PolicyOperation.Run, effectiveNodes, effects),
+                },
+                [], messages);
         }
         catch (PzValidationException ex)
         {
@@ -390,7 +429,8 @@ public sealed class ProjectSession : IAsyncDisposable
         ManifestWriter.Write(compiled.Dag, nodes, compiled.Project, TargetDir);
 
     /// <summary>Writes <c>.pz/target/plan.json</c>: always the full-project plan.</summary>
-    public void WritePlan(PlanReport report) => PlanWriter.Write(report.Plan, TargetDir);
+    public void WritePlan(PlanReport report) =>
+        PlanWriter.Write(report.Plan, TargetDir, EffectCalculator.Items(report.FullDag.Nodes.Where(n => n.Kind != NodeKind.Check)));
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 

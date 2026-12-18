@@ -24,6 +24,10 @@ internal static class PlanCommand
     {
         var projectOption = new Option<string?>("--project") { Description = "Project directory (default: current directory)" };
         var varsOption = new Option<string?>("--vars") { Description = "JSON object of var overrides" };
+        var fullRefreshOption = new Option<bool>("--full-refresh")
+        {
+            Description = "Plan the effects of `pz run --full-refresh` (stored watermarks and sync state ignored), so the hash to approve matches that run",
+        };
         var namesArgument = new Argument<string[]>("names")
         {
             Description = "Flow name(s): filter the printed table to each node plus every ancestor and descendant",
@@ -40,7 +44,8 @@ internal static class PlanCommand
         command.Options.Add(SharedOptions.All);
         command.Options.Add(SharedOptions.NoLockCheck);
         command.Options.Add(SharedOptions.Json);
-        command.SetAction((parseResult, ct) => Execute(
+        command.Options.Add(fullRefreshOption);
+        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
             parseResult.GetValue(namesArgument) ?? [],
@@ -48,13 +53,14 @@ internal static class PlanCommand
             parseResult.GetValue(SharedOptions.All),
             parseResult.GetValue(SharedOptions.NoLockCheck),
             ct,
-            parseResult.GetValue(SharedOptions.Json)));
+            parseResult.GetValue(SharedOptions.Json),
+            parseResult.GetValue(fullRefreshOption))));
         return command;
     }
 
     internal static async Task<int> Execute(
         string projectDir, string? varsJson, string[] names, string? select, bool all,
-        bool noLockCheck, CancellationToken ct, bool json = false)
+        bool noLockCheck, CancellationToken ct, bool json = false, bool fullRefresh = false)
     {
         // Under --json nothing is printed but the one envelope: warnings and notes ride it, and only the
         // registry's advisories go to stderr as they happen.
@@ -91,14 +97,15 @@ internal static class PlanCommand
         try
         {
             var opened = new PzHost().Open(projectDir, new OpenOptions(
-                SharedInputHelpers.ParseVars(varsJson), OnMessage: Print));
+                SharedInputHelpers.ParseVars(varsJson), OnMessage: Print,
+                Environment: PolicyArgs.EnvValue, Actor: PolicyArgs.ActorValue));
             if (!opened.Ok)
             {
                 return Fail(Pz.Host.DiagnosticMapper.ToErrors(opened.Errors), opened.IsFatal);
             }
 
             await using var session = opened.Value!;
-            var planned = await session.PlanAsync(new PlanOptions(names, select, all, noLockCheck), ct);
+            var planned = await session.PlanAsync(new PlanOptions(names, select, all, noLockCheck, fullRefresh), ct);
             if (!planned.Ok)
             {
                 return Fail(Pz.Host.DiagnosticMapper.ToErrors(planned.Errors), planned.IsFatal);
@@ -127,7 +134,7 @@ internal static class PlanCommand
                 }
 
                 session.WritePlan(report);
-                SharedInputHelpers.WriteJson(CliJson.Plan(rows, plan, compileNotices, fullDag.Warnings));
+                SharedInputHelpers.WriteJson(CliJson.Plan(rows, plan, compileNotices, fullDag.Warnings, report));
                 return ExitCodes.Ok;
             }
 
@@ -147,6 +154,16 @@ internal static class PlanCommand
             }
 
             Console.WriteLine(FormatBudgetLine(plan.MemoryBudget));
+            if (session.Policy.HasPolicy)
+            {
+                // Only a project with a policy.yml gets these lines, so every other project's output is unchanged.
+                Console.WriteLine($"effects: {report.EffectsHash} ({session.Policy.Label})");
+                foreach (var decision in report.PolicyDecisions)
+                {
+                    Console.WriteLine($"policy: {decision.Code} {decision.Subject} -- {decision.Rule}; {decision.Next}");
+                }
+            }
+
             // The budget line above is a ceiling on what pz+DuckDB may hold, not a promise the workload
             // fits inside duckdb.memory_limit. Printed as its own `note:` line rather than folded into
             // the budget line, whose shape output assertions pin.

@@ -40,9 +40,10 @@ internal static class McpCommand
         command.Options.Add(projectOption);
         command.Options.Add(allowRunOption);
         command.Options.Add(allowDataOption);
-        command.SetAction((parseResult, ct) => Execute(
+        // The server is always the agent actor, whatever --actor or PZ_ACTOR say; --env / PZ_ENV pick the rules.
+        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
-            parseResult.GetValue(allowRunOption), ct, parseResult.GetValue(allowDataOption)));
+            parseResult.GetValue(allowRunOption), ct, parseResult.GetValue(allowDataOption))));
         command.Subcommands.Add(CreateInit());
         return command;
     }
@@ -290,7 +291,8 @@ internal static class McpCommand
     {
         await using var server = McpServer.Create(
             new StdioServerTransport("pz"),
-            PzMcpServer.CreateOptions(projectDir, new PzHost(), allowRun, allowData: allowData));
+            PzMcpServer.CreateOptions(
+                projectDir, new PzHost(new HostOptions { Environment = PolicyArgs.EnvValue }), allowRun, allowData: allowData));
         await server.RunAsync(ct);
         return ExitCodes.Ok;
     }
