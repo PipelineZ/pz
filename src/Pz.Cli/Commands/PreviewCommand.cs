@@ -98,7 +98,7 @@ internal static partial class PreviewCommand
                     { Policy = policy.Value }, ct)
                 : await host.PreviewRunAsync(
                     args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
-                    args.RunId, args.Node, args.Limit, ct, policy.Value);
+                    args.RunId, args.Node, args.Limit, Pz.Engine.Preview.ActorKind.Human, ct, policy.Value);
             if (!outcome.Ok)
             {
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(outcome.Errors[0]),

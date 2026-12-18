@@ -73,7 +73,7 @@ internal static partial class StagingCommand
 
             var outcome = await host.QueryStagingAsync(
                 args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
-                args.RunId, args.Sql!, args.Limit, refuseRedactedRuns: false, ct, policy.Value);
+                args.RunId, args.Sql!, args.Limit, refuseRedactedRuns: false, Pz.Engine.Preview.ActorKind.Human, ct, policy.Value);
             if (!outcome.Ok)
             {
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(outcome.Errors[0]), ExitCodes.ConfigError);

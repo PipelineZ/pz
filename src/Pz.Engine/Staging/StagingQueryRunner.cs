@@ -26,8 +26,11 @@ public static class StagingQueryRunner
     /// <param name="refuseRedactedRuns">Refuses (PZ0612) a run in which any node has a redacted column, or whose
     /// preview index cannot say: the MCP tool sets it, because a query cannot honour marks and an agent must never
     /// see a column the operator marked. The CLI verb leaves it off, keeping its documented behaviour.</param>
+    /// <param name="actor">With <see cref="ActorKind.Ai"/>, a column marked <c>pii: true</c> counts like a redacted
+    /// one: the run is refused when <paramref name="refuseRedactedRuns"/> is set, because a query cannot mask it.</param>
     public static async Task<StagingQueryResult> RunAsync(string runDir, string? runId, string sql, int limit,
-        CancellationToken ct, bool refuseRedactedRuns = false, IReadOnlyList<string>? hide = null)
+        CancellationToken ct, bool refuseRedactedRuns = false, ActorKind actor = ActorKind.Human,
+        IReadOnlyList<string>? hide = null)
     {
         if (!Directory.Exists(runDir))
         {
@@ -59,7 +62,7 @@ public static class StagingQueryRunner
         {
             if (refuseRedactedRuns)
             {
-                var redacted = await PreviewIndex.RedactedNodesAsync(duck, ct).ConfigureAwait(false);
+                var redacted = await PreviewIndex.RedactedNodesAsync(duck, ct, includePii: actor == ActorKind.Ai).ConfigureAwait(false);
                 if (redacted is null)
                 {
                     throw Redacted("this run has no preview index (it was written by an older pz), so pz cannot " +
@@ -68,7 +71,7 @@ public static class StagingQueryRunner
 
                 if (redacted.Count > 0)
                 {
-                    throw Redacted($"node(s) {string.Join(", ", redacted.Select(n => $"'{n}'"))} have redacted columns, " +
+                    throw Redacted($"node(s) {string.Join(", ", redacted.Select(n => $"'{n}'"))} have redacted or pii columns, " +
                         "and a query cannot mask them", null);
                 }
             }

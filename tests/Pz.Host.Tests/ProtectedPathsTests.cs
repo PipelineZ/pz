@@ -43,8 +43,14 @@ public sealed class ProtectedPathsTests : IDisposable
     public void A_root_inside_dot_pz_is_refused(string connection) => AssertRefused(Compile(connection));
 
     [Fact]
-    public void An_entity_name_that_climbs_into_dot_pz_is_refused() =>
-        AssertRefused(Compile("  root: out\n", entity: "../.pz/approvals/x"));
+    public void An_entity_name_that_climbs_into_dot_pz_is_refused()
+    {
+        // The entity-name grammar already refuses an empty dotted segment (PZ0344) before the location is resolved.
+        var result = Compile("  root: out\n", entity: "../.pz/approvals/x");
+        Assert.False(result.Ok);
+        Assert.Contains(result.Errors, e => e.Code is PzErrorCode.LocationInsideProjectState or "PZ0344");
+        Assert.True(Pz.Core.Validation.ProtectedPaths.Inside(_dir, Path.Combine("out", "..", ".pz", "approvals", "x")));
+    }
 
     [Fact]
     public void A_path_kwarg_inside_dot_pz_is_refused() =>

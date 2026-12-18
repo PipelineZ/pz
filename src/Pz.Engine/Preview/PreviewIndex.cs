@@ -7,9 +7,27 @@ using Pz.Engine.Execution;
 
 namespace Pz.Engine.Preview;
 
+/// <summary>Who is looking at the values. <c>redact: true</c> hides a column from everyone; <c>pii: true</c> from
+/// <see cref="Ai"/> only: a person at the CLI sees it, an agent behind MCP does not.</summary>
+public enum ActorKind
+{
+    Human,
+    Ai,
+}
+
 /// <summary>A node <c>pz preview</c> can sample from a run: its staging relation and the redaction marks
-/// the run was compiled with.</summary>
-public sealed record PreviewTarget(string Node, string Relation, IReadOnlyList<string> RedactedColumns);
+/// the run was compiled with. <see cref="PiiColumns"/> are the columns marked <c>pii: true</c>.</summary>
+public sealed record PreviewTarget(string Node, string Relation, IReadOnlyList<string> RedactedColumns)
+{
+    public IReadOnlyList<string> PiiColumns { get; init; } = [];
+
+    /// <summary>The columns whose values <paramref name="actor"/> must not see: every redacted column, and for an
+    /// AI actor the pii ones too.</summary>
+    public IReadOnlyList<string> MaskedFor(ActorKind actor) => Mask(RedactedColumns, PiiColumns, actor);
+
+    public static IReadOnlyList<string> Mask(IReadOnlyList<string> redacted, IReadOnlyList<string> pii, ActorKind actor) =>
+        actor == ActorKind.Ai && pii.Count > 0 ? [.. redacted.Concat(pii).Distinct(StringComparer.OrdinalIgnoreCase)] : redacted;
+}
 
 /// <summary>What the index says about one node name. <see cref="IndexPresent"/> is false for a staging
 /// file written before the index existed (an older pz).</summary>
@@ -42,10 +60,14 @@ public static class PreviewIndex
             switch (node.Kind)
             {
                 case NodeKind.SourceLoad:
-                    nodes.Add(NodeRow(node.Name, ((SourceDatasetDef)node.Definition).Dataset.RedactedColumns));
+                    var source = (SourceDatasetDef)node.Definition;
+                    nodes.Add(NodeRow(node.Name, source.Dataset.RedactedColumns,
+                        IntentRules.PiiColumns(source.Source, source.Dataset)));
                     break;
                 case NodeKind.Pipeline:
-                    nodes.Add(NodeRow(node.Name, ((PipelineDef)node.Definition).RedactedColumns));
+                    var pipeline = (PipelineDef)node.Definition;
+                    nodes.Add(NodeRow(node.Name, pipeline.RedactedColumns,
+                        [.. pipeline.ColumnIntents.Where(c => c.Pii).Select(c => c.Name)]));
                     break;
                 case NodeKind.Check:
                     excluded.Add(ExcludedRow(node.Name, "check"));
@@ -61,7 +83,7 @@ public static class PreviewIndex
             .Select(p => ExcludedRow(p.Name, "ephemeral")));
 
         await duck.ExecuteAsync(
-            $"create or replace table {NodesTable} (node varchar, relation varchar, redacted_columns varchar[])", ct)
+            $"create or replace table {NodesTable} (node varchar, relation varchar, redacted_columns varchar[], pii_columns varchar[])", ct)
             .ConfigureAwait(false);
         await duck.ExecuteAsync($"create or replace table {ExcludedTable} (node varchar, kind varchar)", ct)
             .ConfigureAwait(false);
@@ -91,15 +113,19 @@ public static class PreviewIndex
         }
 
         var name = PzMeta.Escape(node);
+        // A run written before pii marks existed has no such column: no pii was declared then.
+        var pii = await HasPiiColumnAsync(duck, ct).ConfigureAwait(false) ? "pii_columns" : "[]::varchar[]";
         var target = await duck.ScalarAsync<string>(
-            $"select coalesce((select to_json({{'relation': relation, 'marks': redacted_columns}})::varchar " +
+            $"select coalesce((select to_json({{'relation': relation, 'marks': redacted_columns, 'pii': {pii}}})::varchar " +
             $"from {NodesTable} where node = '{name}' limit 1), '')", ct).ConfigureAwait(false);
         if (target.Length > 0)
         {
             using var json = JsonDocument.Parse(target);
             var relation = json.RootElement.GetProperty("relation").GetString()!;
             var marks = json.RootElement.GetProperty("marks").EnumerateArray().Select(m => m.GetString()!).ToList();
-            return new PreviewLookup(new PreviewTarget(node, relation, marks), null, IndexPresent: true);
+            var piiMarks = json.RootElement.GetProperty("pii").EnumerateArray().Select(m => m.GetString()!).ToList();
+            return new PreviewLookup(new PreviewTarget(node, relation, marks) { PiiColumns = piiMarks }, null,
+                IndexPresent: true);
         }
 
         var kind = await duck.ScalarAsync<string>(
@@ -108,9 +134,17 @@ public static class PreviewIndex
         return new PreviewLookup(null, kind.Length > 0 ? kind : null, IndexPresent: true);
     }
 
-    /// <summary>The nodes of the run that have at least one redacted column, in name order; null when the file
-    /// carries no index (an older pz), so the caller cannot tell.</summary>
-    public static async Task<IReadOnlyList<string>?> RedactedNodesAsync(IDuckSession duck, CancellationToken ct)
+    private static async Task<bool> HasPiiColumnAsync(IDuckSession duck, CancellationToken ct) =>
+        await duck.ScalarAsync<long>(
+            "select count(*) from duckdb_columns() where database_name = current_database() " +
+            "and schema_name = 'pz_meta' and table_name = 'preview_nodes' and column_name = 'pii_columns'", ct)
+            .ConfigureAwait(false) > 0;
+
+    /// <summary>The nodes of the run that have at least one redacted column (or, with
+    /// <paramref name="includePii"/>, one marked pii), in name order; null when the file carries no index (an
+    /// older pz), so the caller cannot tell.</summary>
+    public static async Task<IReadOnlyList<string>?> RedactedNodesAsync(IDuckSession duck, CancellationToken ct,
+        bool includePii = false)
     {
         var present = await duck.ScalarAsync<long>(
             "select count(*) from duckdb_tables() where database_name = current_database() " +
@@ -122,7 +156,9 @@ public static class PreviewIndex
 
         var names = await duck.ScalarAsync<string>(
             $"select coalesce(to_json(list(node order by node))::varchar, '[]') from {NodesTable} " +
-            "where len(redacted_columns) > 0", ct).ConfigureAwait(false);
+            (includePii && await HasPiiColumnAsync(duck, ct).ConfigureAwait(false)
+                ? "where len(redacted_columns) > 0 or len(pii_columns) > 0"
+                : "where len(redacted_columns) > 0"), ct).ConfigureAwait(false);
         using var json = JsonDocument.Parse(names);
         return [.. json.RootElement.EnumerateArray().Select(n => n.GetString()!)];
     }
@@ -174,12 +210,11 @@ public static class PreviewIndex
         return hidden;
     }
 
-    private static string NodeRow(string node, IReadOnlyList<string> marks)
+    private static string NodeRow(string node, IReadOnlyList<string> marks, IReadOnlyList<string> pii)
     {
-        var list = new StringBuilder("[");
-        list.AppendJoin(", ", marks.Select(m => $"'{PzMeta.Escape(m)}'"));
-        list.Append(']');
-        return $"('{PzMeta.Escape(node)}', 'staging.{PzMeta.Escape(node)}', {list}::varchar[])";
+        static string List(IReadOnlyList<string> names) =>
+            "[" + string.Join(", ", names.Select(m => $"'{PzMeta.Escape(m)}'")) + "]::varchar[]";
+        return $"('{PzMeta.Escape(node)}', 'staging.{PzMeta.Escape(node)}', {List(marks)}, {List(pii)})";
     }
 
     private static string ExcludedRow(string node, string kind) => $"('{PzMeta.Escape(node)}', '{kind}')";

@@ -17,11 +17,6 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   one is byte-identical to before.
 - **`pz` gains the global options `--env` and `--actor`** (so `pz --help` and the shell completions list them), and
   `OpenOptions`, `PlanOptions` and `PlanReport` grow trailing optional members.
-- **`HostResult<T>.Errors` is `IReadOnlyList<Diagnostic>` (`Pz.Contracts`), not `PzError`.** `Pz.Host` no longer
-  exposes the core error type in its result shape; `DiagnosticText.Format` gives the console text `PzError.ToString` gave.
-- **`PzHost.Analyze` drops a URL's whole query string from manifest settings and options.** 0.25.0 removed only
-  query parameters with known secret names (`sig`, `token`, …), so a signed URL using another name (`sas=`,
-  `X-Goog-Signature=`) kept its credential. The manifest now keeps scheme, host and path.
 
 ### Added
 
@@ -54,6 +49,75 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   `PathGuard` (PZ0606) now also refuses an authored connector path that points into `.pz`. Locally this stops an MCP-only
   agent from approving its own plan; it is advisory against anyone with a shell, which can change the actor or write the
   record, so enforcement belongs to px, server-side.
+- **Data profiles: `profile:`, `pz profile` and `pz_profile`.** A node opts in with `profile: true` (or `basic`/`full`, or
+  a mapping with `mode`, `columns` or `exclude`, `top_k`, `top_k_max_distinct`, `sample`) under an entity's `read:`
+  block, as a `source()` keyword argument (never both, PZ0341), or in a pipeline sidecar; `project.yml`'s
+  `profile: { default: basic|full, timeout: 30s, max_rows: 100000000 }` opts every node in. With no opt-in nothing
+  changes: no extra scan, and `run_results.json`, the event stream and every golden stay byte-identical;
+  `PZ_PROFILE=off` turns every profile off. After a SourceLoad lands or a table Pipeline materializes, one aggregate over
+  its staged table records the row count and each column's null count (`basic`); `full` adds min, max, approximate
+  distinct count, mean, median (DuckDB `SUMMARIZE`) and the most frequent values of columns with few distinct values.
+  The result is the node's `profile` block in `run_results.json` (schema and `Pz.Contracts.NodeProfile`) and a
+  `profile_computed` event (`docs/events.md`). A profile is bounded (30 s per node, 200 columns, 100M rows unless
+  `sample:` is set) and never fails a node or a run: when it cannot be taken it is recorded as `skipped` with a reason.
+  min, max, median and frequent values are cell values, so they are withheld for a column marked `redact: true`
+  (`withheld: "redacted"`), and values are cut to 64 characters. `pz profile <run|latest> <node>[.column] [--history N]
+  [--json]` prints the recorded profile and its change against earlier runs without opening DuckDB; `--recompute` computes
+  a fresh full profile from the run's retained staging. The MCP tool `pz_profile` (under `--allow-data`) does the same
+  and answers counts-only when the run has withheld columns. A profile config error is PZ0369, a missing profile PZ0370.
+  Sandbox runs record profiles for nodes that opted in.
+- **`pz fmt [paths] [--check] [--diff] [--json] [--explain] [--force]`.** Puts `connections.yml` and the pipeline
+  sidecars into one house form without re-emitting YAML: it plans plain text edits over the original files, so comments,
+  quoting, blank lines and line endings (CRLF, byte-order mark, no final newline) survive. Connection keys are ordered
+  `connector, description, owner, root, path`, then the connector's own options alphabetically, then
+  `allow_unsigned_extensions, max_concurrency, rate_limit, retry, entities`; an entity's keys `description, owner, path,
+  columns, read, write`; a sidecar's `pipeline, description, owner, materialization, strategy, tags, columns, profile,
+  checks` (keys outside a table keep their relative order after it). The order inside lists, column contracts and
+  `read:`/`write:` blocks is never touched, and a mapping with an anchor, alias, merge key or flow style is left alone and
+  reported. It also moves the options of a `source()`/`sink()` call into `entities: <e>: read:`/`write:` in
+  `connections.yml` (static options live in YAML; kwargs stay for what is SQL-local) when that is a pure relocation:
+  every option a constant, none credential-like, the entity reached by one call, the options after the positional
+  arguments, a block-style place to put them. Before it writes, it compiles the result in a scratch copy and requires the
+  same manifest (node ids and options) and a second pass with nothing left to do; a move that fails that is retried as
+  key order only, and one that still fails is refused (PZ0615) with nothing written. `--check` writes nothing, prints the
+  unified diff and exits 1 when a file would change; `--json` is the MCP envelope with the whole format as one fix
+  (`result.fix.edits`, the shape of a diagnostic's fix) and `applied`; `--explain` lists what moved and what stayed and
+  why. `PzHost.Fmt`/`ApplyFmt` and `CompiledDag.CallSites` are the library surface; there is no MCP tool.
+
+- **No source or sink location may resolve inside the project's `.pz` directory (PZ0629).** For every actor, compilation refuses a localfiles, sqlite, duckdb, ducklake or iceberg `root`, `path`, `base_dir`, `data_path` or entity name that, with `..` folded, equals or is under `<project>/.pz`, where run state, sandboxes and recorded approvals live; a sibling such as `.pzdata/` is fine. The sandbox's redirected sink under `.pz/sandbox/` is made after compilation and is unaffected. Symlinks are not followed.
+
+## [0.26.0] - 2026-12-18
+
+### Breaking
+
+- **`HostResult<T>.Errors` is `IReadOnlyList<Diagnostic>` (`Pz.Contracts`), not `PzError`.** `Pz.Host` no longer
+  exposes the core error type in its result shape; `DiagnosticText.Format` gives the console text `PzError.ToString` gave.
+  Migration (`Pz.Host` consumers; the API is experimental, `PZHOST001`): read `Code`, `Message`, `File`, `Line` and the
+  new `Location`/`Fixes` off `Diagnostic`; where the old console text is wanted, call `DiagnosticText.Format(d)`.
+
+### Changed
+
+- **`PzHost.Analyze` drops a URL's whole query string from manifest settings and options.** 0.25.0 removed only
+  query parameters with known secret names (`sig`, `token`, …), so a signed URL using another name (`sas=`,
+  `X-Goog-Signature=`) kept its credential. The manifest now keeps scheme, host and path.
+
+### Added
+
+- **Intent as first-class: `description`, `owner`, column notes and `pii`, and `pz docs`.** A pipeline sidecar, a
+  connection, and an entity in `connections.yml` take `description` (plain text, at most 2000 characters) and `owner`;
+  a sidecar's or an entity's `columns:` list takes `{ name, description, pii }` (an entry without a `type` is
+  documentation, never a contract), and a contract column's long form takes `description` and `pii`. `project.yml`
+  takes `docs: { title, intro }`. Intent is excluded from every node id, so editing it invalidates no retry reuse and
+  no watermark; with none declared, `manifest.json`, `plan.json`, `run_results.json` and events are byte-identical.
+  New codes: PZ0150 (malformed intent or `docs:`), PZ0151 (typed and untyped column entries mixed), PZ0404 (a
+  documented column the output or contract lacks, with the nearest name and a rename fix), PZ0152 (coverage under
+  `--min`). The analysed `Manifest` gains `description`/`owner` on nodes, connections and entities, `description`,
+  `pii` and `inheritedPii` on columns, and `docs`; `LineageGraph.PiiClosure` marks columns that derive from a pii
+  column. `pii: true` hides a column from AI actors only: `pz_preview` masks it and `pz_staging_query` refuses a run
+  that has one (PZ0612), while a person's `pz preview` is unchanged; `redact: true` stays absolute.
+  `PzHost.RenderDocs` / `DocsAsync` and `pz docs [--out dir] [--runs] [--check-coverage [--min N]]` write a markdown
+  catalog (index, one page per node and connection, a mermaid lineage diagram) from the manifest, byte-stable and
+  without timestamps; `--check-coverage` exits 2 under the threshold.
 - **Data profiles: `profile:`, `pz profile` and `pz_profile`.** A node opts in with `profile: true` (or `basic`/`full`, or
   a mapping with `mode`, `columns` or `exclude`, `top_k`, `top_k_max_distinct`, `sample`) under an entity's `read:`
   block, as a `source()` keyword argument (never both, PZ0341), or in a pipeline sidecar; `project.yml`'s

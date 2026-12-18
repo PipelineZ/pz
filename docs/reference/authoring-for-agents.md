@@ -121,6 +121,9 @@ my-project/
   them for parquet. Other Arrow-path sinks refuse them with the same PZ0546 and cast hint. sftp reads
   nested parquet columns back.
 
+  A contract column's long form also takes `description` and `pii`: `email: { type: varchar, pii: true,
+  description: Buyer }`. They document and mark the column; they never change what is read.
+
   An entity does not have to be declared in YAML at all — see [Two surfaces, one
   declaration](#two-surfaces-one-declaration-pz0341) below. `sources:`/`sinks:` directories and a
   top-level `outputs:` block are retired (`PZ0346`/`PZ0347`); everything is one `connections.yml`.
@@ -147,8 +150,55 @@ my-project/
       redact: true
   ```
 
-  The sidecar `columns:` list only marks output columns `redact: true`; it declares no types and
-  enforces nothing.
+  The sidecar `columns:` list marks output columns `redact: true` and documents them; it declares no
+  types and enforces nothing.
+
+  **Intent: say what things are.** `description` (plain text, at most 2000 characters, never evaluated
+  as a template) and `owner` (free text, not empty) are accepted on a pipeline sidecar, on a
+  connection, and on an entity; a `columns:` list of `{ name, description, pii }` on a sidecar or an
+  entity documents columns, and a sidecar entry may also say `redact: true`:
+
+  ```yaml
+  # pipelines/configs/orders_enriched.yml
+  pipeline: orders_enriched
+  description: Orders joined to their customer, one row per order
+  owner: analytics
+  columns:
+    - { name: email, description: Customer email, pii: true }
+  ```
+
+  ```yaml
+  # connections.yml
+  raw:
+    connector: localfiles
+    description: CSV files the shop exports each night
+    owner: shop-team
+    entities:
+      orders:                       # an entity may carry intent and no read:/write:
+        description: One row per order
+        columns:
+          - { name: amount, description: Order value, pii: true }
+        read: { path: data/orders.csv, format: csv }
+  ```
+
+  An entity-level `columns:` entry without a `type` documents a column; a `type` there is documentation
+  too, never a contract (declare the contract under `read: columns:`), and mixing typed and untyped
+  entries warns (PZ0151). Intent is excluded from every node id: editing a description invalidates no
+  retry reuse and no watermark. A documented column the pipeline's output or the entity's declared
+  contract does not have is a warning (PZ0404) naming the nearest column and offering a rename fix; a
+  malformed or too long description, an empty owner, or a bad `docs:` block is PZ0150.
+
+  `pii: true` hides a column from AI actors only: `pz_preview` shows it as `•••` and `pz_staging_query`
+  refuses a run that has one (PZ0612), while a person's `pz preview` is unchanged. `redact: true`
+  hides it from everyone. The analysed manifest carries `description`, `owner`, `pii`, and
+  `inheritedPii` on a column that derives from a pii column by lineage.
+
+  `project.yml` may carry `docs: { title, intro }` (`intro` a project-relative markdown file) for the
+  catalog index. `pz docs [--out dir] [--runs]` writes the catalog as markdown (default `.pz/docs`,
+  generated; `--out docs/catalog` to commit it): `index.md`, `connections/<c>.md`, `nodes/<n>.md`, and
+  `lineage.md` with a mermaid diagram; text the project did not write reads `_undocumented_`.
+  `pz docs --check-coverage [--min N]` writes nothing and exits 2 (PZ0152) when fewer than N percent
+  (default 100) of the nodes, or of their known columns, have a description.
 
   Other check types: `row_count: { min, max }`, `freshness: { column, max_age }`,
   `accepted_values: { column, values }`, `custom_sql: { name, sql }`. Checks are observational —
@@ -466,8 +516,9 @@ be attempted.
    (PZ0545). Redaction marks (`redact: true`) are applied by `pz_preview`, but a query can rename and
    combine columns, so `pz_staging_query` refuses (PZ0612) any run in which some node has a redacted column
    (or whose preview index is missing, as in a run from an older pz) and names those nodes: use
-   `pz_preview` for them, or drop `redact: true` if the column is not sensitive. (`pz staging query` on the
-   CLI is unchanged.)
+   `pz_preview` for them, or drop `redact: true` if the column is not sensitive. A column marked
+   `pii: true` is masked the same way by `pz_preview` and refused the same way by `pz_staging_query`: both
+   treat the agent as an AI actor. (`pz staging query` and `pz preview` on the CLI are unchanged.)
 
    `pz_profile` (`node`, `run_id`, `column`, `history`) returns a node's recorded data profile: row count and
    per-column null counts, and for a node declared `profile: full` also min, max, approximate distinct count,

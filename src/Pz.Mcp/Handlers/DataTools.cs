@@ -60,7 +60,7 @@ internal static partial class DataTools
                 ProjectPhases.LoadAndCompile(projectDir, anchor: false, varsJson);
                 var outcome = await pz.PreviewFreshAsync(
                     new PreviewFreshRequest(projectDir, node, effectiveLimit, slice ?? PreviewLimits.DefaultSlice, varsJson,
-                        OnMessage: ProjectPhases.EmitAdvisory) { Policy = AgentPolicy(projectDir, pz) },
+                        OnMessage: ProjectPhases.EmitAdvisory) { Actor = ActorKind.Ai, Policy = AgentPolicy(projectDir, pz) },
                     ct).ConfigureAwait(false);
                 if (outcome.Value is not { } sample)
                 {
@@ -73,7 +73,7 @@ internal static partial class DataTools
             {
                 var id = ResolveRunId(projectDir, runId, pz, "pz_preview");
                 var read = await pz.PreviewRunAsync(
-                        RunDir(projectDir, id), id, node, effectiveLimit, ct, AgentPolicy(projectDir, pz))
+                        RunDir(projectDir, id), id, node, effectiveLimit, ActorKind.Ai, ct, AgentPolicy(projectDir, pz))
                     .ConfigureAwait(false);
                 if (read.Value is not { } rows)
                 {
@@ -158,7 +158,7 @@ internal static partial class DataTools
             // honour marks, and an agent must never see a column the operator marked.
             var policy = AgentPolicy(projectDir, pz);
             var queried = await pz.QueryStagingAsync(
-                    RunDir(projectDir, id), id, sql, effectiveLimit, refuseRedactedRuns: true, ct, policy)
+                    RunDir(projectDir, id), id, sql, effectiveLimit, refuseRedactedRuns: true, ActorKind.Ai, ct, policy)
                 .ConfigureAwait(false);
             if (queried.Value is not { } result)
             {

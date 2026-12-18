@@ -82,7 +82,7 @@ public static class ProtectedPaths
 
     /// <summary>True when <paramref name="value"/>, resolved against the project directory, equals or is under
     /// <c>&lt;project&gt;/.pz</c>.</summary>
-    internal static bool Inside(string projectDir, string value)
+    public static bool Inside(string projectDir, string value)
     {
         try
         {

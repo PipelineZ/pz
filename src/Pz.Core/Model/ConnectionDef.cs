@@ -70,4 +70,14 @@ public sealed record ConnectionDef(string Name, string Connector,
     /// and refuses when both (PZ0341). There is never a merge of the two.</summary>
     public IReadOnlyDictionary<string, SinkWriteOptions> EntityWrites { get; init; } =
         new Dictionary<string, SinkWriteOptions>();
+
+    /// <summary>The connection's own <c>description:</c> and <c>owner:</c>. Intent only: no NodeId reads them.</summary>
+    public string? Description { get; init; }
+
+    public string? Owner { get; init; }
+
+    /// <summary>What each entity's block says about itself (<c>description</c>, <c>owner</c>, <c>columns</c>),
+    /// keyed by entity name. Intent only: no NodeId reads it.</summary>
+    public IReadOnlyDictionary<string, EntityIntent> EntityIntents { get; init; } =
+        new Dictionary<string, EntityIntent>();
 }

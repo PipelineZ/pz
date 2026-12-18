@@ -170,19 +170,22 @@ public static class SqlDryCompiler
         available.Add(node.Id);
         await BindAsync(node, duck, schemas, ct).ConfigureAwait(false);
 
-        if (def.RedactedColumns.Count > 0)
+        var documented = def.ColumnIntents.Where(c => c.Description is not null || c.Pii).ToList();
+        if (def.RedactedColumns.Count > 0 || documented.Count > 0)
         {
-            await WarnOnMissingMarksAsync(node, def, duck, warnings, ct).ConfigureAwait(false);
+            await WarnOnMissingMarksAsync(node, def, documented, duck, warnings, ct).ConfigureAwait(false);
         }
     }
 
     /// <summary>PZ0403 for each sidecar redact mark that names no column of the dry-materialized output
     /// (DuckDB identifiers fold case, so the match ignores it).</summary>
-    private static async Task WarnOnMissingMarksAsync(DagNode node, PipelineDef def, IDuckSession duck,
-        List<PzWarning> warnings, CancellationToken ct)
+    private static async Task WarnOnMissingMarksAsync(DagNode node, PipelineDef def,
+        IReadOnlyList<ColumnIntent> documented, IDuckSession duck, List<PzWarning> warnings, CancellationToken ct)
     {
-        var output = (await StagedColumns.DescribeAsync(duck, StagingRelation(node.Name), ct).ConfigureAwait(false))
-            .Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var columns = (await StagedColumns.DescribeAsync(duck, StagingRelation(node.Name), ct).ConfigureAwait(false))
+            .Select(c => c.Name).ToList();
+        var output = columns.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        warnings.AddRange(IntentChecks.UnknownColumns(documented, columns, def.FilePath, $"pipeline '{node.Name}'"));
         foreach (var mark in def.RedactedColumns.Where(m => !output.Contains(m)))
         {
             warnings.Add(new PzWarning(PzErrorCode.RedactedColumnNotInOutput,

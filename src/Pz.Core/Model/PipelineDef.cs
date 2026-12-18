@@ -7,6 +7,14 @@ public sealed record PipelineDef(string Name, string RawSql, string Materializat
     /// Read only by <c>pz preview</c>; not part of the pipeline NodeId.</summary>
     public IReadOnlyList<string> RedactedColumns { get; init; } = [];
 
+    /// <summary>The sidecar's <c>description:</c> and <c>owner:</c>. Intent only: not part of any NodeId.</summary>
+    public string? Description { get; init; }
+
+    public string? Owner { get; init; }
+
+    /// <summary>The sidecar's <c>columns:</c> entries with their <c>description</c>/<c>pii</c>, in file order.
+    /// Intent only: not part of any NodeId.</summary>
+    public IReadOnlyList<ColumnIntent> ColumnIntents { get; init; } = [];
     /// <summary><c>profile:</c> from the sidecar -- null when it declares none. Not part of the pipeline NodeId.</summary>
     public ProfileSpec? Profile { get; init; }
 }

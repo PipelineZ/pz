@@ -20,7 +20,7 @@ public sealed class PreviewIndexTests
             [new DatasetDef("b", new Dictionary<string, object?>(), null) { RedactedColumns = ["email"] }],
             "connections.yml");
         var stg = Pipe("stg", "table", "contact");
-        var v = Pipe("v", "view");
+        var v = Pipe("v", "view") with { ColumnIntents = [new ColumnIntent("ssn", null, null, true)] };
         var eph = Pipe("eph", "ephemeral");
         var dag = new CompiledDag([
             new DagNode(Id("1"), NodeKind.SourceLoad, "src_a__b", [], null,
@@ -84,10 +84,16 @@ public sealed class PreviewIndexTests
         var stg = await PreviewIndex.LookupAsync(duck, "stg", default);
         var eph = await PreviewIndex.LookupAsync(duck, "eph", default);
         var unknown = await PreviewIndex.LookupAsync(duck, "STG", default);
+        var view = await PreviewIndex.LookupAsync(duck, "v", default);
 
-        Assert.Equal(new PreviewTarget("stg", "staging.stg", ["contact"]) with { RedactedColumns = stg.Target!.RedactedColumns },
-            stg.Target);
+        Assert.Equal(new PreviewTarget("stg", "staging.stg", ["contact"]) with
+        {
+            RedactedColumns = stg.Target!.RedactedColumns,
+            PiiColumns = stg.Target.PiiColumns,
+        }, stg.Target);
         Assert.Equal(["contact"], stg.Target.RedactedColumns);
+        Assert.Empty(stg.Target.PiiColumns);
+        Assert.Equal(["ssn"], view.Target!.PiiColumns);
         Assert.Equal("ephemeral", eph.ExcludedKind);
         Assert.Null(eph.Target);
         Assert.True(unknown.IndexPresent);

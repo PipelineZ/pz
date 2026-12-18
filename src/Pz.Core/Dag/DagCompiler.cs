@@ -199,6 +199,7 @@ public static partial class DagCompiler
                     new DatasetDef(dep.Dataset, r.Options, r.Columns, r.Sync, r.Retry)
                     {
                         RedactedColumns = r.RedactedColumns,
+                        ColumnIntents = r.ColumnIntents,
                         Variant = r.Variant,
                         Profile = r.Profile,
                     });

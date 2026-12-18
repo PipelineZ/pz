@@ -66,6 +66,67 @@ public static class LineageGraph
         return unknownColumn;
     }
 
+    /// <summary>The pii marks carried down the column lineage: a column whose lineage reads (as an output input) a
+    /// column marked <see cref="ManifestColumn.Pii"/>, or one that already inherits, is returned with
+    /// <see cref="ManifestColumn.InheritedPii"/> set, unless it is marked itself. Only columns a node's output
+    /// schema lists are marked, and an opaque column (no known inputs) is never guessed. A pure function of the
+    /// manifest; nothing is written anywhere.</summary>
+    public static Manifest PiiClosure(Manifest manifest)
+    {
+        var marked = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var node in manifest.Nodes)
+        {
+            var pii = (node.OutputSchema ?? []).Where(c => c.Pii == true).Select(c => c.Name);
+            marked[node.Id] = new HashSet<string>(pii, StringComparer.OrdinalIgnoreCase);
+        }
+
+        var inherited = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var node in manifest.Nodes.Where(n => n.Lineage is not null))
+            {
+                foreach (var column in node.Lineage!.Columns)
+                {
+                    if (marked[node.Id].Contains(column.Name))
+                    {
+                        continue;
+                    }
+
+                    var derived = column.Inputs.Any(i =>
+                        i.Node is not null && marked.TryGetValue(i.Node, out var upstream) && upstream.Contains(i.Column));
+                    if (derived && marked[node.Id].Add(column.Name))
+                    {
+                        if (!inherited.TryGetValue(node.Id, out var set))
+                        {
+                            inherited[node.Id] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        }
+
+                        set.Add(column.Name);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        while (changed);
+
+        if (inherited.Count == 0)
+        {
+            return manifest;
+        }
+
+        return manifest with
+        {
+            Nodes = [.. manifest.Nodes.Select(n => !inherited.TryGetValue(n.Id, out var names) || n.OutputSchema is null
+                ? n
+                : n with
+                {
+                    OutputSchema = [.. n.OutputSchema.Select(c => names.Contains(c.Name) ? c with { InheritedPii = true } : c)],
+                })],
+        };
+    }
+
     /// <summary>The names of the columns a node produces: its lineage when it has one, else its output schema.</summary>
     public static IReadOnlyList<string> ColumnNames(ManifestNode node) =>
         node.Lineage is { } lineage ? [.. lineage.Columns.Select(c => c.Name)]
