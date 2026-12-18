@@ -498,7 +498,8 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
                         ParseObservedSchema(payload),
                         Error: ParseError(payload, reader.IsDBNull(10) ? null : reader.GetString(10),
                             reader.IsDBNull(11) ? null : reader.GetString(11)),
-                        Provenance: provenance));
+                        Provenance: provenance,
+                        Profile: ParseProfile(payload)));
                 }
             }
 
@@ -562,6 +563,21 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
         return NodeResultJson.ReadObservedSchema(obsElement);
     }
 
+    /// <summary>The node's data profile from the payload, null when it opted out (no <c>profile</c> property) or the
+    /// payload is absent -- what <c>pz profile</c> reads under <c>state: {backend: sqlserver}</c>.</summary>
+    internal static Pz.Contracts.NodeProfile? ParseProfile(string? payload)
+    {
+        if (payload is null)
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(payload);
+        return document.RootElement.TryGetProperty("profile", out var element) && element.ValueKind == JsonValueKind.Object
+            ? Pz.Contracts.NodeProfileJson.Read(element)
+            : null;
+    }
+
     /// <summary>The failed node's error: the code and message from their columns, the class and fingerprint
     /// from the payload. Null when the node has no error code (a success stores an empty one).</summary>
     internal static PriorError? ParseError(string? payload, string? code, string? message)
@@ -623,6 +639,10 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
 
             NodeResultJson.WriteStatsBlocks(writer, node);
             NodeFactsJson.Write(writer, node.Facts);
+            if (node.Profile is { } profile)
+            {
+                Pz.Contracts.NodeProfileJson.Write(writer, profile);
+            }
 
             // The failure class and fingerprint ride in the payload, so no column is added; the error's
             // code and message already have their own columns.

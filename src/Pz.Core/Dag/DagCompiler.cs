@@ -200,6 +200,7 @@ public static partial class DagCompiler
                     {
                         RedactedColumns = r.RedactedColumns,
                         Variant = r.Variant,
+                        Profile = r.Profile,
                     });
             }
         }

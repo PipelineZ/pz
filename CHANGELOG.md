@@ -17,6 +17,23 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **Data profiles: `profile:`, `pz profile` and `pz_profile`.** A node opts in with `profile: true` (or `basic`/`full`, or
+  a mapping with `mode`, `columns` or `exclude`, `top_k`, `top_k_max_distinct`, `sample`) under an entity's `read:`
+  block, as a `source()` keyword argument (never both, PZ0341), or in a pipeline sidecar; `project.yml`'s
+  `profile: { default: basic|full, timeout: 30s, max_rows: 100000000 }` opts every node in. With no opt-in nothing
+  changes: no extra scan, and `run_results.json`, the event stream and every golden stay byte-identical;
+  `PZ_PROFILE=off` turns every profile off. After a SourceLoad lands or a table Pipeline materializes, one aggregate over
+  its staged table records the row count and each column's null count (`basic`); `full` adds min, max, approximate
+  distinct count, mean, median (DuckDB `SUMMARIZE`) and the most frequent values of columns with few distinct values.
+  The result is the node's `profile` block in `run_results.json` (schema and `Pz.Contracts.NodeProfile`) and a
+  `profile_computed` event (`docs/events.md`). A profile is bounded (30 s per node, 200 columns, 100M rows unless
+  `sample:` is set) and never fails a node or a run: when it cannot be taken it is recorded as `skipped` with a reason.
+  min, max, median and frequent values are cell values, so they are withheld for a column marked `redact: true`
+  (`withheld: "redacted"`), and values are cut to 64 characters. `pz profile <run|latest> <node>[.column] [--history N]
+  [--json]` prints the recorded profile and its change against earlier runs without opening DuckDB; `--recompute` computes
+  a fresh full profile from the run's retained staging. The MCP tool `pz_profile` (under `--allow-data`) does the same
+  and answers counts-only when the run has withheld columns. A profile config error is PZ0369, a missing profile PZ0370.
+  Sandbox runs record profiles for nodes that opted in.
 - **Sandbox runs: `pz run --sandbox [--slice N]` and the change report.** A sandbox is a real run of the selected
   flow (pipelines and checks included) that changes nothing real: every source read is capped at `--slice` rows
   (default 100, 1 to 100000), every sink output is written to a DuckDB file under `.pz/sandbox/<run-id>/` instead of its

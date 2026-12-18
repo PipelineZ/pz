@@ -577,6 +577,18 @@ public static class PzErrorCode
     /// every such column at load, before any read.</summary>
     public const string ColumnContractTypeInvalid = "PZ0368";
 
+    /// <summary>A <c>profile:</c> declaration is malformed: not <c>true</c>/<c>false</c>/<c>basic</c>/<c>full</c> or a
+    /// mapping, an unknown key, a mode other than basic or full, a <c>columns</c>/<c>exclude</c> that is not a list of
+    /// names (or both given), or a <c>top_k</c>, <c>top_k_max_distinct</c>, <c>sample</c>, <c>timeout</c> or
+    /// <c>max_rows</c> outside its range. Reported at load, before any read.</summary>
+    public const string ProfileConfigInvalid = "PZ0369";
+
+    /// <summary><c>pz profile</c> / <c>pz_profile</c> has no profile to show: the run, the node, the node's recorded
+    /// profile (it did not opt in, or the run predates profiles) or the named column does not exist. Next step: declare
+    /// <c>profile:</c> on the node and run again, or recompute from the run's retained staging with
+    /// <c>--recompute</c>.</summary>
+    public const string ProfileUnavailable = "PZ0370";
+
     // DuckDB rejected a pipeline's rendered SQL in the dry compile (EXPLAIN/PREPARE): a syntax error, an unknown table,
     // column or function, or a type mismatch against the declared `columns:` contract. A function from a DuckDB extension needs `extensions:` in project.yml. Fix the SQL.
     public const string SqlDryCompile = "PZ0401";

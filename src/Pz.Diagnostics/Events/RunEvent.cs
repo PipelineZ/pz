@@ -226,3 +226,11 @@ public sealed record DriftChangePayload(string Kind, string Column, string? From
 /// <summary>BCL-only twin of <c>Pz.Engine.State.SchemaColumn</c> — same mapping discipline as
 /// <see cref="DriftChangePayload"/>.</summary>
 public sealed record SchemaColumnPayload(string Name, string Type);
+
+/// <summary>A node's data profile was taken (or skipped), published right after the node's own work and before its
+/// <c>node_completed</c>, only for a node that opted in (<c>profile:</c>). Counts and timing only: the profile itself,
+/// with its per-column statistics, is in <c>run_results.json</c>. <see cref="Status"/> is <c>computed</c> or
+/// <c>skipped</c> (then <see cref="Reason"/> says why: <c>timeout</c>, <c>row_cap</c> or <c>error</c>); a skipped profile
+/// never fails the node. <see cref="Columns"/> is how many columns were profiled.</summary>
+public sealed record ProfileComputedEvent(DateTimeOffset At, string RunId, string NodeId, string Name, string Mode,
+    string Status, string? Reason, long? RowCount, int Columns, bool? Sampled, long DurationMs) : RunEvent(At, RunId);

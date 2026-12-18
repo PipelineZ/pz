@@ -79,6 +79,10 @@ public sealed record DeliveryStats(string AbortSemantics, long RowsVisible, long
 /// (skipped, carried forward, refused by the breaker). A SourceLoad reused from a prior run went through the
 /// executor, so it carries connector, connection and attempts but no strategy or stages.
 ///
+/// <paramref name="Profile"/>: the data profile of a node that opted in (<c>profile:</c>), computed after the node
+/// succeeded; null otherwise. Serialized as <c>profile</c> into <c>run_results.json</c>; its <c>profile_computed</c>
+/// event is published right after the node's own work.
+///
 /// <paramref name="ErrorClass"/>/<paramref name="ErrorFingerprint"/>: see <see cref="FailureClass"/>; set on every
 /// failed node (the dispatcher stamps them) and null otherwise.</summary>
 public sealed record NodeResult(NodeId Id, NodeKind Kind, string Name, NodeStatus Status,
@@ -87,7 +91,7 @@ public sealed record NodeResult(NodeId Id, NodeKind Kind, string Name, NodeStatu
     SyncState? SyncStateCandidate = null, OpStats? Ops = null, PartitionStats? Partitions = null,
     DeliveryStats? Delivery = null, CdcStats? Cdc = null, ObservedSchema? Observed = null,
     bool? CaughtUp = null, NodeFacts? Facts = null, string? ErrorClass = null,
-    string? ErrorFingerprint = null)
+    string? ErrorFingerprint = null, Pz.Contracts.NodeProfile? Profile = null)
 {
     public static NodeResult Skipped(DagNode node) =>
         new(node.Id, node.Kind, node.Name, NodeStatus.Skipped, 0, TimeSpan.Zero, null);

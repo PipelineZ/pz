@@ -90,7 +90,7 @@ public static partial class ProjectLoader
         return pipelines;
     }
 
-    private static readonly string[] KnownSidecarKeys = ["pipeline", "materialization", "tags", "checks", "columns"];
+    private static readonly string[] KnownSidecarKeys = ["pipeline", "materialization", "tags", "checks", "columns", "profile"];
     private static readonly string[] Materializations = ["table", "view", "ephemeral"];
 
     /// <summary>Absent -> <c>table</c>. A value outside <see cref="Materializations"/> -- dbt's
@@ -227,6 +227,7 @@ public static partial class ProjectLoader
                 Tags = tags,
                 Checks = checks,
                 RedactedColumns = redacted,
+                Profile = ParseProfile(yaml, relativePath, errors, $"pipeline '{pipelineName}': "),
             };
         }
     }

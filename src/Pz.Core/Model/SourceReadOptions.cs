@@ -20,6 +20,9 @@ public sealed record SourceReadOptions(
     /// <summary>The call site's <c>variant:</c> columns; see <see cref="DatasetDef.Variant"/>.</summary>
     public IReadOnlyList<string> Variant { get; init; } = [];
 
+    /// <summary><c>profile:</c> -- null when the read declares none. Not part of the NodeId.</summary>
+    public ProfileSpec? Profile { get; init; }
+
     public static readonly SourceReadOptions Default =
         new(null, null, null, new Dictionary<string, object?>());
 }

@@ -71,6 +71,8 @@ public sealed record RunNodeResult
     [JsonPropertyName("stages")] public NodeStages? Stages { get; init; }
     [JsonPropertyName("attempts")] public int? Attempts { get; init; }
     [JsonPropertyName("remote")] public NodeRemote? Remote { get; init; }
+    /// <summary>Present only for a node that opted in to profiling (<c>profile:</c>).</summary>
+    [JsonPropertyName("profile")] public NodeProfile? Profile { get; init; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
 }
 

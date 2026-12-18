@@ -78,6 +78,33 @@
             "cost": { "type": "object", "properties": { "units": { "type": "number" }, "unit": { "type": "string" } } },
             "extras": { "type": "object", "additionalProperties": { "type": "number" } }
           }
+        },
+        "profile": {
+          "type": "object",
+          "description": "Present only for a node that opted in to profiling. min, max, p50 and topK are cell values: absent (withheld) for a column marked redact: true.",
+          "required": ["status", "mode", "columns", "durationMs"],
+          "properties": {
+            "status": { "enum": ["computed", "skipped"] },
+            "reason": { "enum": ["timeout", "row_cap", "error", "column_cap"] },
+            "mode": { "enum": ["basic", "full"] },
+            "rowCount": { "type": "integer" },
+            "sampled": { "type": "boolean" },
+            "durationMs": { "type": "integer" },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name", "type", "nullCount"],
+                "properties": {
+                  "name": { "type": "string" }, "type": { "type": "string" }, "nullCount": { "type": "integer" },
+                  "nullPct": { "type": "number" }, "approxDistinct": { "type": "integer" },
+                  "min": { "type": "string" }, "max": { "type": "string" }, "mean": { "type": "number" }, "p50": { "type": "string" },
+                  "topK": { "type": "array", "items": { "type": "object", "required": ["value", "count"], "properties": { "value": { "type": "string" }, "count": { "type": "integer" } } } },
+                  "withheld": { "enum": ["redacted"] }
+                }
+              }
+            }
+          }
         }
       }
     }
