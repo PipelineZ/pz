@@ -7,6 +7,14 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-18
+
+### Breaking
+
+- **No source or sink location may resolve inside the project's `.pz` directory (PZ0629).** For every actor, compilation refuses a localfiles, sqlite, duckdb, ducklake or iceberg `root`, `path`, `base_dir`, `data_path` or entity name that, with `..` folded, equals or is under `<project>/.pz`, where run state, sandboxes and recorded approvals live; a sibling such as `.pzdata/` is fine. The sandbox's redirected sink under `.pz/sandbox/` is made after compilation and is unaffected. Symlinks are not followed.
+  Migration: a project that kept data under `.pz/` (for example `root: .pz/data`) fails compilation with PZ0629;
+  move that location outside `.pz/` (a sibling such as `data/` or `.pzdata/`) and update `root`/`path`.
+
 ### Changed
 
 - **`pz plan --json` / `pz_plan` and `.pz/target/plan.json` gain the effects a run would have and their hash.** Every
@@ -73,43 +81,6 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   `PathGuard` (PZ0606) now also refuses an authored connector path that points into `.pz`. Locally this stops an MCP-only
   agent from approving its own plan; it is advisory against anyone with a shell, which can change the actor or write the
   record, so enforcement belongs to px, server-side.
-- **Data profiles: `profile:`, `pz profile` and `pz_profile`.** A node opts in with `profile: true` (or `basic`/`full`, or
-  a mapping with `mode`, `columns` or `exclude`, `top_k`, `top_k_max_distinct`, `sample`) under an entity's `read:`
-  block, as a `source()` keyword argument (never both, PZ0341), or in a pipeline sidecar; `project.yml`'s
-  `profile: { default: basic|full, timeout: 30s, max_rows: 100000000 }` opts every node in. With no opt-in nothing
-  changes: no extra scan, and `run_results.json`, the event stream and every golden stay byte-identical;
-  `PZ_PROFILE=off` turns every profile off. After a SourceLoad lands or a table Pipeline materializes, one aggregate over
-  its staged table records the row count and each column's null count (`basic`); `full` adds min, max, approximate
-  distinct count, mean, median (DuckDB `SUMMARIZE`) and the most frequent values of columns with few distinct values.
-  The result is the node's `profile` block in `run_results.json` (schema and `Pz.Contracts.NodeProfile`) and a
-  `profile_computed` event (`docs/events.md`). A profile is bounded (30 s per node, 200 columns, 100M rows unless
-  `sample:` is set) and never fails a node or a run: when it cannot be taken it is recorded as `skipped` with a reason.
-  min, max, median and frequent values are cell values, so they are withheld for a column marked `redact: true`
-  (`withheld: "redacted"`), and values are cut to 64 characters. `pz profile <run|latest> <node>[.column] [--history N]
-  [--json]` prints the recorded profile and its change against earlier runs without opening DuckDB; `--recompute` computes
-  a fresh full profile from the run's retained staging. The MCP tool `pz_profile` (under `--allow-data`) does the same
-  and answers counts-only when the run has withheld columns. A profile config error is PZ0369, a missing profile PZ0370.
-  Sandbox runs record profiles for nodes that opted in.
-- **`pz fmt [paths] [--check] [--diff] [--json] [--explain] [--force]`.** Puts `connections.yml` and the pipeline
-  sidecars into one house form without re-emitting YAML: it plans plain text edits over the original files, so comments,
-  quoting, blank lines and line endings (CRLF, byte-order mark, no final newline) survive. Connection keys are ordered
-  `connector, description, owner, root, path`, then the connector's own options alphabetically, then
-  `allow_unsigned_extensions, max_concurrency, rate_limit, retry, entities`; an entity's keys `description, owner, path,
-  columns, read, write`; a sidecar's `pipeline, description, owner, materialization, strategy, tags, columns, profile,
-  checks` (keys outside a table keep their relative order after it). The order inside lists, column contracts and
-  `read:`/`write:` blocks is never touched, and a mapping with an anchor, alias, merge key or flow style is left alone and
-  reported. It also moves the options of a `source()`/`sink()` call into `entities: <e>: read:`/`write:` in
-  `connections.yml` (static options live in YAML; kwargs stay for what is SQL-local) when that is a pure relocation:
-  every option a constant, none credential-like, the entity reached by one call, the options after the positional
-  arguments, a block-style place to put them. Before it writes, it compiles the result in a scratch copy and requires the
-  same manifest (node ids and options) and a second pass with nothing left to do; a move that fails that is retried as
-  key order only, and one that still fails is refused (PZ0615) with nothing written. `--check` writes nothing, prints the
-  unified diff and exits 1 when a file would change; `--json` is the MCP envelope with the whole format as one fix
-  (`result.fix.edits`, the shape of a diagnostic's fix) and `applied`; `--explain` lists what moved and what stayed and
-  why. `PzHost.Fmt`/`ApplyFmt` and `CompiledDag.CallSites` are the library surface; there is no MCP tool.
-
-- **No source or sink location may resolve inside the project's `.pz` directory (PZ0629).** For every actor, compilation refuses a localfiles, sqlite, duckdb, ducklake or iceberg `root`, `path`, `base_dir`, `data_path` or entity name that, with `..` folded, equals or is under `<project>/.pz`, where run state, sandboxes and recorded approvals live; a sibling such as `.pzdata/` is fine. The sandbox's redirected sink under `.pz/sandbox/` is made after compilation and is unaffected. Symlinks are not followed.
-
 ## [0.26.0] - 2026-12-18
 
 ### Breaking
