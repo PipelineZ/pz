@@ -73,7 +73,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         IReadOnlySet<NodeId>? selection;
         ReuseManifest? reuse = null;
         IReadOnlyList<NodeResult>? carriedForward = null;
-        var readOnly = request.Mode == RunMode.Test;
+        var policy = RunPolicy.For(request.Mode);
         if (request.Retry is { } retry)
         {
             // The plan already dry-compiled and chose what to run; load, compile and plan are untimed here, as
@@ -82,7 +82,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             reuse = retry.Reuse;
             carriedForward = retry.CarriedForward;
         }
-        else if (readOnly)
+        else if (policy.ChecksOnly)
         {
             // Same implicit pre-run dry-compile (validation tier 4) -- a broken pipeline is rejected before any
             // real run starts, never as a node failure inside one. Untimed, like the rest of a test's setup.
@@ -149,7 +149,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             project, fullDag, session.ProjectDir, selection, request.FailFast, request.NoLockCheck, ct,
             request.DrainTimeout, observer, request.Telemetry ?? TelemetryOptions.Off, request.TraceParent,
             request.TraceState, request.FullRefresh, reuse, carriedForward, phases, request.LogSql,
-            readOnly).ConfigureAwait(false);
+            policy).ConfigureAwait(false);
     }
 
     private async Task<HostResult<RunOutcome>> ExecuteRunCoreAsync(
@@ -158,12 +158,12 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         TimeSpan? drainTimeout, RunObserver? observer, TelemetryOptions otelOptions,
         string? traceParentRaw, string? traceStateRaw,
         bool fullRefresh, ReuseManifest? reuse, IReadOnlyList<NodeResult>? carriedForward,
-        RunPhaseClock? phases, bool logSql, bool readOnly)
+        RunPhaseClock? phases, bool logSql, RunPolicy policy)
     {
         // A read-only run reads every cdc dataset as a plain snapshot, before planning, so no node of it ever
         // reaches a replication slot: opening one to poll would confirm a position, and a first-run snapshot
         // would create or drop one.
-        if (readOnly)
+        if (policy.SnapshotCdc)
         {
             fullDag = ReadOnlyRun.AsSnapshots(fullDag);
         }
@@ -226,7 +226,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             backends = pzHost.OpenState(project, projectDir, runId, ct);
             // A test never migrates (or creates) the shared schema: that would change it for every other pz
             // reading the store. It refuses a store that is not at this build's version instead.
-            if (readOnly)
+            if (policy.ReadOnlyState)
             {
                 backends.RequireCurrentSchema();
             }
@@ -304,7 +304,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         }
 
         // plan.json describes the last `pz run`/`pz plan`; nothing in a test reads it, so a test leaves it alone.
-        if (!readOnly)
+        if (policy.WritePlanJson)
         {
             PlanWriter.Write(plan, Path.Combine(projectDir, ".pz", "target"));
         }
@@ -315,7 +315,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // callbacks onto the bus for whichever renderer --log-format selected. Writes go through
         // backends.Artifacts (Local or SQL).
         var startedAtIso = ArtifactTimestamp.Render(startedAt.UtcDateTime);
-        var snapshotEvents = new SnapshotRunEvents(backends.Artifacts, runId, startedAtIso, readOnly ? "test" : null,
+        var snapshotEvents = new SnapshotRunEvents(backends.Artifacts, runId, startedAtIso, policy.RunKind,
             onWarning: Advisory);
         var bus = new RunEventBus();
         var publisher = new RunEventPublisher(bus, runId, TimeProvider.System, phases);
@@ -378,7 +378,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // or a reseed records nothing.
         var runCtx = new RunContext(duck, registry, paths, events, plan, batchOptions, watermarkStore, fullRefresh,
             Notice, Breakers: breakers, Reuse: reuse, SyncState: syncStateStore,
-            RateLimiters: rateLimiters, SchemaBaselines: readOnly ? backends.Schemas.AsReadOnly() : backends.Schemas,
+            RateLimiters: rateLimiters, SchemaBaselines: policy.ReadOnlyState ? backends.Schemas.AsReadOnly() : backends.Schemas,
             OnSourceDrift: project.OnSourceDrift)
         {
             NodeTimeout = project.Engine.NodeTimeout,
@@ -435,7 +435,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         SweepOutcome? retentionOutcome = null;
         string? retentionNote = null;
         var sweptCount = 0;
-        if (!readOnly && project.Retention is { } retention)
+        if (policy.Retention && project.Retention is { } retention)
         {
             try
             {
@@ -600,7 +600,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         //
         // A read-only run advances nothing: a dataset with no sink downstream would otherwise advance on its
         // source's success alone, and the next real run would skip the rows this one only looked at.
-        if (!readOnly)
+        if (!policy.ReadOnlyState)
         {
             try
             {
@@ -633,7 +633,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // same "last action, never blocks/is blocked by run_results.json" placement, same non-fatal
         // try/catch discipline (a persistence failure here must never flip an otherwise-successful run's
         // exit code), and the same read-only exemption.
-        if (!readOnly)
+        if (!policy.ReadOnlyState)
         {
             try
             {
