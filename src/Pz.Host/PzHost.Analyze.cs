@@ -100,6 +100,24 @@ public sealed partial class PzHost
             [], stage.Messages);
     }
 
+    /// <summary>The rendered SQL of every pipeline node of a project, keyed by node name, for a tool that shows a
+    /// node's compiled text (an editor hover). Compiled as <see cref="Analyze"/> does, under
+    /// <see cref="EnvPolicy.Permissive"/>: an environment variable the SQL reads renders as a placeholder, never as
+    /// its value. A project that does not load or compile returns its errors and no value.</summary>
+    public HostResult<IReadOnlyDictionary<string, string>> PipelineSql(string projectDir)
+    {
+        var stage = AnalyzeCompile(projectDir, new AnalyzeOptions(Env: EnvPolicy.Permissive));
+        if (stage.Failed is not null)
+        {
+            return new HostResult<IReadOnlyDictionary<string, string>>(null, stage.Failed.Errors, [], stage.Failed.IsFatal);
+        }
+
+        IReadOnlyDictionary<string, string> sql = stage.Dag!.Nodes
+            .Where(n => n.Kind == NodeKind.Pipeline && n.RenderedSql is not null)
+            .ToDictionary(n => n.Name, n => n.RenderedSql!, StringComparer.Ordinal);
+        return new HostResult<IReadOnlyDictionary<string, string>>(sql, [], stage.Messages);
+    }
+
     /// <summary>As <see cref="Analyze"/>, and when <see cref="AnalyzeOptions.BindSchemas"/> is set also runs the
     /// dry compile (an in-memory DuckDB session: no files, connectors or network, but project.yml's
     /// <c>extensions:</c> are loaded) and fills <see cref="ManifestNode.OutputSchema"/> on source-load and

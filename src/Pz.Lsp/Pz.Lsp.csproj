@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Internal assembly, ships inside the Pz.Cli tool package (the `pz lsp` verb) rather than as its
+         own NuGet, like Pz.Mcp. -->
+    <IsPackable>false</IsPackable>
+    <!-- Pz.Host is an experimental published API (PZHOST001); the CLI is its first consumer. -->
+    <NoWarn>$(NoWarn);PZHOST001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Pz.Contracts\Pz.Contracts.csproj" />
+    <ProjectReference Include="..\Pz.Core\Pz.Core.csproj" />
+    <ProjectReference Include="..\Pz.Engine\Pz.Engine.csproj" />
+    <ProjectReference Include="..\Pz.Connectors.Abstractions\Pz.Connectors.Abstractions.csproj" />
+    <ProjectReference Include="..\Pz.Host\Pz.Host.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Pz.Lsp.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -33,6 +33,16 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   `.pz/target/manifest.json`. `LineageGraph` computes transitive upstream and downstream edges and resolves a name
   to a node and column; `LineageJson` writes the slice; `lineage.schema.json` describes both. `ISqlAstReader` gains
   `AnalyzeLineage`, which returns `Unavailable` by default.
+- **`pz lsp`: a Language Server over stdio.** An editor that speaks LSP 3.17 gets, from the project the file belongs
+  to (the nearest `project.yml` upward): diagnostics on open and save (each `PZ` code, with the 2.1 range, related
+  locations and fingerprint), quick fixes from a diagnostic's `fixes[]` as `WorkspaceEdit`s (offered only while the
+  buffer is the text that was analysed), hover (a pipeline's compiled SQL with its columns and upstream nodes; a
+  `connections.yml` option's documentation from the connector's published schema), and completion for `ref()`,
+  `source()` and `sink()` names and for `connections.yml` keys, `connector:` names and enum values. Positions are
+  converted correctly for non-ASCII text (both sides count UTF-16 code units). Analysis is compile plus dry-bind,
+  with environment variables as placeholders, so no extraction runs and no variable's value reaches the editor.
+  Stdout carries only protocol frames; `--log <file>` redirects the server's own log. Analysis reads saved files,
+  so diagnostics follow the last save. Adds `PzHost.PipelineSql`.
 - **Sandbox runs: `pz run --sandbox [--slice N]` and the change report.** A sandbox is a real run of the selected
   flow (pipelines and checks included) that changes nothing real: every source read is capped at `--slice` rows
   (default 100, 1 to 100000), every sink output is written to a DuckDB file under `.pz/sandbox/<run-id>/` instead of its

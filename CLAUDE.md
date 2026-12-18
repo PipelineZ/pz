@@ -63,7 +63,7 @@ scripts/verify-tool-install.sh
 # (ci.yml's pack-and-verify job). Run after touching a carried project's PackageReference or Pz.Host/Pz.Contracts csproj.
 scripts/verify-host-package.sh
 
-# Native AOT runtime proof (publish native image → init/run/restore/PZ0360/PCP-spawn/MCP).
+# Native AOT runtime proof (publish native image → init/run/restore/PZ0360/PCP-spawn/MCP/LSP).
 # Also a PR CI gate (ci.yml's verify-aot job). Linux only.
 scripts/verify-aot.sh
 
@@ -132,6 +132,7 @@ DuckDB is the buffer manager — the .NET side only ever holds in-flight Arrow b
 | `src/Pz.State.Http` | pluggable state backend: `IKeyedStateStore` over a server's run-scoped HTTP state endpoints (ETag/`If-Match` CAS), keyed state only — referenced directly by `Pz.Cli` |
 | `src/Pz.State.SqlServer` | pluggable state backend: `IKeyedStateStore`/`IRunArtifactStore` over SQL Server, schema creation/migration, batched event persistence — referenced directly by `Pz.Cli`, not loaded as a connector |
 | `src/Pz.Mcp` | the `pz mcp` verb's server: 28 typed tools (introspect/verify/author/docs, `pz_apply_fix` among the authoring tools (range edits of a diagnostic's fix, all files or none, `Pz.Host.FixApplier`), `pz_runs`, `pz_explain` and `pz_lineage` always registered, `pz_retry`/`pz_run_results` only under `--allow-run`, `pz_run` under `--allow-run` or `--allow-data` (a real run needs `--allow-run`; `sandbox: true` needs either; sample rows and `compare` need `--allow-data`), `pz_preview`/`pz_staging_query` only under `--allow-data`); every tool handler takes the `PzHost` directly (no seam class: `pz_run`/`pz_retry` run through `ProjectSession.PlanRetryAsync`/`RunAsync`, `pz_preview`/`pz_staging_query`/`pz_runs`/`pz_state`/`pz_init_project` through the host operations above) and keeps only MCP policy (PathGuard, the PZ0612 redacted-run refusal, hint rewriting); stdout carries only protocol frames because nothing the handlers reach writes the console (no `Console.Out` redirection) -- a run's NDJSON events, notes and summary, a scaffold's lines and advisories are said on stderr by name — referenced directly by `Pz.Cli`, not loaded as a connector |
+| `src/Pz.Lsp` | the `pz lsp` verb's server: LSP 3.17 over stdio, hand-written (`Content-Length` framing, a request/notification dispatch, `System.Text.Json.Nodes`, no new dependency); references Pz.Host and Pz.Contracts, never Pz.Cli; stdout carries only protocol frames (nothing the handlers reach writes the console; the server's own log goes to stderr or `--log`); diagnostics from `PzHost.AnalyzeAsync` (permissive env, dry-bind) on open/save with Contracts ranges converted 1-based to LSP's 0-based (both count UTF-16 code units), quick fixes translated from `fixes[]` into `WorkspaceEdit`s (omitted for a buffer edited since the analysis), hover (a pipeline's compiled SQL via `PzHost.PipelineSql`, connector option docs from the published JSON Schemas), completion for `ref()`/`source()`/`sink()` names and `connections.yml` keys; analysis reads saved files (no buffer overlay) — referenced directly by `Pz.Cli`, not loaded as a connector |
 | `connectors/` | first-party connectors: LocalFiles, Postgres, S3, SqlServer, AzureBlob, Gcs, Http, MySql, Sqlite, Sftp, DuckDb, DuckLake, Quack, MotherDuck, Iceberg |
 
 `templates/` holds real, in-place-runnable projects that are simultaneously the browsable examples
