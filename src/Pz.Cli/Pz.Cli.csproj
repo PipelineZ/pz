@@ -4,6 +4,7 @@
     <ProjectReference Include="..\Pz.Engine\Pz.Engine.csproj" />
     <ProjectReference Include="..\Pz.Host\Pz.Host.csproj" />
     <ProjectReference Include="..\Pz.Mcp\Pz.Mcp.csproj" />
+    <ProjectReference Include="..\Pz.Lsp\Pz.Lsp.csproj" />
     <ProjectReference Include="..\Pz.PackageManagement\Pz.PackageManagement.csproj" />
     <!-- StateBackendFactory composes the SQL Server state backend directly, not through the connector
          ABI: management verbs (`pz state show`) must work without package restore or ALC loading. -->
