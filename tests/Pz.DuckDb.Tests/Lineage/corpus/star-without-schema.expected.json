@@ -1,0 +1,16 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "*",
+      "ordinal": 0,
+      "class": "opaque",
+      "opaqueReason": "unbound_star",
+      "inputs": [
+        "orders.*"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

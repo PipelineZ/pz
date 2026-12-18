@@ -1,0 +1,23 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "id",
+      "ordinal": 0,
+      "class": "direct",
+      "inputs": [
+        "orders.id"
+      ]
+    },
+    {
+      "name": "amount",
+      "ordinal": 1,
+      "class": "direct",
+      "inputs": [
+        "orders.amount"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

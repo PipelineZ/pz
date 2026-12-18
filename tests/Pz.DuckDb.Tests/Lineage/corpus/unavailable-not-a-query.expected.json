@@ -1,0 +1,7 @@
+{
+  "available": false,
+  "unavailableReason": "the SQL does not parse",
+  "columns": [],
+  "filterOnly": [],
+  "joinKeys": []
+}

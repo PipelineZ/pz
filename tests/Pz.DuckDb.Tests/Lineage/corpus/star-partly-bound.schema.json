@@ -1,0 +1,6 @@
+{
+  "orders": [
+    "id",
+    "customer_id"
+  ]
+}

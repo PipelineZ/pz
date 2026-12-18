@@ -1,0 +1,14 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "n",
+      "ordinal": 0,
+      "class": "opaque",
+      "opaqueReason": "recursive_cte",
+      "inputs": []
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

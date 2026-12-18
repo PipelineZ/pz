@@ -1,0 +1,35 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "k",
+      "ordinal": 0,
+      "class": "direct",
+      "inputs": [
+        "a.k",
+        "b.k"
+      ]
+    },
+    {
+      "name": "x",
+      "ordinal": 1,
+      "class": "direct",
+      "inputs": [
+        "a.x"
+      ]
+    },
+    {
+      "name": "y",
+      "ordinal": 2,
+      "class": "direct",
+      "inputs": [
+        "b.y"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": [
+    "a.k",
+    "b.k"
+  ]
+}
