@@ -969,6 +969,12 @@ public static class PzErrorCode
     /// run pz_validate again and apply the fix of the diagnostic it reports now.</summary>
     public const string FixNotApplicable = "PZ0614";
 
+    /// <summary><c>pz fmt</c> refused to write: the formatted project would not compile to the same manifest (a changed node id
+    /// or option), formatting once did not reach a fixed point, or a path it was asked to format is not a file or directory
+    /// inside the project. Nothing is written: a format applies whole or not at all. Next step: run `pz fmt --check --explain`
+    /// to see which edit is involved, and report it; the project as it stands is unchanged and still valid.</summary>
+    public const string FmtUnsafe = "PZ0615";
+
     /// <summary><c>pz lineage</c> / <c>pz_lineage</c> was given a node that is not in the project. The message
     /// echoes the name and the hint names the nearest node when one is a single edit away. Next step: run `pz ls`
     /// for the node names, or name a source or sink as <c>connection.entity</c>.</summary>

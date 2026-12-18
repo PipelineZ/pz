@@ -2,11 +2,14 @@
 # rather than connecting to something unintended.
 erp:
   connector: sqlserver
-  host: ${ERP_DB_HOST}
   database: ${ERP_DB_NAME}
-  user: ${ERP_DB_USER}
+  host: ${ERP_DB_HOST}
   password: ${ERP_DB_PASSWORD}
   trust_server_certificate: true
+  user: ${ERP_DB_USER}
+  retry:
+    max_attempts: 3
+    base_delay: 1s
   entities:
     dbo.orders:
       read:
@@ -18,17 +21,14 @@ erp:
           amount: decimal
           status: varchar
           updated_at: timestamp
-  retry:
-    max_attempts: 3
-    base_delay: 1s
 
 mart:
   connector: sqlserver
-  host: ${MART_DB_HOST}
   database: ${MART_DB_NAME}
-  user: ${MART_DB_USER}
+  host: ${MART_DB_HOST}
   password: ${MART_DB_PASSWORD}
   trust_server_certificate: true
+  user: ${MART_DB_USER}
 
 # pz's own state -- watermarks, run results, optionally the event stream -- can live in SQL Server
 # too, which makes `.pz` disposable: an ephemeral host can die between runs and the next run, on any

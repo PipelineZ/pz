@@ -34,6 +34,24 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   a fresh full profile from the run's retained staging. The MCP tool `pz_profile` (under `--allow-data`) does the same
   and answers counts-only when the run has withheld columns. A profile config error is PZ0369, a missing profile PZ0370.
   Sandbox runs record profiles for nodes that opted in.
+- **`pz fmt [paths] [--check] [--diff] [--json] [--explain] [--force]`.** Puts `connections.yml` and the pipeline
+  sidecars into one house form without re-emitting YAML: it plans plain text edits over the original files, so comments,
+  quoting, blank lines and line endings (CRLF, byte-order mark, no final newline) survive. Connection keys are ordered
+  `connector, description, owner, root, path`, then the connector's own options alphabetically, then
+  `allow_unsigned_extensions, max_concurrency, rate_limit, retry, entities`; an entity's keys `description, owner, path,
+  columns, read, write`; a sidecar's `pipeline, description, owner, materialization, strategy, tags, columns, profile,
+  checks` (keys outside a table keep their relative order after it). The order inside lists, column contracts and
+  `read:`/`write:` blocks is never touched, and a mapping with an anchor, alias, merge key or flow style is left alone and
+  reported. It also moves the options of a `source()`/`sink()` call into `entities: <e>: read:`/`write:` in
+  `connections.yml` (static options live in YAML; kwargs stay for what is SQL-local) when that is a pure relocation:
+  every option a constant, none credential-like, the entity reached by one call, the options after the positional
+  arguments, a block-style place to put them. Before it writes, it compiles the result in a scratch copy and requires the
+  same manifest (node ids and options) and a second pass with nothing left to do; a move that fails that is retried as
+  key order only, and one that still fails is refused (PZ0615) with nothing written. `--check` writes nothing, prints the
+  unified diff and exits 1 when a file would change; `--json` is the MCP envelope with the whole format as one fix
+  (`result.fix.edits`, the shape of a diagnostic's fix) and `applied`; `--explain` lists what moved and what stayed and
+  why. `PzHost.Fmt`/`ApplyFmt` and `CompiledDag.CallSites` are the library surface; there is no MCP tool.
+
 - **Column-level lineage: `pz lineage`, `pz_lineage`, `PzHost.LineageAsync`.** Shows which upstream columns a node's
   or a column's values are computed from, and what depends on them. Each output column is `direct` (a bare reference),
   `derived` (an expression, CASE, function, cast, window function), `aggregated`, or `opaque` (a construct the analysis
