@@ -526,6 +526,7 @@ sealed class Pz.Contracts.ManifestNode : System.IEquatable<Pz.Contracts.Manifest
   property System.String File { get; init; }
   property System.String Id { get; init; }
   property System.String Kind { get; init; }
+  property System.String Materialization { get; init; }
   property System.String Name { get; init; }
   property System.String Owner { get; init; }
   property System.Text.Json.Nodes.JsonObject Options { get; init; }

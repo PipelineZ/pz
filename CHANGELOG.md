@@ -41,6 +41,9 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   identical), and `tools/list` gains an `outputSchema` per tool: the Pz.Contracts `envelope` schema with `result`
   narrowed where the result is a contract shape (`pz_lineage` embeds the `lineage` schema) or has stable keys
   (`pz_compile`, `pz_plan`, `pz_validate`). A test validates each tool's real structured content against its schema.
+- **`ManifestNode.Materialization` in the analysed manifest.** A pipeline node carries its `materialization`
+  (`table`, `view` or `ephemeral`) in `PzHost.AnalyzeAsync`'s `Manifest` and the manifest schema; written only when
+  set, and never to `.pz/target/manifest.json`.
 - **`policy.yml`, the plan gate and `--approved-plan` (PZ0620-PZ0626).** An optional `policy.yml` at the project root
   says what a run may do, per environment (`--env`, `PZ_ENV`, else `default`) and actor (`human`, or `agent` via
   `--actor`/`PZ_ACTOR`; the MCP server is always the agent): `run: none|sandbox|real`, `connections.read|write` globs

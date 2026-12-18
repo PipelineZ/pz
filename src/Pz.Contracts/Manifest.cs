@@ -117,6 +117,9 @@ public sealed record ManifestNode
     /// connections.yml for a source-load or sink-write. Written only when set. Analysis only.</summary>
     [JsonPropertyName("description")] public string? Description { get; init; }
     [JsonPropertyName("owner")] public string? Owner { get; init; }
+    /// <summary>A pipeline node's materialization, as the project spells it: <c>table</c>, <c>view</c> or
+    /// <c>ephemeral</c>. Written only when set. Analysis only.</summary>
+    [JsonPropertyName("materialization")] public string? Materialization { get; init; }
     /// <summary>The columns this node produces: a pipeline's bound output (set by a schema-binding analysis) or a
     /// source-load's declared contract. Null when unknown. Analysis only.</summary>
     [JsonPropertyName("outputSchema")] public IReadOnlyList<ManifestColumn>? OutputSchema { get; init; }

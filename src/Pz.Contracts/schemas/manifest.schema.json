@@ -29,7 +29,8 @@
           "outputSchema": { "type": "array", "items": { "$ref": "#/$defs/column" } },
           "lineage": { "type": "object", "description": "Column lineage of the node; see the lineage schema. Analysis only." },
           "description": { "type": "string", "description": "The node's description: a pipeline's sidecar, or the entity's block in connections.yml. Written only when set." },
-          "owner": { "type": "string", "description": "The node's owner, free text. Written only when set." }
+          "owner": { "type": "string", "description": "The node's owner, free text. Written only when set." },
+          "materialization": { "type": "string", "description": "A pipeline node's materialization: table, view or ephemeral. Written only when set. Analysis only." }
         }
       }
     },
