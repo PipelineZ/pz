@@ -165,6 +165,7 @@
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Engine.Staging.StagingQueryResult>> QueryStagingAsync(System.String runDir, System.String runId, System.String sql, System.Int32 limit, System.Boolean refuseRedactedRuns, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RestoreOutcome>> RestoreAsync(System.String projectDir, System.Collections.Generic.IReadOnlyList<System.String> feeds, System.Boolean update, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Host.RestoreOutcome>> RestoreFromLockAsync(Pz.Host.RestoreFromLockRequest request, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<System.Collections.Generic.IReadOnlyList<Pz.Contracts.ConnectorListing>>> ListConnectorsAsync(System.String projectDir, System.String varsJson, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.RegistryLease> OpenRegistryAsync(Pz.Core.Model.PzProject project, System.String projectDir, Pz.Host.RegistryOptions options, System.Threading.CancellationToken ct)
   ctor(Pz.Host.HostOptions options = null)
@@ -187,6 +188,18 @@
   property System.Action<System.String, System.String, System.String> ConnectorLog { get; init; }
   property System.Boolean NoLockCheck { get; init; }
   property System.String RunId { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.RestoreFromLockRequest : System.IEquatable<Pz.Host.RestoreFromLockRequest>
+  System.Boolean Equals(Pz.Host.RestoreFromLockRequest other)
+  System.Void Deconstruct(ref System.Byte[] LockBytes, ref System.String Rid, ref System.String NuGetCacheRoot, ref System.String PackagesDir, ref System.Collections.Generic.IReadOnlyList<System.String> Feeds)
+  ctor(System.Byte[] LockBytes, System.String Rid, System.String NuGetCacheRoot, System.String PackagesDir, System.Collections.Generic.IReadOnlyList<System.String> Feeds = null)
+  property System.Byte[] LockBytes { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Feeds { get; init; }
+  property System.String NuGetCacheRoot { get; init; }
+  property System.String PackagesDir { get; init; }
+  property System.String Rid { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()

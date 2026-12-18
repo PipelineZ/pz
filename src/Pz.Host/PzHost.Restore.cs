@@ -224,3 +224,87 @@ public sealed partial class PzHost
             ? custom
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pz", "cache");
 }
+
+/// <summary>A restore from a committed lock: <paramref name="LockBytes"/> is the content of a
+/// <c>pz.lock.json</c>, <paramref name="Rid"/> the runtime identifier whose native assets are wanted (for example
+/// <c>linux-x64</c>), <paramref name="NuGetCacheRoot"/> the content-addressed package cache and
+/// <paramref name="PackagesDir"/> where the packages are materialized. <paramref name="Feeds"/> follow
+/// <c>pz restore</c>'s precedence: these, else <c>PZ_FEEDS</c>, else nuget.org.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
+public sealed record RestoreFromLockRequest(
+    byte[] LockBytes, string Rid, string NuGetCacheRoot, string PackagesDir, IReadOnlyList<string>? Feeds = null);
+
+public sealed partial class PzHost
+{
+    /// <summary>Materializes the packages a committed lock pins, with no project: the lock's requested packages are
+    /// resolved at exactly their locked versions, every package must hash to the sha512 the lock recorded
+    /// (<see cref="PzErrorCode.LockedPackageChanged"/> otherwise: the feed's copy changed since the lock was
+    /// written), and the result is materialized into <see cref="RestoreFromLockRequest.PackagesDir"/>. Nothing is
+    /// written to a lock and no <c>project.yml</c> is read. A malformed lock, or one written by an older pz, is
+    /// <see cref="PzErrorCode.LockDrift"/>. <see cref="RestoreOutcome.Restored"/> is the number of packages
+    /// materialized. Messages arrive as for <see cref="RestoreAsync"/>; every failure is
+    /// <see cref="HostResult{T}.Errors"/>; cancellation propagates.</summary>
+    public async Task<HostResult<RestoreOutcome>> RestoreFromLockAsync(
+        RestoreFromLockRequest request, Action<HostMessage>? onMessage, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var messages = new List<HostMessage>();
+        void Say(HostMessageKind kind, string text)
+        {
+            var message = new HostMessage(kind, text);
+            messages.Add(message);
+            onMessage?.Invoke(message);
+        }
+
+        HostResult<RestoreOutcome> Failed(string code, string message, string? hint) =>
+            new(null, [new PzError(code, message, null, null, hint)], messages);
+
+        var work = Directory.CreateTempSubdirectory("pz-restore-lock-").FullName;
+        IReadOnlyList<string> feedList = [];
+        try
+        {
+            var lockPath = Path.Combine(work, "pz.lock.json");
+            await File.WriteAllBytesAsync(lockPath, request.LockBytes, ct).ConfigureAwait(false);
+
+            LockFile lockFile;
+            try
+            {
+                lockFile = LockFileWriter.Read(lockPath)!;
+            }
+            catch (RestoreException ex)
+            {
+                return Failed(ex.Code, ex.Message, ex.Hint);
+            }
+
+            var requirements = lockFile.Packages
+                .Where(p => p.Requested)
+                .Select(p => new ConnectorPackageRef(p.Id, p.Version))
+                .ToArray();
+
+            try
+            {
+                feedList = HostFeeds.Resolve(request.Feeds, ProjectSession.SnapshotEnvironment());
+                var resolved = await NuGetResolver.ResolveAsync(
+                    requirements, feedList, request.Rid, Path.Combine(work, "dl"), ct,
+                    warn: message => Say(HostMessageKind.Advisory, message), pins: lockFile).ConfigureAwait(false);
+                var hits = PackageMaterializer.Materialize(resolved, request.NuGetCacheRoot, request.PackagesDir);
+                ReportRestored(resolved.Lock.Packages, hits, request.PackagesDir, Say);
+                return new HostResult<RestoreOutcome>(new RestoreOutcome(resolved.Lock.Packages.Count), [], messages);
+            }
+            catch (RestoreException ex)
+            {
+                return Failed(ex.Code, ex.Message, ex.Hint);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException &&
+                                       RestoreFailureMapper.TryMap(ex, feedList, request.PackagesDir) is { })
+            {
+                var mapped = RestoreFailureMapper.TryMap(ex, feedList, request.PackagesDir)!;
+                return Failed(mapped.Code, mapped.Message, mapped.Hint);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); } catch (IOException) { /* best-effort cleanup */ }
+        }
+    }
+}
