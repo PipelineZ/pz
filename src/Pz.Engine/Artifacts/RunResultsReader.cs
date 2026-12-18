@@ -24,7 +24,7 @@ public sealed record PriorError(string Code, string Message, string? Class = nul
 /// per-run provenance summary.</summary>
 public sealed record PriorNode(string Id, string Name, string Status,
     string Kind = "", long Rows = 0, PriorWatermark? Watermark = null, ObservedSchema? Observed = null,
-    PriorError? Error = null, string? Provenance = null);
+    PriorError? Error = null, string? Provenance = null, Pz.Contracts.NodeProfile? Profile = null);
 
 /// <summary>The prior run <see cref="RunResultsReader.ReadLatest"/> found: <see cref="Status"/> is
 /// exactly as last written by <see cref="RunResultsWriter"/>. Usually a terminal status
@@ -149,6 +149,9 @@ public static class RunResultsReader
                 }
 
                 var provenance = node.TryGetProperty("provenance", out var provEl) ? provEl.GetString() : null;
+                var profile = node.TryGetProperty("profile", out var profileEl) && profileEl.ValueKind == JsonValueKind.Object
+                    ? Pz.Contracts.NodeProfileJson.Read(profileEl)
+                    : null;
 
                 nodes.Add(new PriorNode(
                     node.GetProperty("id").GetString()!,
@@ -156,7 +159,7 @@ public static class RunResultsReader
                     node.GetProperty("status").GetString()!,
                     node.TryGetProperty("kind", out var kind) ? kind.GetString() ?? "" : "",
                     node.TryGetProperty("rows", out var rows) && rows.TryGetInt64(out var rowCount) ? rowCount : 0,
-                    watermark, observed, error, provenance));
+                    watermark, observed, error, provenance, profile));
             }
 
             result = new PriorRun(runId, status, nodes, startedAtIso, finishedAtIso, command);

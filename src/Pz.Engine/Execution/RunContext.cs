@@ -153,6 +153,13 @@ public sealed record RunContext(IDuckSession Duck, ConnectorRegistry Connectors,
     /// <see cref="KindDispatchingExecutor"/> cancels it. Null is unbounded.</summary>
     public TimeSpan? NodeTimeout { get; init; }
 
+    /// <summary>project.yml's <c>profile:</c> block (and <c>PZ_PROFILE=off</c>): whether, and how, a node's landed or
+    /// materialized table is profiled. The default opts nothing in, so a context built without it profiles nothing.</summary>
+    public Pz.Core.Model.ProfileSettings Profile { get; init; } = new();
+
+    /// <summary>Replaces the profile computation; null uses the DuckDB implementation. A test seam.</summary>
+    public Pz.Engine.Profiling.ProfileCollector? ProfileCollector { get; init; }
+
     /// <summary>Set only by <c>pz preview --fresh</c>: the most rows any source read may land. Connectors get it
     /// as <see cref="ReadHints.Limit"/> and the engine stops reading at it either way. Null is uncapped. A
     /// runtime setting: never part of a NodeId or the SourceLoad hash.</summary>

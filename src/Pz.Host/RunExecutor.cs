@@ -428,6 +428,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             OnSourceDrift: project.OnSourceDrift)
         {
             NodeTimeout = project.Engine.NodeTimeout,
+            Profile = project.Profile,
             LogSql = logSql,
             SourceSliceRows = policy.SliceRows,
             WriteBudget = writeBudget,

@@ -6,6 +6,9 @@ public sealed record PipelineDef(string Name, string RawSql, string Materializat
     /// <summary>Output columns the sidecar's <c>columns:</c> list marks <c>redact: true</c>, in file order.
     /// Read only by <c>pz preview</c>; not part of the pipeline NodeId.</summary>
     public IReadOnlyList<string> RedactedColumns { get; init; } = [];
+
+    /// <summary><c>profile:</c> from the sidecar -- null when it declares none. Not part of the pipeline NodeId.</summary>
+    public ProfileSpec? Profile { get; init; }
 }
 
 /// <summary><see cref="SampleValues"/> is the per-check PII opt-out override for sample-row reporting

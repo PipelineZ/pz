@@ -433,6 +433,20 @@ public static class PzMcpServer
                         "SELECT is refused. A query cannot mask redacted columns, so it is refused (PZ0612) for any " +
                         "run in which a node has a `redact: true` column; use pz_preview for those nodes.",
                 }));
+            tools.Add(McpServerTool.Create(
+                (string node, CancellationToken ct, string? run_id = null, string? column = null, int? history = null) =>
+                    DataTools.ProfileAsync(projectDir, node, run_id, column, history, pz, ct),
+                new McpServerToolCreateOptions
+                {
+                    Name = "pz_profile",
+                    Description = "A node's data profile as a finished run recorded it: row count and per-column null " +
+                        "counts, and for a node declared `profile: full` also min, max, approximate distinct count, mean, " +
+                        "median and the most frequent values of low-cardinality columns. Only nodes that opted in " +
+                        "(`profile:` on the node, or profile.default in project.yml) have one. run_id: the run (default " +
+                        "the latest). column: narrow to one column. history: also list the node's profile in that many " +
+                        "earlier runs (0-50) with the change against the run before. min, max and frequent values are " +
+                        "withheld for `redact: true` columns, and a run with any withheld column is answered with counts only.",
+                }));
         }
 
         return new McpServerOptions

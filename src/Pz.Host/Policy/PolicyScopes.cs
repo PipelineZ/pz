@@ -18,16 +18,16 @@ public static class PolicyScopes
     {
         notice = null;
         var file = PolicyLoader.Load(projectDir, errors);
-        if (file is null)
-        {
-            return PolicyScope.None;
-        }
-
         var name = !string.IsNullOrWhiteSpace(environment) ? environment
             : env.TryGetValue("PZ_ENV", out var fromEnv) && !string.IsNullOrWhiteSpace(fromEnv) ? fromEnv
             : PolicyFile.DefaultEnvironment;
         var who = actor ?? (env.TryGetValue("PZ_ACTOR", out var fromActor) &&
             string.Equals(fromActor, "agent", StringComparison.OrdinalIgnoreCase) ? PolicyActor.Agent : PolicyActor.Human);
+        if (file is null)
+        {
+            return who == PolicyActor.Human ? PolicyScope.None : new PolicyScope(null, PolicyFile.DefaultEnvironment, who, null);
+        }
+
 
         if (!file.Environments.TryGetValue(name, out var selected))
         {

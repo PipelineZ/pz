@@ -37,9 +37,14 @@ public static class StatePolicy
 
         if (approvedPlan is not null)
         {
-            return EffectsHasher.Matches(approvedPlan, hash)
-                ? new Check([], hash, scope.HasPolicy)
-                : new Check([PlanGate.Mismatch(projectDir, approvedPlan, hash, items)], hash, scope.HasPolicy);
+            if (!EffectsHasher.Matches(approvedPlan, hash))
+            {
+                return new Check([PlanGate.Mismatch(projectDir, approvedPlan, hash, items)], hash, scope.HasPolicy);
+            }
+
+            return scope.Actor == PolicyActor.Agent && !ApprovalStore.IsApproved(projectDir, hash, TimeProvider.System)
+                ? new Check([PlanGate.NotRecorded(hash)], hash, scope.HasPolicy)
+                : new Check([], hash, scope.HasPolicy);
         }
 
         return new Check(PolicyEvaluator.ToErrors(decisions, hash), hash, scope.HasPolicy);

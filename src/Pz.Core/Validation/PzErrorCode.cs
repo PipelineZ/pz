@@ -577,6 +577,18 @@ public static class PzErrorCode
     /// every such column at load, before any read.</summary>
     public const string ColumnContractTypeInvalid = "PZ0368";
 
+    /// <summary>A <c>profile:</c> declaration is malformed: not <c>true</c>/<c>false</c>/<c>basic</c>/<c>full</c> or a
+    /// mapping, an unknown key, a mode other than basic or full, a <c>columns</c>/<c>exclude</c> that is not a list of
+    /// names (or both given), or a <c>top_k</c>, <c>top_k_max_distinct</c>, <c>sample</c>, <c>timeout</c> or
+    /// <c>max_rows</c> outside its range. Reported at load, before any read.</summary>
+    public const string ProfileConfigInvalid = "PZ0369";
+
+    /// <summary><c>pz profile</c> / <c>pz_profile</c> has no profile to show: the run, the node, the node's recorded
+    /// profile (it did not opt in, or the run predates profiles) or the named column does not exist. Next step: declare
+    /// <c>profile:</c> on the node and run again, or recompute from the run's retained staging with
+    /// <c>--recompute</c>.</summary>
+    public const string ProfileUnavailable = "PZ0370";
+
     // DuckDB rejected a pipeline's rendered SQL in the dry compile (EXPLAIN/PREPARE): a syntax error, an unknown table,
     // column or function, or a type mismatch against the declared `columns:` contract. A function from a DuckDB extension needs `extensions:` in project.yml. Fix the SQL.
     public const string SqlDryCompile = "PZ0401";
@@ -957,6 +969,12 @@ public static class PzErrorCode
     /// run pz_validate again and apply the fix of the diagnostic it reports now.</summary>
     public const string FixNotApplicable = "PZ0614";
 
+    /// <summary><c>pz fmt</c> refused to write: the formatted project would not compile to the same manifest (a changed node id
+    /// or option), formatting once did not reach a fixed point, or a path it was asked to format is not a file or directory
+    /// inside the project. Nothing is written: a format applies whole or not at all. Next step: run `pz fmt --check --explain`
+    /// to see which edit is involved, and report it; the project as it stands is unchanged and still valid.</summary>
+    public const string FmtUnsafe = "PZ0615";
+
     /// <summary><c>pz lineage</c> / <c>pz_lineage</c> was given a node that is not in the project. The message
     /// echoes the name and the hint names the nearest node when one is a single edit away. Next step: run `pz ls`
     /// for the node names, or name a source or sink as <c>connection.entity</c>.</summary>
@@ -1021,4 +1039,16 @@ public static class PzErrorCode
     /// hidden column cannot be tracked through one: the query is refused, not masked. Next step: preview the node
     /// (hidden columns are masked there) or ask for the column to be removed from <c>hide_columns</c>.</summary>
     public const string PolicyColumnHidden = "PZ0626";
+
+    /// <summary>An agent (the MCP server, or <c>--actor agent</c>) supplied an approved plan hash, but no unexpired,
+    /// unrevoked approval for that hash was recorded by a person with <c>pz approve</c>. The agent can compute a hash
+    /// itself from the plan, so a bare hash proves nothing; the run was refused before any source was read. Next step:
+    /// a person reviews the plan and runs <c>pz approve &lt;hash&gt;</c> in a shell. Locally this stops an agent that has
+    /// no shell from approving its own plan; it is advisory against anyone who does.</summary>
+    public const string PolicyApprovalNotRecorded = "PZ0627";
+
+    /// <summary>Approval commands (<c>pz approve</c>, <c>--list</c>, <c>--revoke</c>) are for a person: they were run as
+    /// the agent actor (<c>--actor agent</c> or <c>PZ_ACTOR=agent</c>), or the hash or duration given was not valid.
+    /// Next step: run the command as a human, in a shell the agent does not control.</summary>
+    public const string PolicyApproveRefused = "PZ0628";
 }

@@ -10,7 +10,7 @@ public static partial class ProjectLoader
     private static (string Name, string Version, IReadOnlyList<ConnectorRequirement> Connectors,
         Dictionary<string, object?> Vars, EngineConfig Engine,
         RetentionConfig? Retention, StateConfig State, DriftPolicy OnSourceDrift,
-        IReadOnlyList<string> Extensions) LoadProjectFile(
+        IReadOnlyList<string> Extensions, ProfileSettings Profile) LoadProjectFile(
             string projectDir, IReadOnlyDictionary<string, string> env, List<PzError> errors)
     {
         const string relativePath = ProjectFileName;
@@ -25,11 +25,12 @@ public static partial class ProjectLoader
         var state = StateConfig.Default;
         var onSourceDrift = DriftPolicy.Ignore;
         IReadOnlyList<string> extensions = [];
+        var profile = new ProfileSettings();
 
         if (!File.Exists(path))
         {
             errors.Add(MissingProjectFileError());
-            return (name, version, connectors, vars, engine, retention, state, onSourceDrift, extensions);
+            return (name, version, connectors, vars, engine, retention, state, onSourceDrift, extensions, profile);
         }
 
         Dictionary<string, object?> yaml;
@@ -45,7 +46,7 @@ public static partial class ProjectLoader
         catch (PzConfigException ex)
         {
             errors.Add(ex.Error);
-            return (name, version, connectors, vars, engine, retention, state, onSourceDrift, extensions);
+            return (name, version, connectors, vars, engine, retention, state, onSourceDrift, extensions, profile);
         }
 
         if (TryGetString(yaml, "name") is { } nameValue)
@@ -137,8 +138,9 @@ public static partial class ProjectLoader
         state = ParseStateConfig(yaml, env, relativePath, errors);
         onSourceDrift = ParseDriftPolicy(yaml, relativePath, errors);
         extensions = ParseExtensions(yaml, relativePath, errors);
+        profile = ParseProfileSettings(yaml, env.TryGetValue("PZ_PROFILE", out var profileSwitch) && string.Equals(profileSwitch, "off", StringComparison.OrdinalIgnoreCase), relativePath, errors);
 
-        return (name, version, connectors, vars, engine, retention, state, onSourceDrift, extensions);
+        return (name, version, connectors, vars, engine, retention, state, onSourceDrift, extensions, profile);
     }
 
     /// <summary><c>extensions:</c> -- a list of DuckDB extension names. A name is lowercase letters,
@@ -191,7 +193,7 @@ public static partial class ProjectLoader
     /// listed so that <see cref="LoadProjectFile"/> can report its dedicated error instead of the
     /// generic unknown-key one.</summary>
     private static readonly string[] KnownProjectKeys =
-        ["name", "version", "pz", "connectors", "extensions", "vars", "engine", "retention", "state", "on_source_drift", "feeds"];
+        ["name", "version", "pz", "connectors", "extensions", "profile", "vars", "engine", "retention", "state", "on_source_drift", "feeds"];
 
     /// <summary>A mistyped project.yml key is refused rather than silently ignored, matching
     /// connections.yml. <c>outputs:</c> gets the targeted retirement code (PZ0347) instead of the

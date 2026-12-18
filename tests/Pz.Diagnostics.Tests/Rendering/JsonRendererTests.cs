@@ -448,6 +448,23 @@ public class JsonRendererTests
     }
 
     [Fact]
+    public void ProfileComputed_serializes_every_field_in_order_and_omits_what_is_absent()
+    {
+        var at = new DateTimeOffset(2026, 7, 4, 10, 0, 0, TimeSpan.Zero);
+        var computed = new ProfileComputedEvent(at, "run-1", "node-a", "orders", "full", "computed", null, 12, 4, true, 31);
+        var skipped = new ProfileComputedEvent(at, "run-1", "node-a", "orders", "basic", "skipped", "timeout", null, 0, null, 30000);
+
+        Assert.Equal(
+            "{\"event\":\"profile_computed\",\"at\":\"2026-07-04T10:00:00.000Z\",\"runId\":\"run-1\",\"nodeId\":\"node-a\"," +
+            "\"name\":\"orders\",\"mode\":\"full\",\"status\":\"computed\",\"rowCount\":12,\"columns\":4,\"sampled\":true," +
+            "\"durationMs\":31}\n" +
+            "{\"event\":\"profile_computed\",\"at\":\"2026-07-04T10:00:00.000Z\",\"runId\":\"run-1\",\"nodeId\":\"node-a\"," +
+            "\"name\":\"orders\",\"mode\":\"basic\",\"status\":\"skipped\",\"reason\":\"timeout\",\"columns\":0," +
+            "\"durationMs\":30000}\n",
+            Encoding.UTF8.GetString(Render([computed, skipped])));
+    }
+
+    [Fact]
     public void NodeSql_serializes_every_field_in_order()
     {
         var evt = new NodeSqlEvent(new DateTimeOffset(2026, 7, 4, 10, 0, 0, TimeSpan.Zero), "run-1", "node-a",

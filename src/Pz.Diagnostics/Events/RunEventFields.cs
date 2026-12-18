@@ -31,6 +31,7 @@ public static class RunEventFields
         AmbiguousDateInferenceDetectedEvent => "ambiguous_date_inference_detected",
         ConnectorLogEvent => "connector_log",
         NodeSqlEvent => "node_sql",
+        ProfileComputedEvent => "profile_computed",
         _ => throw new ArgumentOutOfRangeException(nameof(evt), evt, "unknown RunEvent type"),
     };
 
@@ -324,6 +325,18 @@ public static class RunEventFields
                 json.WriteString("sql", e.Sql);
                 json.WriteBoolean("truncated", e.Truncated);
                 json.WriteNumber("chars", e.Chars);
+                break;
+
+            case ProfileComputedEvent e:
+                json.WriteString("nodeId", e.NodeId);
+                json.WriteString("name", e.Name);
+                json.WriteString("mode", e.Mode);
+                json.WriteString("status", e.Status);
+                if (e.Reason is { } reason) { json.WriteString("reason", reason); }
+                WriteOptionalNumber(json, "rowCount", e.RowCount);
+                json.WriteNumber("columns", e.Columns);
+                if (e.Sampled is { } sampled) { json.WriteBoolean("sampled", sampled); }
+                json.WriteNumber("durationMs", e.DurationMs);
                 break;
 
             default:

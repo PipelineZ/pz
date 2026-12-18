@@ -86,6 +86,8 @@ internal sealed class SourceFunction : KeywordCallFunction
             $"source('{connection}', '{entity}') ");
         var variant = ProjectLoader.ParseVariant(plain, Pipeline.FilePath, subErrors,
             $"source('{connection}', '{entity}') ");
+        var profile = ProjectLoader.ParseProfile(plain, Pipeline.FilePath, subErrors,
+            $"source('{connection}', '{entity}') ");
         AddAtLine(subErrors, line);
 
         var columns = ParseColumns(kwargs, connection, entity, line);
@@ -96,7 +98,7 @@ internal sealed class SourceFunction : KeywordCallFunction
         }
 
         var options = kwargs
-            .Where(kv => kv.Key is not ("columns" or "sync" or "retry" or "variant" or ColumnContract.PointersOption))
+            .Where(kv => kv.Key is not ("columns" or "sync" or "retry" or "variant" or "profile" or ColumnContract.PointersOption))
             .ToDictionary(kv => kv.Key, kv => kv.Value.Value, StringComparer.Ordinal);
         columns?.AddPointersTo(options);
         options = options.OrderBy(kv => kv.Key, StringComparer.Ordinal)
@@ -107,6 +109,7 @@ internal sealed class SourceFunction : KeywordCallFunction
             {
                 RedactedColumns = columns?.Redacted ?? [],
                 Variant = variant,
+                Profile = profile,
             }
             : SourceReadOptions.Default;
     }

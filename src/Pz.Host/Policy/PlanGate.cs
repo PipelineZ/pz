@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Pz.Contracts;
 using Pz.Core.Dag;
+using Pz.Core.Policy;
 using Pz.Core.Validation;
 using Pz.Engine.Dispatch;
 using Pz.Engine.Execution;
@@ -40,7 +41,15 @@ internal static class PlanGate
 
         if (request.ApprovedPlan is { } approved && request.Mode != RunMode.Test)
         {
-            return EffectsHasher.Matches(approved, hash) ? [] : [Mismatch(session.ProjectDir, approved, hash, items)];
+            if (!EffectsHasher.Matches(approved, hash))
+            {
+                return [Mismatch(session.ProjectDir, approved, hash, items)];
+            }
+
+            return request.Mode == RunMode.Run && scope.Actor == PolicyActor.Agent &&
+                !ApprovalStore.IsApproved(session.ProjectDir, hash, session.Time)
+                ? [NotRecorded(hash)]
+                : [];
         }
 
         return PolicyEvaluator.ToErrors(decisions, hash);
@@ -60,6 +69,13 @@ internal static class PlanGate
             ? EffectsHasher.Prefix + text[EffectsHasher.Prefix.Length..].ToLowerInvariant()
             : EffectsHasher.Prefix + text.ToLowerInvariant();
     }
+
+    /// <summary>The refusal for an agent's approved plan that no person recorded: the hash is right, but an agent can
+    /// compute the hash itself, so only a record written by <c>pz approve</c> counts.</summary>
+    internal static PzError NotRecorded(string hash) => new(PzErrorCode.PolicyApprovalNotRecorded,
+        $"the approved plan {Normalize(hash)} matches this run's effects, but no unexpired approval for it was recorded; " +
+        "an agent cannot approve its own plan; nothing was read or written",
+        null, null, $"ask a person to review the plan and run `pz approve {Normalize(hash)}` in a shell, then run again");
 
     internal static PzError Mismatch(
         string projectDir, string approved, string actual, IReadOnlyList<ChangeEffectItem> items)

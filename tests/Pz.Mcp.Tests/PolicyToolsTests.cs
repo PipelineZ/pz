@@ -4,6 +4,7 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Pz.Host;
+using Pz.Host.Policy;
 using Pz.Mcp.Handlers;
 
 namespace Pz.Mcp.Tests;
@@ -119,10 +120,34 @@ public sealed class PolicyToolsTests
         Assert.Equal("PZ0625", wrong.RootElement.GetProperty("errors")[0].GetProperty("code").GetString());
         Assert.False(Directory.Exists(Path.Combine(p.Dir, "out")));
 
+        // The agent computed the right hash itself; without a person's `pz approve` record that is not an approval.
+        using var selfApproved = Text(await client.CallToolAsync(
+            "pz_run", new Dictionary<string, object?> { ["all"] = true, ["approved_plan"] = hash }));
+        Assert.Equal("PZ0627", selfApproved.RootElement.GetProperty("errors")[0].GetProperty("code").GetString());
+        Assert.False(Directory.Exists(Path.Combine(p.Dir, "out")));
+        Assert.False(Directory.Exists(ApprovalStore.DirectoryOf(p.Dir)));
+
+        // What `pz approve <hash>` does, as a person in a shell.
+        ApprovalStore.Write(p.Dir, hash, "human:test", null, TimeProvider.System, ApprovalStore.DefaultLifetime);
+
         using var ok = Text(await client.CallToolAsync(
             "pz_run", new Dictionary<string, object?> { ["all"] = true, ["approved_plan"] = hash }));
         Assert.True(ok.RootElement.GetProperty("ok").GetBoolean());
         Assert.True(Directory.Exists(Path.Combine(p.Dir, "out")));
+    }
+
+    [Fact]
+    public void No_authored_path_can_point_a_connector_into_dot_pz_where_approvals_live()
+    {
+        using var p = new TempProject();
+        foreach (var path in new[] { ".pz", ".pz/approvals", "./.pz/approvals/x", "data/../.pz/approvals" })
+        {
+            Assert.True(PathGuard.Escapes(p.Dir, path, StringComparison.Ordinal), path);
+        }
+
+        Assert.False(PathGuard.Escapes(p.Dir, "data/orders.csv", StringComparison.Ordinal));
+        var errors = PathGuard.FindEscapes("localfiles", "out", new Dictionary<string, object?> { ["root"] = ".pz/approvals" }, p.Dir);
+        Assert.Equal("PZ0606", Assert.Single(errors).Code);
     }
 
     [Fact]

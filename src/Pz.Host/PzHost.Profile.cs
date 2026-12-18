@@ -1,0 +1,114 @@
+using Pz.Contracts;
+using Pz.Core.Validation;
+using Pz.Engine.Artifacts;
+using Pz.Engine.Profiling;
+
+namespace Pz.Host;
+
+/// <summary>What <see cref="PzHost.ReadProfileAsync"/> is asked: <see cref="Run"/> is a run id or <c>latest</c>;
+/// <see cref="Column"/> narrows the profile to one column; <see cref="History"/> is how many earlier runs' profiles of
+/// the node to list; <see cref="RunDir"/> is where <see cref="Recompute"/> finds the run's retained staging;
+/// <see cref="CountsOnlyWhenRedacted"/> removes every cell value when any profile in the run withheld a column.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
+public sealed record ProfileQuery(string Run, string Node, string? Column = null, int History = 0,
+    bool Recompute = false, string? RunDir = null, bool CountsOnlyWhenRedacted = false);
+
+public sealed partial class PzHost
+{
+    /// <summary>The recorded data profile of one node in a run (<c>pz profile</c>, <c>pz_profile</c>): read from
+    /// <c>run_results</c> alone, with no DuckDB, unless <see cref="ProfileQuery.Recompute"/> asks for a fresh full
+    /// profile of the run's retained staging. A missing run, node or profile, or a column the profile does not
+    /// carry, is PZ0370.</summary>
+    public async Task<HostResult<ProfileReport>> ReadProfileAsync(
+        IRunArtifactStore store, ProfileQuery query, CancellationToken ct)
+    {
+        try
+        {
+            var runs = store.ReadAllNewestFirst().ToList();
+            var index = query.Run == "latest" ? 0 : runs.FindIndex(r => r.RunId == query.Run);
+            if (index < 0 || index >= runs.Count)
+            {
+                return Refused($"no run '{query.Run}' in the run history", "list runs with `pz runs`");
+            }
+
+            var run = runs[index];
+            var node = run.Nodes.FirstOrDefault(n => n.Name == query.Node);
+            if (node is null)
+            {
+                return Refused($"run '{run.RunId}' has no node named '{query.Node}'", "pick a node name from `pz ls`");
+            }
+
+            var recomputed = query.Recompute;
+            var profile = node.Profile;
+            if (recomputed)
+            {
+                if (query.RunDir is null)
+                {
+                    return Refused("--recompute needs the run's directory, which this state backend does not keep",
+                        "read the recorded profile without --recompute");
+                }
+
+                profile = await ProfileRecompute.RunAsync(query.RunDir, query.Node, ct).ConfigureAwait(false);
+            }
+
+            if (profile is null)
+            {
+                return Refused($"node '{query.Node}' has no recorded profile in run '{run.RunId}'",
+                    "declare `profile: true` (or `profile: full`) on the node, or set profile.default in project.yml, " +
+                    "then run again; or recompute from the retained staging with --recompute");
+            }
+
+            var countsOnly = query.CountsOnlyWhenRedacted
+                && run.Nodes.Any(n => n.Profile is { } p && p.Columns.Any(c => c.Withheld is not null));
+            if (countsOnly)
+            {
+                profile = profile.WithoutCellValues();
+            }
+
+            var earlier = runs.Skip(index + 1)
+                .Select(r => (Run: r, Profile: r.Nodes.FirstOrDefault(n => n.Name == query.Node)?.Profile))
+                .Where(x => x.Profile is not null)
+                .ToList();
+            var delta = earlier.Count > 0 && !recomputed ? ProfileDelta.Compare(earlier[0].Profile, profile) : null;
+
+            if (query.Column is { } column)
+            {
+                var narrowed = profile.Columns
+                    .Where(c => string.Equals(c.Name, column, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (narrowed.Count == 0)
+                {
+                    return Refused($"the profile of '{query.Node}' has no column '{column}'",
+                        $"profiled columns: {string.Join(", ", profile.Columns.Select(c => c.Name))}");
+                }
+
+                profile = profile with { Columns = narrowed };
+                delta = delta is null
+                    ? null
+                    : delta with { NullShifts = [.. delta.NullShifts.Where(s => s.Column == narrowed[0].Name)] };
+            }
+
+            var history = earlier.Take(Math.Max(0, query.History))
+                .Select(x => new ProfileHistoryPoint(x.Run.RunId, x.Run.StartedAtIso, x.Profile!.Status, x.Profile.RowCount,
+                    query.Column is null
+                        ? null
+                        : x.Profile.Columns.FirstOrDefault(c => string.Equals(c.Name, query.Column, StringComparison.OrdinalIgnoreCase))
+                            is { } c ? c.NullPct : null))
+                .ToList();
+
+            return new HostResult<ProfileReport>(
+                new ProfileReport(run.RunId, query.Node, query.Column is null ? null : profile.Columns[0].Name, recomputed,
+                    countsOnly, profile, history, delta), [], []);
+        }
+        catch (PzValidationException ex)
+        {
+            return new HostResult<ProfileReport>(null, DiagnosticMapper.From(ex.Errors), [], ex.IsFatal);
+        }
+        catch (PzConfigException ex)
+        {
+            return new HostResult<ProfileReport>(null, [DiagnosticMapper.From(ex.Error)], []);
+        }
+    }
+
+    private static HostResult<ProfileReport> Refused(string why, string hint) =>
+        new(null, [DiagnosticMapper.From(new PzError(PzErrorCode.ProfileUnavailable, $"profile: {why}.", null, null, hint))], []);
+}

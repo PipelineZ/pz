@@ -149,7 +149,7 @@ public static class PathGuard
             if (Escapes(projectDir, value, PathComparison))
             {
                 errors.Add(new PzError(PzErrorCode.McpPathEscapesProject,
-                    $"{subject}: {connector} {key} '{value}' resolves outside the project directory",
+                    $"{subject}: {connector} {key} '{value}' resolves outside the project directory or inside its .pz state directory",
                     file, null,
                     "pz mcp only operates on files inside the project; use a path under the project " +
                     "root, or run the pz CLI directly if reading outside the project is intended"));
@@ -168,7 +168,16 @@ public static class PathGuard
             var rootWithSeparator = root.EndsWith(Path.DirectorySeparatorChar)
                 ? root
                 : root + Path.DirectorySeparatorChar;
-            return !string.Equals(resolved, root, comparison) && !resolved.StartsWith(rootWithSeparator, comparison);
+            if (!string.Equals(resolved, root, comparison) && !resolved.StartsWith(rootWithSeparator, comparison))
+            {
+                return true;
+            }
+
+            // .pz holds run state and the approvals a person recorded with `pz approve`; an agent-authored path may
+            // not point a connector at it.
+            var pz = rootWithSeparator + ".pz";
+            return string.Equals(resolved, pz, comparison) ||
+                resolved.StartsWith(pz + Path.DirectorySeparatorChar, comparison);
         }
         catch (Exception ex) when (ex is ArgumentException or PathTooLongException or NotSupportedException)
         {

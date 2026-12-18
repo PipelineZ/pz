@@ -195,6 +195,55 @@ internal static partial class DataTools
         }
     }
 
+    /// <summary>pz_profile: one node's recorded data profile (counts, null counts, and for a <c>profile: full</c> node
+    /// min/max/distinct/median/frequent values), read from the run's results with no DuckDB. Under
+    /// <c>--allow-data</c> because min, max and frequent values are cell values; a column marked <c>redact: true</c>
+    /// has none, and a run in which any profile withheld a column is answered counts-only (every cell value removed).</summary>
+    internal static async Task<string> ProfileAsync(
+        string projectDir, string node, string? runId, string? column, int? history, PzHost pz, CancellationToken ct)
+    {
+        if (runId is not null && !IsPlainRunId(runId))
+        {
+            return ToolEnvelope.Errors([new PzError(PzErrorCode.ProfileUnavailable,
+                $"pz_profile: run_id takes a run id, a plain directory name under .pz/runs (got '{runId}').", null, null,
+                "omit run_id for the latest run")]);
+        }
+
+        if (history is < 0 or > 50)
+        {
+            return ToolEnvelope.Errors([new PzError(PzErrorCode.ProfileUnavailable,
+                "pz_profile: history must be 0-50.", null, null, "omit history, or pass how many earlier runs to list")]);
+        }
+
+        try
+        {
+            var project = ProjectPhases.Load(projectDir);
+            var store = pz.OpenReadyState(project, projectDir).Artifacts;
+            var report = await pz.ReadProfileAsync(store,
+                new ProfileQuery(runId ?? "latest", node, column, history ?? 0, CountsOnlyWhenRedacted: true), ct)
+                .ConfigureAwait(false);
+            if (report.Value is not { } value)
+            {
+                return ToolEnvelope.Errors(report.Errors);
+            }
+
+            return ToolEnvelope.Ok(json =>
+            {
+                json.WriteStartObject("result");
+                ProfileReportJson.WriteFields(json, value);
+                json.WriteEndObject();
+            });
+        }
+        catch (PzValidationException ex)
+        {
+            return ToolEnvelope.Errors(ex.Errors);
+        }
+        catch (PzConfigException ex)
+        {
+            return ToolEnvelope.Errors([ex.Error]);
+        }
+    }
+
     /// <summary>The option rules `pz preview` applies, every break aggregated as PZ0539 naming the rule.</summary>
     private static List<PzError> ValidatePreview(string? runId, bool fresh, int limit, int? slice, string? varsJson)
     {

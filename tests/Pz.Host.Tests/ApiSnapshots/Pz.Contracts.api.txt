@@ -207,6 +207,17 @@ sealed class Pz.Contracts.ChangeWatermark : System.IEquatable<Pz.Contracts.Chang
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+sealed class Pz.Contracts.ColumnNullShift : System.IEquatable<Pz.Contracts.ColumnNullShift>
+  System.Boolean Equals(Pz.Contracts.ColumnNullShift other)
+  System.Void Deconstruct(ref System.String Column, ref System.Double BeforePct, ref System.Double AfterPct)
+  ctor(System.String Column, System.Double BeforePct, System.Double AfterPct)
+  property System.Double AfterPct { get; init; }
+  property System.Double BeforePct { get; init; }
+  property System.Double Shift { get; }
+  property System.String Column { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 sealed class Pz.Contracts.ConnectorListing : System.IEquatable<Pz.Contracts.ConnectorListing>
   System.Boolean Equals(Pz.Contracts.ConnectorListing other)
   System.Void Deconstruct(ref System.String Name, ref System.String Package, ref System.String Version, ref System.Boolean Builtin, ref Pz.Contracts.ConnectorSdk Sdk, ref System.String SourceTier, ref System.String SinkTier, ref System.Collections.Generic.IReadOnlyList<System.String> Capabilities)
@@ -565,6 +576,56 @@ sealed class Pz.Contracts.NodePartitionsBlock : System.IEquatable<Pz.Contracts.N
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+sealed class Pz.Contracts.NodeProfile : System.IEquatable<Pz.Contracts.NodeProfile>
+  Pz.Contracts.NodeProfile WithoutCellValues()
+  System.Boolean Equals(Pz.Contracts.NodeProfile other)
+  ctor()
+  property System.Boolean? Sampled { get; init; }
+  property System.Collections.Generic.Dictionary<System.String, System.Text.Json.JsonElement> Extra { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.NodeProfileColumn> Columns { get; init; }
+  property System.Int64 DurationMs { get; init; }
+  property System.Int64? RowCount { get; init; }
+  property System.String Mode { get; init; }
+  property System.String Reason { get; init; }
+  property System.String Status { get; init; }
+  static field System.String ModeBasic
+  static field System.String ModeFull
+  static field System.String StatusComputed
+  static field System.String StatusSkipped
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.NodeProfileColumn : System.IEquatable<Pz.Contracts.NodeProfileColumn>
+  System.Boolean Equals(Pz.Contracts.NodeProfileColumn other)
+  ctor()
+  property System.Collections.Generic.Dictionary<System.String, System.Text.Json.JsonElement> Extra { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.NodeProfileTopValue> TopK { get; init; }
+  property System.Double? Mean { get; init; }
+  property System.Double? NullPct { get; init; }
+  property System.Int64 NullCount { get; init; }
+  property System.Int64? ApproxDistinct { get; init; }
+  property System.String Max { get; init; }
+  property System.String Min { get; init; }
+  property System.String Name { get; init; }
+  property System.String P50 { get; init; }
+  property System.String Type { get; init; }
+  property System.String Withheld { get; init; }
+  static field System.String WithheldRedacted
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+static class Pz.Contracts.NodeProfileJson
+  static Pz.Contracts.NodeProfile Read(System.Text.Json.JsonElement element)
+  static System.Void Write(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.NodeProfile profile)
+  static System.Void WriteValue(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.NodeProfile profile)
+sealed class Pz.Contracts.NodeProfileTopValue : System.IEquatable<Pz.Contracts.NodeProfileTopValue>
+  System.Boolean Equals(Pz.Contracts.NodeProfileTopValue other)
+  ctor()
+  property System.Int64 Count { get; init; }
+  property System.String Value { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 sealed class Pz.Contracts.NodeRemote : System.IEquatable<Pz.Contracts.NodeRemote>
   System.Boolean Equals(Pz.Contracts.NodeRemote other)
   ctor()
@@ -657,6 +718,45 @@ sealed class Pz.Contracts.PreviewResult : System.IEquatable<Pz.Contracts.Preview
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+sealed class Pz.Contracts.ProfileDelta : System.IEquatable<Pz.Contracts.ProfileDelta>
+  System.Boolean Equals(Pz.Contracts.ProfileDelta other)
+  System.Void Deconstruct(ref System.Double? RowCountRatio, ref System.Collections.Generic.IReadOnlyList<Pz.Contracts.ColumnNullShift> NullShifts)
+  ctor(System.Double? RowCountRatio, System.Collections.Generic.IReadOnlyList<Pz.Contracts.ColumnNullShift> NullShifts)
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ColumnNullShift> NullShifts { get; init; }
+  property System.Double? RowCountRatio { get; init; }
+  static Pz.Contracts.ProfileDelta Compare(Pz.Contracts.NodeProfile before, Pz.Contracts.NodeProfile after)
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ProfileHistoryPoint : System.IEquatable<Pz.Contracts.ProfileHistoryPoint>
+  System.Boolean Equals(Pz.Contracts.ProfileHistoryPoint other)
+  System.Void Deconstruct(ref System.String RunId, ref System.String StartedAt, ref System.String Status, ref System.Int64? RowCount, ref System.Double? NullPct)
+  ctor(System.String RunId, System.String StartedAt, System.String Status, System.Int64? RowCount, System.Double? NullPct)
+  property System.Double? NullPct { get; init; }
+  property System.Int64? RowCount { get; init; }
+  property System.String RunId { get; init; }
+  property System.String StartedAt { get; init; }
+  property System.String Status { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.ProfileReport : System.IEquatable<Pz.Contracts.ProfileReport>
+  System.Boolean Equals(Pz.Contracts.ProfileReport other)
+  System.Void Deconstruct(ref System.String RunId, ref System.String Node, ref System.String Column, ref System.Boolean Recomputed, ref System.Boolean CountsOnly, ref Pz.Contracts.NodeProfile Profile, ref System.Collections.Generic.IReadOnlyList<Pz.Contracts.ProfileHistoryPoint> History, ref Pz.Contracts.ProfileDelta Delta)
+  ctor(System.String RunId, System.String Node, System.String Column, System.Boolean Recomputed, System.Boolean CountsOnly, Pz.Contracts.NodeProfile Profile, System.Collections.Generic.IReadOnlyList<Pz.Contracts.ProfileHistoryPoint> History, Pz.Contracts.ProfileDelta Delta)
+  property Pz.Contracts.NodeProfile Profile { get; init; }
+  property Pz.Contracts.ProfileDelta Delta { get; init; }
+  property System.Boolean CountsOnly { get; init; }
+  property System.Boolean Recomputed { get; init; }
+  property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ProfileHistoryPoint> History { get; init; }
+  property System.String Column { get; init; }
+  property System.String Node { get; init; }
+  property System.String RunId { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+static class Pz.Contracts.ProfileReportJson
+  static System.Void WriteFields(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.ProfileReport report)
 sealed class Pz.Contracts.RunEventLine : System.IEquatable<Pz.Contracts.RunEventLine>
   System.Boolean Equals(Pz.Contracts.RunEventLine other)
   System.Void Deconstruct(ref System.String Event, ref System.String At, ref System.String RunId, ref System.String NodeId, ref System.Text.Json.JsonElement Raw)
@@ -698,6 +798,7 @@ sealed class Pz.Contracts.RunNodeResult : System.IEquatable<Pz.Contracts.RunNode
   property Pz.Contracts.NodeObservedSchema ObservedSchema { get; init; }
   property Pz.Contracts.NodeOpsBlock Ops { get; init; }
   property Pz.Contracts.NodePartitionsBlock Partitions { get; init; }
+  property Pz.Contracts.NodeProfile Profile { get; init; }
   property Pz.Contracts.NodeRemote Remote { get; init; }
   property Pz.Contracts.NodeStages Stages { get; init; }
   property Pz.Contracts.NodeTimingsBlock Timings { get; init; }

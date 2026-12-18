@@ -316,6 +316,68 @@ public sealed class PolicyGateTests : IDisposable
     }
 
     [Fact]
+    public async Task An_agents_approved_plan_needs_a_recorded_unexpired_approval_a_humans_does_not()
+    {
+        var plan = await PlanAsync(_work);
+        var counts = new Counts();
+        var outBefore = Tree(Path.Combine(_work, "out"));
+
+        var raw = await RunAsync(
+            CountingHost(counts), _work, new RunRequest { All = true, ApprovedPlan = plan.EffectsHash }, actor: PolicyActor.Agent);
+        Assert.Equal(RunExit.Refused, raw.Value!.Exit);
+        var error = Assert.Single(raw.Errors);
+        Assert.Equal(PzErrorCode.PolicyApprovalNotRecorded, error.Code);
+        Assert.Contains("pz approve " + plan.EffectsHash, error.Hint ?? error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, counts.SourceOpens + counts.SinkOpens);
+        Assert.Equal(outBefore, Tree(Path.Combine(_work, "out")));
+
+        var clock = new FixedClock(DateTimeOffset.UtcNow);
+        ApprovalStore.Write(_work, plan.EffectsHash, "human:test", "reviewed", clock, TimeSpan.FromHours(1));
+        Assert.True(ApprovalStore.IsApproved(_work, plan.EffectsHash, clock));
+        clock.Now += TimeSpan.FromHours(2);
+        Assert.False(ApprovalStore.IsApproved(_work, plan.EffectsHash, clock));
+
+        var expired = await RunAsync(
+            new PzHost(new HostOptions { Time = clock }), _work,
+            new RunRequest { All = true, ApprovedPlan = plan.EffectsHash }, actor: PolicyActor.Agent);
+        Assert.Equal(PzErrorCode.PolicyApprovalNotRecorded, Assert.Single(expired.Errors).Code);
+
+        clock.Now -= TimeSpan.FromHours(2);
+        var approved = await RunAsync(
+            new PzHost(new HostOptions { Time = clock }), _work,
+            new RunRequest { All = true, ApprovedPlan = plan.EffectsHash }, actor: PolicyActor.Agent);
+        Assert.Equal(RunExit.Succeeded, approved.Value!.Exit);
+
+        Assert.True(ApprovalStore.Revoke(_work, plan.EffectsHash));
+        Assert.False(ApprovalStore.IsApproved(_work, plan.EffectsHash, clock));
+
+        var human = await RunAsync(new PzHost(), _work, new RunRequest { All = true, ApprovedPlan = plan.EffectsHash });
+        Assert.Equal(RunExit.Succeeded, human.Value!.Exit);
+    }
+
+    [Fact]
+    public void An_approval_record_is_byte_stable_and_only_a_canonical_hash_names_a_file()
+    {
+        var hash = "sha256:" + new string('a', 64);
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero));
+        ApprovalStore.Write(_work, hash, "human:ana", "ok", clock, TimeSpan.FromHours(24));
+        var bytes = File.ReadAllText(Path.Combine(ApprovalStore.DirectoryOf(_work), new string('a', 64) + ".json"));
+        Assert.Equal(
+            "{\"hash\":\"" + hash + "\",\"approvedBy\":\"human:ana\",\"note\":\"ok\"," +
+            "\"createdAt\":\"2026-12-18T10:00:00Z\",\"expiresAt\":\"2026-12-19T10:00:00Z\"}\n", bytes);
+        Assert.Null(ApprovalStore.Canonical("sha256:../../x"));
+        Assert.Null(ApprovalStore.Canonical("sha256:00"));
+        Assert.Equal(hash, ApprovalStore.Canonical(new string('A', 64)));
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
     public async Task A_sandbox_run_never_needs_approval()
     {
         Policy("environments:\n  default:\n    human:\n      approval: [replace, merge, append, full_refresh]\n");

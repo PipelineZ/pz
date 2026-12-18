@@ -124,6 +124,9 @@ public sealed class ProjectSession : IAsyncDisposable
 
     public string ProjectDir { get; }
 
+    /// <summary>The host's clock, for the plan gate's approval expiry.</summary>
+    internal TimeProvider Time => _host.Time;
+
     /// <summary>Snapshots every environment variable visible to this process into a string-to-string map: a
     /// plain foreach, last value wins per key (not a LINQ <c>ToDictionary</c>, which throws on the duplicate
     /// keys a Windows environment can yield).</summary>

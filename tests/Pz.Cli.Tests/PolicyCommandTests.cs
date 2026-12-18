@@ -107,6 +107,49 @@ public sealed class PolicyCommandTests : IDisposable
     }
 
     [Fact]
+    public void Approve_records_lists_and_revokes_and_an_agent_cannot_use_it()
+    {
+        var hash = PlanHash();
+
+        var (agentExit, _, agentErr) = Run("approve", hash, "--project", _work, "--actor", "agent");
+        Assert.Equal(ExitCodes.ConfigError, agentExit);
+        Assert.Contains("PZ0628", agentErr, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(_work, ".pz", "approvals")));
+
+        var (exit, output, _) = Run("approve", hash, "--project", _work, "--note", "reviewed", "--expires", "2h");
+        Assert.Equal(ExitCodes.Ok, exit);
+        Assert.Contains("approved " + hash, output, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(_work, ".pz", "approvals", hash["sha256:".Length..] + ".json")));
+
+        var (_, listed, _) = Run("approve", "--list", "--project", _work);
+        Assert.Contains(hash + "  active", listed, StringComparison.Ordinal);
+        Assert.Contains("reviewed", listed, StringComparison.Ordinal);
+
+        var (badExit, _, badErr) = Run("approve", "sha256:zz", "--project", _work);
+        Assert.Equal(ExitCodes.ConfigError, badExit);
+        Assert.Contains("PZ0628", badErr, StringComparison.Ordinal);
+
+        var (_, revoked, _) = Run("approve", "--revoke", hash, "--project", _work);
+        Assert.Contains("revoked " + hash, revoked, StringComparison.Ordinal);
+        Assert.Empty(Run("approve", "--list", "--project", _work).Out);
+    }
+
+    [Fact]
+    public void An_agent_actor_needs_the_recorded_approval_even_with_the_right_hash()
+    {
+        Policy("environments:\n  default:\n    agent:\n      approval: [replace]\n");
+        var hash = PlanHash();
+
+        var (refused, _, err) = Run("run", "--project", _work, "--actor", "agent", "--approved-plan", hash);
+        Assert.Equal(ExitCodes.ConfigError, refused);
+        Assert.Contains("PZ0627", err, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(_work, "out")));
+
+        Assert.Equal(ExitCodes.Ok, Run("approve", hash, "--project", _work).Exit);
+        Assert.Equal(ExitCodes.Ok, Run("run", "--project", _work, "--actor", "agent", "--approved-plan", hash).Exit);
+    }
+
+    [Fact]
     public void A_malformed_policy_stops_the_command_with_PZ0620()
     {
         Policy("environments:\n  default:\n    human:\n      run: whenever\n");
@@ -118,7 +161,7 @@ public sealed class PolicyCommandTests : IDisposable
     [Fact]
     public void Explain_knows_the_policy_codes()
     {
-        foreach (var code in new[] { "PZ0620", "PZ0621", "PZ0622", "PZ0623", "PZ0624", "PZ0625", "PZ0626" })
+        foreach (var code in new[] { "PZ0620", "PZ0621", "PZ0622", "PZ0623", "PZ0624", "PZ0625", "PZ0626", "PZ0627", "PZ0628" })
         {
             var (exit, output, _) = Run("explain", code);
             Assert.Equal(ExitCodes.Ok, exit);

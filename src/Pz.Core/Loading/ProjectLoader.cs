@@ -26,7 +26,7 @@ public static partial class ProjectLoader
         WarnIfYamlSiblingIgnored(projectDir, Path.Combine(projectDir, "project.yaml"), warnings);
         WarnIfYamlSiblingIgnored(projectDir, Path.Combine(projectDir, "connections.yaml"), warnings);
 
-        var (name, version, connectors, vars, engine, retention, state, onSourceDrift, extensions) =
+        var (name, version, connectors, vars, engine, retention, state, onSourceDrift, extensions, profile) =
             LoadProjectFile(projectDir, env, errors);
         var connections = ConnectionsLoader.Load(projectDir, env, errors, warnings);
         RetiredConnectionDirectories.Refuse(projectDir, errors);
@@ -53,6 +53,7 @@ public static partial class ProjectLoader
         {
             Warnings = warnings,
             Extensions = extensions,
+            Profile = profile,
         };
     }
 

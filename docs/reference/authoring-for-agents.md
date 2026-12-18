@@ -446,11 +446,13 @@ be attempted.
    `real`), the connections you may read and write, the strategies that need an approved plan, the columns hidden from
    you and the budgets. A refusal names a code: PZ0621 (run scope: use `sandbox: true`), PZ0622 (connection), PZ0623
    (an approved plan is required), PZ0624 (write budget), PZ0626 (hidden column). To run something that needs approval,
-   call `pz_plan`, show its `effects` and `effects_hash` to the person, and run again with `approved_plan` set to the
-   hash **they** give you: an agent never approves its own plan. The hash covers the effects (what is written where,
+   call `pz_plan`, show its `effects` and `effects_hash` to the person and ask them to run `pz approve <hash>` in their own
+   shell, then run again with `approved_plan` set to that hash: an agent never approves its own plan, and a hash without the
+   person's recorded approval (PZ0627) is refused even when it is correct. Never run `pz approve` yourself (PZ0628). The hash covers the effects (what is written where,
    with which strategy, which state advances), not the rows. A run whose effects differ from the approved ones is
-   refused (PZ0625) before anything is read. Locally the actor is advisory (a shell can change it): policy keeps a
-   cooperating agent inside its limits; it is not a sandbox against a hostile one.
+   refused (PZ0625) before anything is read. Locally this stops an agent that only has these tools from approving its own plan, but the actor is advisory (a shell
+   can change it or write the approval): policy keeps a cooperating agent inside its limits; it is not a sandbox against a
+   hostile one. px enforces it server-side.
 5. **Look back** — `pz_runs` (always available; `limit`, default 20) lists prior runs, newest first:
    `run_id`, `command`, `status`, `started_at`, `finished_at`, `duration_ms`, and the node counts
    `succeeded`/`failed`/`skipped`/`reused`/`carried_forward`. Metadata only: no rows, no error messages
@@ -467,9 +469,18 @@ be attempted.
    `pz_preview` for them, or drop `redact: true` if the column is not sensitive. (`pz staging query` on the
    CLI is unchanged.)
 
+   `pz_profile` (`node`, `run_id`, `column`, `history`) returns a node's recorded data profile: row count and
+   per-column null counts, and for a node declared `profile: full` also min, max, approximate distinct count,
+   mean, median and the most frequent values of low-cardinality columns. Only nodes that opted in
+   (`profile:` on the node, or `profile: { default: basic }` in `project.yml`) have one (PZ0370 otherwise). It
+   reads `run_results.json` and runs nothing; `history` adds the node's earlier runs and the change against the
+   run before, which is how a drop in rows or a jump in nulls shows up. min, max, median and frequent values are
+   withheld for a `redact: true` column, and a run in which any profile withheld a column is answered with
+   counts only.
+
    `--allow-data` is a capability of its own, independent of `--allow-run`: these tools put rows of your
    data into the agent's context and so into its model provider, and an operator may want an agent that
-   authors (even runs) without ever seeing the data. Without the flag the two tools are absent from the
+   authors (even runs) without ever seeing the data. Without the flag the three tools are absent from the
    tool listing, not refused; `pz mcp init --allow-data` bakes the flag into the generated client entries.
 
 Every tool's error response carries a `code` (`PZ####`), a `message`, and a `next_step` — trust

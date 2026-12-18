@@ -178,6 +178,12 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
         // Appended after every older key so documents without facts stay byte-identical.
         NodeFactsJson.Write(writer, node.Facts);
 
+        // Appended after the facts, and only for a node that opted in, so documents without a profile stay byte-identical.
+        if (node.Profile is { } profile)
+        {
+            Pz.Contracts.NodeProfileJson.Write(writer, profile);
+        }
+
         writer.WriteEndObject();
     }
 }
