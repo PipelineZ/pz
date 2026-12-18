@@ -22,7 +22,44 @@ namespace Pz.Mcp;
 /// '&lt;tool&gt;'." is a string no pz MCP client can receive — every failure names something.</summary>
 internal sealed class ArgumentValidatingTool(McpServerTool inner) : McpServerTool
 {
-    public override Tool ProtocolTool => inner.ProtocolTool;
+    /// <summary>The wrapped tool's listing plus the output schema every pz tool answers to: the envelope.</summary>
+    public override Tool ProtocolTool { get; } = Advertise(inner.ProtocolTool);
+
+    private static Tool Advertise(Tool tool) => new()
+    {
+        Name = tool.Name,
+        Title = tool.Title,
+        Description = tool.Description,
+        InputSchema = tool.InputSchema,
+        OutputSchema = ToolOutputSchemas.For(tool.Name),
+        Annotations = tool.Annotations,
+        Icons = tool.Icons,
+        Meta = tool.Meta,
+    };
+
+    /// <summary>Adds the envelope as <c>structuredContent</c> beside the unchanged text block: the same JSON,
+    /// parsed, so a client that reads typed results needs no second parse and one that ignores them sees the
+    /// text it always saw.</summary>
+    private static CallToolResult Structured(CallToolResult result)
+    {
+        if (result.StructuredContent is null && result.Content is [TextContentBlock { Text: { } text }, ..])
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(text);
+                if (document.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    result.StructuredContent = document.RootElement.Clone();
+                }
+            }
+            catch (JsonException)
+            {
+                // Not an envelope (an SDK-level failure text): there is nothing typed to add.
+            }
+        }
+
+        return result;
+    }
 
     public override IReadOnlyList<object> Metadata => inner.Metadata;
 
@@ -32,7 +69,7 @@ internal sealed class ArgumentValidatingTool(McpServerTool inner) : McpServerToo
         Validate(request.Params?.Arguments);
         try
         {
-            return await inner.InvokeAsync(request, cancellationToken).ConfigureAwait(false);
+            return Structured(await inner.InvokeAsync(request, cancellationToken).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not McpProtocolException)
         {
@@ -40,11 +77,11 @@ internal sealed class ArgumentValidatingTool(McpServerTool inner) : McpServerToo
             // occurred invoking '<tool>'." and log nowhere (`pz mcp` wires no ILoggerFactory), so an
             // agent would get a dead end and the operator no trace. Carrying the exception text out
             // keeps PZ0609 self-diagnosing -- it names the handler that needs a typed catch.
-            return new CallToolResult
+            return Structured(new CallToolResult
             {
                 IsError = true,
                 Content = [new TextContentBlock { Text = ToolEnvelope.Errors([Failure(ex)], applied: false) }],
-            };
+            });
         }
     }
 

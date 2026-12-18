@@ -20,6 +20,11 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **Every MCP tool answers structured content and advertises an output schema.** Each `tools/call` result carries
+  the envelope as `structuredContent` beside the unchanged text block (the same bytes, so `pz mcp` text content is
+  identical), and `tools/list` gains an `outputSchema` per tool: the Pz.Contracts `envelope` schema with `result`
+  narrowed where the result is a contract shape (`pz_lineage` embeds the `lineage` schema) or has stable keys
+  (`pz_compile`, `pz_plan`, `pz_validate`). A test validates each tool's real structured content against its schema.
 - **`policy.yml`, the plan gate and `--approved-plan` (PZ0620-PZ0626).** An optional `policy.yml` at the project root
   says what a run may do, per environment (`--env`, `PZ_ENV`, else `default`) and actor (`human`, or `agent` via
   `--actor`/`PZ_ACTOR`; the MCP server is always the agent): `run: none|sandbox|real`, `connections.read|write` globs
