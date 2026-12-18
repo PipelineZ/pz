@@ -355,10 +355,11 @@ public static class PzMcpServer
             tools.Add(McpServerTool.Create(
                 (CancellationToken ct, string[]? flow_names = null, bool all = false, bool full_refresh = false,
                         string? select = null, JsonElement? vars = null, bool sandbox = false, int? slice = null,
-                        bool compare = false, string? approved_plan = null) =>
+                        bool compare = false, string? approved_plan = null,
+                        IProgress<ModelContextProtocol.ProgressNotificationValue>? progress = null) =>
                     ExecutionTools.RunAsync(
                         projectDir, flow_names ?? [], all, full_refresh, pz, ct, select, ToVarsJson(vars),
-                        sandbox, slice, compare, allowRun, allowData, approved_plan),
+                        sandbox, slice, compare, allowRun, allowData, approved_plan, progress),
                 new McpServerToolCreateOptions
                 {
                     SchemaCreateOptions = VarsSchema,
@@ -384,8 +385,9 @@ public static class PzMcpServer
         if (allowRun)
         {
             tools.Add(McpServerTool.Create(
-                (CancellationToken ct, bool full_refresh = false, string? approved_plan = null) =>
-                    ExecutionTools.RetryAsync(projectDir, full_refresh, pz, ct, approved_plan),
+                (CancellationToken ct, bool full_refresh = false, string? approved_plan = null,
+                        IProgress<ModelContextProtocol.ProgressNotificationValue>? progress = null) =>
+                    ExecutionTools.RetryAsync(projectDir, full_refresh, pz, ct, approved_plan, progress),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_retry",

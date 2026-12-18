@@ -105,7 +105,8 @@ internal static class ExecutionTools
     internal static async Task<string> RunAsync(
         string projectDir, string[] flowNames, bool all, bool fullRefresh, PzHost pz, CancellationToken ct,
         string? select = null, string? varsJson = null, bool sandbox = false, int? slice = null, bool compare = false,
-        bool allowRun = true, bool allowData = false, string? approvedPlan = null)
+        bool allowRun = true, bool allowData = false, string? approvedPlan = null,
+        IProgress<ModelContextProtocol.ProgressNotificationValue>? progress = null)
     {
         // The tool is registered under --allow-run or --allow-data. A sandbox changes nothing real, so either
         // flag lets it run; a real run still needs --allow-run, and what a sandbox reads from the real sinks or
@@ -174,12 +175,13 @@ internal static class ExecutionTools
             TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),
         };
         var outcome = await ExecuteAsync(
-            session, request, [.. compile.Notices], compiled.Dag.Warnings, ct).ConfigureAwait(false);
+            session, request, [.. compile.Notices], compiled.Dag.Warnings, ct, progress).ConfigureAwait(false);
         return Render(outcome, projectDir, pz);
     }
 
     internal static async Task<string> RetryAsync(
-        string projectDir, bool fullRefresh, PzHost pz, CancellationToken ct, string? approvedPlan = null)
+        string projectDir, bool fullRefresh, PzHost pz, CancellationToken ct, string? approvedPlan = null,
+        IProgress<ModelContextProtocol.ProgressNotificationValue>? progress = null)
     {
         var stderr = new RunStderr();
         ProjectSession session;
@@ -231,7 +233,7 @@ internal static class ExecutionTools
             TraceParent = Environment.GetEnvironmentVariable("TRACEPARENT"),
             TraceState = Environment.GetEnvironmentVariable("TRACESTATE"),
         };
-        var outcome = await ExecuteAsync(session, request, notices, compiled.Dag.Warnings, ct).ConfigureAwait(false);
+        var outcome = await ExecuteAsync(session, request, notices, compiled.Dag.Warnings, ct, progress).ConfigureAwait(false);
         return Render(outcome, projectDir, pz);
     }
 
@@ -241,11 +243,14 @@ internal static class ExecutionTools
     /// have had, the way the CLI verb does.</summary>
     private static async Task<McpRunOutcome> ExecuteAsync(
         ProjectSession session, RunRequest request, IReadOnlyList<string> notices,
-        IReadOnlyList<PzWarning> compileWarnings, CancellationToken ct)
+        IReadOnlyList<PzWarning> compileWarnings, CancellationToken ct,
+        IProgress<ModelContextProtocol.ProgressNotificationValue>? progress = null)
     {
         // JsonRenderer's own default writer is Console.Out, which `pz mcp` parks onto stderr: the same bytes, said
         // on stderr by name.
-        var observer = new RunObserver(() => new JsonRenderer(Console.Error));
+        var observer = new RunObserver(() => progress is null
+            ? new JsonRenderer(Console.Error)
+            : new CompositeEventRenderer(new JsonRenderer(Console.Error), new RunProgressRenderer(progress)));
         var result = await session.RunAsync(request, observer, ct).ConfigureAwait(false);
         var outcome = result.Value!;
         if (!result.Ok && (outcome.Escaped || outcome.Exit != RunExit.Refused || outcome.RunId is null))

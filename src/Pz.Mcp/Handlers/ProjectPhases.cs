@@ -14,6 +14,13 @@ internal static class ProjectPhases
 {
     private static readonly PzHost DefaultHost = new();
 
+    /// <summary>The warm session cache of a long-lived `pz serve`; null for `pz mcp`, which opens afresh per call.</summary>
+    internal static Serving.SessionCache? Cache { get; set; }
+
+    /// <summary>The policy actor every tool call acts as. The server is the agent; `pz serve --actor human` is the
+    /// operator's explicit choice for a server only they can reach.</summary>
+    internal static Pz.Core.Policy.PolicyActor Actor { get; set; } = Pz.Core.Policy.PolicyActor.Agent;
+
     /// <summary>Registry options for a handler that opens connectors: the registry's advisories
     /// (<c>--no-lock-check</c>, a connector package's own <c>warn</c>) go to the server's stderr, as they always
     /// have, never to the protocol stream.</summary>
@@ -34,16 +41,24 @@ internal static class ProjectPhases
     internal static ProjectSession Open(
         PzHost host, string projectDir, string? varsJson = null, Action<HostMessage>? onMessage = null)
     {
-        var opened = host.Open(projectDir, new OpenOptions(
-            ParseVars(varsJson), RewriteHint, onMessage ?? EmitAdvisory, Actor: Pz.Core.Policy.PolicyActor.Agent));
-        if (!opened.Ok)
+        ProjectSession OpenFresh()
         {
-            throw new PzValidationException(DiagnosticMapper.ToErrors(opened.Errors));
+            var opened = host.Open(projectDir, new OpenOptions(
+                ParseVars(varsJson), RewriteHint, onMessage ?? EmitAdvisory, Actor: Actor));
+            if (!opened.Ok)
+            {
+                throw new PzValidationException(DiagnosticMapper.ToErrors(opened.Errors));
+            }
+
+            var session = opened.Value!;
+            ThrowOnPathEscapes(session.Project, projectDir);
+            return session;
         }
 
-        var session = opened.Value!;
-        ThrowOnPathEscapes(session.Project, projectDir);
-        return session;
+        // Only a call with nothing of its own (no vars, no message callback) can share a session.
+        return Cache is { } cache && varsJson is null && onMessage is null
+            ? cache.GetOrOpen(projectDir, OpenFresh)
+            : OpenFresh();
     }
 
     /// <summary>Compiles an opened session, then refuses an escaping path in the DAG: a pipeline's own
@@ -51,6 +66,13 @@ internal static class ProjectPhases
     /// <paramref name="anchor"/> the project is anchored to its directory before it compiles, as `pz plan`
     /// does.</summary>
     internal static (CompiledProject Compiled, IReadOnlyList<string> Notices) Compile(ProjectSession session, bool anchor)
+    {
+        return Cache is { } cache
+            ? cache.GetOrCompile(session, anchor, () => CompileFresh(session, anchor))
+            : CompileFresh(session, anchor);
+    }
+
+    private static (CompiledProject Compiled, IReadOnlyList<string> Notices) CompileFresh(ProjectSession session, bool anchor)
     {
         var compiled = session.Compile(new CompileOptions(anchor));
         if (!compiled.Ok)

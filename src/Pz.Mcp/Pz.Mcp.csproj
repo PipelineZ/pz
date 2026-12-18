@@ -19,6 +19,10 @@
 
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" Version="2.2.0" />
+    <!-- The streamable HTTP transport of `pz serve`; referenced here only, so the rest of the product sees
+         ModelContextProtocol alone. -->
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.2.0" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>
