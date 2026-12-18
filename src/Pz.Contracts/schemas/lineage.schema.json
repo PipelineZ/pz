@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/lineage/v1.json",
+  "title": "pz lineage",
+  "description": "Column-level lineage: a node's lineage (the manifest node's lineage member) and the edge slice `pz lineage --json` and pz_lineage return. Keys are append-only.",
+  "oneOf": [
+    { "$ref": "#/$defs/nodeLineage" },
+    { "$ref": "#/$defs/slice" }
+  ],
+  "$defs": {
+    "input": {
+      "type": "object",
+      "required": ["relation", "column"],
+      "properties": {
+        "node": { "type": "string", "description": "Id of the node that produces the relation; absent when the relation is not a node of the project." },
+        "relation": { "type": "string" },
+        "column": { "type": "string", "description": "A column name, or * when the relation's columns are not known." }
+      }
+    },
+    "column": {
+      "type": "object",
+      "required": ["name", "ordinal", "class", "inputs"],
+      "properties": {
+        "name": { "type": "string" },
+        "ordinal": { "type": "integer" },
+        "class": { "enum": ["direct", "derived", "aggregated", "opaque"] },
+        "inputs": { "type": "array", "items": { "$ref": "#/$defs/input" } },
+        "via": { "enum": ["window"] },
+        "opaqueReason": { "type": "string", "description": "Why the column is opaque; its inputs are then a conservative superset." }
+      }
+    },
+    "nodeLineage": {
+      "type": "object",
+      "required": ["columns", "filterOnly", "joinKeys"],
+      "properties": {
+        "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } },
+        "filterOnly": { "type": "array", "items": { "$ref": "#/$defs/input" } },
+        "joinKeys": { "type": "array", "items": { "$ref": "#/$defs/input" } }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": ["fromNode", "fromColumn", "toNode", "role", "depth"],
+      "properties": {
+        "fromNode": { "type": "string" },
+        "fromColumn": { "type": "string" },
+        "toNode": { "type": "string" },
+        "toColumn": { "type": "string", "description": "Absent for a filter or join edge, which shapes the node's rows." },
+        "role": { "enum": ["output", "filter", "join"] },
+        "class": { "enum": ["direct", "derived", "aggregated", "opaque"] },
+        "via": { "enum": ["window"] },
+        "opaqueReason": { "type": "string" },
+        "depth": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "slice": {
+      "type": "object",
+      "required": ["node", "direction", "edges"],
+      "properties": {
+        "node": { "type": "string" },
+        "name": { "type": "string", "description": "The name the node is addressed by: connection.entity for a source or sink, else its name." },
+        "column": { "type": "string" },
+        "direction": { "enum": ["upstream", "downstream", "both"] },
+        "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
+        "nodes": {
+          "type": "array",
+          "description": "Every node an edge or the start names.",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "kind"],
+            "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string" } }
+          }
+        }
+      }
+    }
+  }
+}

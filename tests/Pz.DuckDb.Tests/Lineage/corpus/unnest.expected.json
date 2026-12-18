@@ -1,0 +1,21 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "n",
+      "ordinal": 0,
+      "class": "derived",
+      "inputs": []
+    },
+    {
+      "name": "id",
+      "ordinal": 1,
+      "class": "direct",
+      "inputs": [
+        "orders.id"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

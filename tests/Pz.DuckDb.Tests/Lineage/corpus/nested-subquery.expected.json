@@ -1,0 +1,17 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "t",
+      "ordinal": 0,
+      "class": "aggregated",
+      "inputs": [
+        "orders.amount"
+      ]
+    }
+  ],
+  "filterOnly": [
+    "orders.status"
+  ],
+  "joinKeys": []
+}

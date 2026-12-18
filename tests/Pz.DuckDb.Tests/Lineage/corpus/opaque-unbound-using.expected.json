@@ -1,0 +1,17 @@
+{
+  "available": true,
+  "columns": [
+    {
+      "name": "k",
+      "ordinal": 0,
+      "class": "opaque",
+      "opaqueReason": "unbound_using",
+      "inputs": [
+        "a.*",
+        "b.*"
+      ]
+    }
+  ],
+  "filterOnly": [],
+  "joinKeys": []
+}

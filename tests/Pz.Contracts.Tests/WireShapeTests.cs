@@ -10,11 +10,13 @@ public sealed class WireShapeTests
     private static string Fixture(string name) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonSchema> Schemas = new();
+    // GetOrAdd may run its factory twice under contention, and JsonSchema.FromText registers the $id globally and
+    // refuses a second registration; the Lazy makes each schema build once across parallel test classes.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<JsonSchema>> Schemas = new();
 
     internal static void AssertValid(string schemaName, string json)
     {
-        var schema = Schemas.GetOrAdd(schemaName, n => JsonSchema.FromText(ContractSchemas.Get(n)));
+        var schema = Schemas.GetOrAdd(schemaName, n => new Lazy<JsonSchema>(() => JsonSchema.FromText(ContractSchemas.Get(n)))).Value;
         using var document = JsonDocument.Parse(json);
         var result = schema.Evaluate(document.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List });
         Assert.True(result.IsValid, $"{schemaName} schema rejected the document: {json}");

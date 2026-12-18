@@ -66,6 +66,7 @@ public class ServerRoundTripTests
         Assert.Equal(allowRun, names.Contains("pz_run_results"));
         Assert.Contains("pz_runs", names);
         Assert.Contains("pz_explain", names);
+        Assert.Contains("pz_lineage", names);
     }
 
     [Fact]
@@ -112,6 +113,10 @@ public class ServerRoundTripTests
         var query = Shape(tools["pz_staging_query"]);
         Assert.Equal(new HashSet<string> { "sql", "run_id", "limit" }, query.Props);
         Assert.Equal(new HashSet<string> { "sql" }, query.Required);
+
+        var lineage = Shape(tools["pz_lineage"]);
+        Assert.Equal(new HashSet<string> { "node", "column", "direction", "depth" }, lineage.Props);
+        Assert.Equal(new HashSet<string> { "node" }, lineage.Required);
 
         var runs = Shape(tools["pz_runs"]);
         Assert.Equal(new HashSet<string> { "limit" }, runs.Props);
