@@ -25,6 +25,9 @@ public sealed record PzProject(string Name, string Version, EngineConfig Engine,
     /// <summary>project.yml's <c>extensions:</c> -- DuckDB extension names, in file order, that every
     /// session running or dry-compiling this project's SQL installs and loads. Empty when absent.</summary>
     public IReadOnlyList<string> Extensions { get; init; } = [];
+
+    /// <summary>project.yml's <c>docs:</c> block, for <c>pz docs</c>. Null when absent. Not part of any NodeId.</summary>
+    public DocsConfig? Docs { get; init; }
 }
 /// <summary>project.yml's <c>engine:</c> block.
 ///

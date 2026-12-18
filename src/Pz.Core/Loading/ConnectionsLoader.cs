@@ -23,9 +23,13 @@ internal static class ConnectionsLoader
     /// <summary>Keys pz owns at connection level. A connector whose <c>ConnectionConfigSchema</c> declares
     /// one of these is refused at validation tier 3 (PZ0345) -- it could never receive it.</summary>
     internal static readonly string[] ReservedKeys =
-        ["connector", "entities", "max_concurrency", "rate_limit", "retry", "allow_unsigned_extensions"];
+        ["connector", "entities", "max_concurrency", "rate_limit", "retry", "allow_unsigned_extensions",
+            "description", "owner"];
 
     private static readonly string[] Directions = ["read", "write"];
+
+    /// <summary>Keys an entity block holds besides its directions: intent, never options.</summary>
+    private static readonly string[] EntityIntentKeys = ["description", "owner", "columns"];
 
     public static List<ConnectionDef> Load(string projectDir, IReadOnlyDictionary<string, string> env,
         List<PzError> errors, List<PzWarning> warnings)
@@ -112,8 +116,9 @@ internal static class ConnectionsLoader
             var config = block.Where(kv => !ReservedKeys.Contains(kv.Key, StringComparer.Ordinal))
                 .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
 
-            var (datasets, writes) = LoadEntities(block, name, errors);
+            var (datasets, writes, intents) = LoadEntities(block, name, errors, warnings);
             var blocks = EntityBlocksOf(block, path);
+            var where = $"connection '{name}'";
 
             connections.Add(new ConnectionDef(name, connector, config, datasets, FileName,
                 ProjectLoader.ParseRetry(block, FileName, errors, $"connection '{name}' "),
@@ -123,6 +128,9 @@ internal static class ConnectionsLoader
             {
                 EntityWrites = writes,
                 Blocks = blocks,
+                EntityIntents = intents,
+                Description = IntentParser.Text(block, "description", where, FileName, errors),
+                Owner = IntentParser.Text(block, "owner", where, FileName, errors),
             });
         }
 
@@ -170,11 +178,13 @@ internal static class ConnectionsLoader
         return found.Count == 0 ? EntityBlocks.Empty : new EntityBlocks(found, File.ReadAllText(path));
     }
 
-    private static (List<DatasetDef> Datasets, Dictionary<string, SinkWriteOptions> Writes) LoadEntities(
-        Dictionary<string, object?> block, string connectionName, List<PzError> errors)
+    private static (List<DatasetDef> Datasets, Dictionary<string, SinkWriteOptions> Writes,
+        Dictionary<string, EntityIntent> Intents) LoadEntities(
+        Dictionary<string, object?> block, string connectionName, List<PzError> errors, List<PzWarning> warnings)
     {
         var datasets = new List<DatasetDef>();
         var writes = new Dictionary<string, SinkWriteOptions>(StringComparer.Ordinal);
+        var intents = new Dictionary<string, EntityIntent>(StringComparer.Ordinal);
 
         if (block.TryGetValue("entities", out var entitiesValue) && entitiesValue is not (null or ""))
         {
@@ -184,7 +194,7 @@ internal static class ConnectionsLoader
                     $"{FileName}: connection '{connectionName}' field 'entities' must be a mapping of " +
                     "entity name to read:/write:.",
                     FileName, null, "entities:\n    <entity>:\n      read: {}"));
-                return (datasets, writes);
+                return (datasets, writes, intents);
             }
         }
 
@@ -208,21 +218,35 @@ internal static class ConnectionsLoader
             }
 
             foreach (var unknown in entityBlock.Keys
-                .Where(k => !Directions.Contains(k, StringComparer.Ordinal))
+                .Where(k => !Directions.Contains(k, StringComparer.Ordinal)
+                    && !EntityIntentKeys.Contains(k, StringComparer.Ordinal))
                 .OrderBy(k => k, StringComparer.Ordinal))
             {
+                var nearMiss = NearMiss.Find([.. Directions, .. EntityIntentKeys], unknown);
                 errors.Add(new PzError(PzErrorCode.YamlShape,
-                    $"{FileName}: {where}: unknown key '{unknown}'.", FileName, null,
-                    "an entity holds 'read:' and/or 'write:', nothing else"));
+                    $"{FileName}: {where}: unknown key '{unknown}'" +
+                    (nearMiss is null ? "" : $" -- did you mean '{nearMiss}'") + ".", FileName, null,
+                    "an entity holds 'read:' and/or 'write:', and may document itself with " +
+                    "'description:', 'owner:' and 'columns:'"));
             }
 
+            var entityIntent = ParseEntityIntent(entityBlock, where, warnings, errors);
+            if (!entityIntent.IsEmpty)
+            {
+                intents[entity] = entityIntent;
+            }
+
+            DatasetDef? readDataset = null;
             if (entityBlock.TryGetValue("read", out var read))
             {
                 if (ReadDataset(read, entity, where, errors) is { } dataset)
                 {
                     datasets.Add(dataset);
+                    readDataset = dataset;
                 }
             }
+
+            WarnOnUnknownContractColumns(readDataset, entityIntent, where, warnings);
 
             if (entityBlock.TryGetValue("write", out var write))
             {
@@ -233,7 +257,26 @@ internal static class ConnectionsLoader
             }
         }
 
-        return (datasets, writes);
+        return (datasets, writes, intents);
+    }
+
+    private static EntityIntent ParseEntityIntent(Dictionary<string, object?> entityBlock, string where,
+        List<PzWarning> warnings, List<PzError> errors) =>
+        new(IntentParser.Text(entityBlock, "description", where, FileName, errors),
+            IntentParser.Text(entityBlock, "owner", where, FileName, errors),
+            IntentParser.Columns(entityBlock, "columns", where, FileName,
+                "columns:\n        - name: id\n          description: Order id\n        - name: email\n          pii: true",
+                allowType: true, allowRedact: false, [], errors, warnings));
+
+    /// <summary>PZ0404 for an entity-level <c>columns:</c> entry that names no column of the entity's declared
+    /// <c>read: columns:</c> contract. Silent when there is no contract: nothing says what the columns are.</summary>
+    private static void WarnOnUnknownContractColumns(DatasetDef? dataset, EntityIntent intent, string where,
+        List<PzWarning> warnings)
+    {
+        if (dataset?.Columns is { Count: > 0 } contract)
+        {
+            warnings.AddRange(IntentChecks.UnknownColumns(intent.Columns, [.. contract.Keys], FileName, where));
+        }
     }
 
     /// <summary>The <c>read:</c> block, mapped onto the <see cref="DatasetDef"/> every downstream stage
@@ -328,6 +371,7 @@ internal static class ConnectionsLoader
             ProjectLoader.ParseRetry(read, FileName, errors, $"{where} read "))
         {
             RedactedColumns = redacted,
+            ColumnIntents = parsedContract?.Intents ?? [],
             Variant = ProjectLoader.ParseVariant(read, FileName, errors, $"{where} read "),
         };
     }

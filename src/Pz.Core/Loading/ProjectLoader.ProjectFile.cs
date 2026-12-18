@@ -186,12 +186,75 @@ public static partial class ProjectLoader
             name.Length > 0 && name.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_');
     }
 
+    /// <summary>project.yml's <c>docs:</c> -- <c>title</c> text and <c>intro</c>, the project-relative markdown
+    /// file <c>pz docs</c> puts at the top of the index. Read from the file again here rather than threaded
+    /// through <see cref="LoadProjectFile"/>: a project.yml that cannot be read was already reported there.</summary>
+    private static DocsConfig? LoadDocs(string projectDir, List<PzError> errors)
+    {
+        var path = Path.Combine(projectDir, ProjectFileName);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        Dictionary<string, object?> yaml;
+        try
+        {
+            yaml = YamlMapper.LoadFile(path, ProjectFileName);
+        }
+        catch (PzConfigException)
+        {
+            return null;
+        }
+
+        if (!yaml.TryGetValue("docs", out var raw) || raw is null or "")
+        {
+            return null;
+        }
+
+        const string hint = "docs:\n  title: Orders warehouse\n  intro: docs/intro.md";
+        if (raw is not Dictionary<string, object?> docs)
+        {
+            errors.Add(new PzError(PzErrorCode.IntentInvalid,
+                $"{ProjectFileName}: 'docs' must be a mapping with 'title' and 'intro'.", ProjectFileName, null, hint)
+            {
+                Range = YamlPositions.ValueRange(yaml, "docs"),
+            });
+            return null;
+        }
+
+        RefuseUnknownKeys(docs, ["title", "intro"], PzErrorCode.YamlShape, ProjectFileName,
+            $"{ProjectFileName}: docs: ", errors);
+        var title = IntentParser.Text(docs, "title", "docs", ProjectFileName, errors);
+        string? intro = null;
+        if (docs.TryGetValue("intro", out var rawIntro) && rawIntro is not null)
+        {
+            var range = YamlPositions.ValueRange(docs, "intro");
+            var relative = rawIntro as string ?? "";
+            var full = Path.GetFullPath(Path.Combine(projectDir, relative));
+            var root = Path.GetFullPath(projectDir) + Path.DirectorySeparatorChar;
+            if (relative.Length == 0 || !full.StartsWith(root, StringComparison.Ordinal)
+                || !relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+            {
+                errors.Add(new PzError(PzErrorCode.IntentInvalid,
+                    $"{ProjectFileName}: docs: 'intro' must name an existing markdown file inside the project " +
+                    "(a project-relative .md path).", ProjectFileName, null, hint) { Range = range });
+            }
+            else
+            {
+                intro = relative.Replace('\\', '/');
+            }
+        }
+
+        return new DocsConfig(title, intro);
+    }
+
     /// <summary>"pz" is the documented engine-version-constraint key; accepted here because projects
     /// written to the docs must keep loading, though no constraint check reads it yet. "feeds" is
     /// listed so that <see cref="LoadProjectFile"/> can report its dedicated error instead of the
     /// generic unknown-key one.</summary>
     private static readonly string[] KnownProjectKeys =
-        ["name", "version", "pz", "connectors", "extensions", "vars", "engine", "retention", "state", "on_source_drift", "feeds"];
+        ["name", "version", "pz", "connectors", "extensions", "vars", "engine", "retention", "state", "on_source_drift", "feeds", "docs"];
 
     /// <summary>A mistyped project.yml key is refused rather than silently ignored, matching
     /// connections.yml. <c>outputs:</c> gets the targeted retirement code (PZ0347) instead of the

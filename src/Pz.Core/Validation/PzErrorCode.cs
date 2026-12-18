@@ -114,6 +114,25 @@ public static class PzErrorCode
     // already taken by the render-time catch, which this is not -- CanonicalJson.Serialize runs
     // during DagCompiler's node-building, after rendering has already succeeded.
     public const string UnsupportedOptionValue = "PZ0137";
+
+    /// <summary>An intent key is malformed: a <c>description:</c> that is not plain text or is longer than 2000
+    /// characters, an empty or non-text <c>owner:</c>, a <c>pii:</c> that is not true or false, or a malformed
+    /// project.yml <c>docs:</c> block (<c>title</c> text, <c>intro</c> a project-relative markdown file that
+    /// exists). Intent is documentation, never evaluated as a template and never part of a NodeId; the message
+    /// names the file, the key and the limit. Fix the value as the hint shows.</summary>
+    public const string IntentInvalid = "PZ0150";
+
+    /// <summary>Warning. One <c>columns:</c> list mixes entries with a <c>type:</c> and entries without. A column
+    /// entry without a type is documentation only, and a type there is documentation too, never a contract: a
+    /// contract is declared under the entity's <c>read: columns:</c>. Next step: give every entry a type, or none,
+    /// and declare the contract under <c>read:</c>.</summary>
+    public const string ColumnIntentMixedTyping = "PZ0151";
+
+    /// <summary><c>pz docs --check-coverage</c> found node or column documentation below the <c>--min</c>
+    /// percentage: nodes without a description, or columns of documented nodes without one. The message names the
+    /// coverage and the first undocumented items. Next step: add <c>description:</c> to the sidecars and entities it
+    /// names, or lower <c>--min</c>.</summary>
+    public const string DocsCoverageBelowMinimum = "PZ0152";
     // A ref(), source() or sink() names a pipeline or connection that does not exist (also raised for a
     // malformed source() call). The hint offers the nearest declared name.
     public const string UnresolvedRef = "PZ0201";
@@ -593,6 +612,13 @@ public static class PzErrorCode
     /// dry-compile. Next step: fix the name in the sidecar's <c>columns:</c> list under
     /// <c>pipelines/configs/</c>, or remove the entry.</summary>
     public const string RedactedColumnNotInOutput = "PZ0403";
+
+    /// <summary>Warning. A <c>columns:</c> entry of a pipeline sidecar or an entity documents (<c>description:</c>,
+    /// <c>pii:</c>) a column the pipeline's dry-compiled output or the entity's declared contract does not have,
+    /// so the note describes nothing, and a <c>pii: true</c> on it protects nothing. Usually a typo or a column
+    /// renamed in the SQL; the message names the nearest column and carries a rename fix. Skipped when no schema is
+    /// known for the node.</summary>
+    public const string ColumnIntentUnknownColumn = "PZ0404";
     // An internal error pz did not anticipate escaped to the CLI. This is a bug in pz, not in the project: report it at the
     // issue tracker, re-running with PZ_DEBUG=1 to include the stack trace.
     public const string UnexpectedEngineFailure = "PZ0500";
@@ -939,7 +965,7 @@ public static class PzErrorCode
 
     /// <summary>Under `pz mcp --allow-data`, <c>pz_staging_query</c> refused a run in which some node has a
     /// <c>redact: true</c> column, or whose preview index is missing (a run written by an older pz, so redaction
-    /// cannot be ruled out). A query can join, rename and compute columns, so a node's mark cannot be attached to
+    /// cannot be ruled out), or one in which some node has a <c>pii: true</c> column (a query cannot mask it from an AI actor). A query can join, rename and compute columns, so a node's mark cannot be attached to
     /// anything it returns, and an operator who marked a column expects the agent never to see it. The message
     /// names the nodes. Next step: use pz_preview for those nodes, which masks them, or drop
     /// <c>redact: true</c> if the column is not sensitive.</summary>
