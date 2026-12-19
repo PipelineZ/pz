@@ -7,6 +7,8 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-19
+
 ### Added
 
 - **The sandbox change report says what a change does to each output.** The report gains a `summary` (Pz.Contracts
@@ -29,7 +31,12 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 - **`pz run --sandbox --log-format json` no longer prints the change report as a bare JSON object on stdout** after
   the events, which broke consumers that expect one run event per line (`docs/events.md`). The stream now ends with
-  `change_report_written`, whose `path` names the report file.
+  `change_report_written`, whose `path` names the report file. A consumer that read that line reads the file the
+  event names instead.
+- **`--compare` reads a default localfiles sink.** It looked for `<root>/<entity>.<ext>`, where a source of that name
+  reads, while the sink writes `<root>/<entity>/`, so the compare was `unreadable` for every localfiles sink without
+  a `path:`. It now reads where the sink commits: that file for a replace, every file of its format there for an
+  append.
 
 ## [0.27.0] - 2026-12-18
 
