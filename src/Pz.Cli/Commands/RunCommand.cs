@@ -56,7 +56,7 @@ internal static class RunCommand
         var compareOption = new Option<bool>("--compare")
         {
             Description = "With --sandbox: read each real sink's row count (through its own connector, read only) " +
-                "and show it next to the sandbox's, as a row-count delta in the change report.",
+                "and show it next to the sandbox's, as a row-count delta in the change report; its columns are also the baseline of the schema diff.",
         };
         var namesArgument = new Argument<string[]>("names")
         {
@@ -324,13 +324,13 @@ internal static class RunCommand
         }
     }
 
-    /// <summary>A sandbox run's change report, after the run summary: the four text blocks, or in json mode the report
-    /// object as one NDJSON line after the events.</summary>
+    /// <summary>A sandbox run's change report, after the run summary, as text. In json mode stdout carries only run
+    /// events (the stream ends with <c>change_report_written</c>, which names the report file), so nothing is
+    /// printed.</summary>
     private static void WriteReport(Pz.Contracts.ChangeReport report, string logFormat)
     {
         if (logFormat == "json")
         {
-            Console.Out.WriteLine(System.Text.Encoding.UTF8.GetString(Pz.Contracts.ChangeReportWriter.Write(report, indented: false)));
             return;
         }
 
