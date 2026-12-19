@@ -46,11 +46,6 @@ public sealed class ChangeReportSummaryTests : IDisposable
     private async Task<ChangeReport> Sandbox(bool compare = false) =>
         (await RunAsync(new RunRequest { Mode = RunMode.Sandbox, All = true, Compare = compare })).Report!;
 
-    /// <summary>A localfiles sink writes <c>out/mart/</c> but the compare reads the entity's default file
-    /// <c>out/mart.csv</c>, so a readable real target is that file, written here with the given text.</summary>
-    private void ReadableTarget(string? csv = null) => File.WriteAllText(Path.Combine(_work, "out", "mart.csv"),
-        csv ?? File.ReadAllText(Directory.GetFiles(Path.Combine(_work, "out", "mart"), "*.csv")[0]));
-
     private string SinkSchemaFile => Path.Combine(_work, ".pz", "state", "sink_schemas.json");
 
     [Fact]
@@ -106,7 +101,6 @@ public sealed class ChangeReportSummaryTests : IDisposable
     public async Task Compare_diffs_against_the_real_target_and_shows_its_row_count()
     {
         await Real();
-        ReadableTarget();
         Pipeline("select id, amount, count(*) over () as n from {{ source('raw', 'orders') }}");
 
         var report = await Sandbox(compare: true);
@@ -121,11 +115,29 @@ public sealed class ChangeReportSummaryTests : IDisposable
     }
 
     [Fact]
+    public async Task Compare_follows_a_sinks_own_path()
+    {
+        File.WriteAllText(Path.Combine(_work, "pipelines", "mart.sql"),
+            "INSERT INTO {{ sink('out', 'mart', format: 'csv', strategy: 'replace', path: 'custom/dir') }}\n" +
+            "select id, amount from {{ source('raw', 'orders') }}\n");
+        await Real();
+        File.WriteAllText(Path.Combine(_work, "pipelines", "mart.sql"),
+            "INSERT INTO {{ sink('out', 'mart', format: 'csv', strategy: 'replace', path: 'custom/dir') }}\n" +
+            "select id from {{ source('raw', 'orders') }}\n");
+
+        var output = Assert.Single((await Sandbox(compare: true)).Summary!.Outputs);
+
+        Assert.Equal("real_target", output.Baseline);
+        Assert.Equal(2, output.RealRows);
+        Assert.Equal(["amount"], output.ColumnsRemoved);
+    }
+
+    [Fact]
     public async Task Compare_prefers_the_real_target_over_a_stale_record()
     {
         await Real();
         // The recorded last write says "id, amount"; someone then rewrote the target outside pz with one more column.
-        ReadableTarget("id,amount,legacy\n1,10,a\n2,20,b\n");
+        File.WriteAllText(Path.Combine(_work, "out", "mart", "mart.csv"), "id,amount,legacy\n1,10,a\n2,20,b\n");
 
         var report = await Sandbox(compare: true);
 

@@ -66,7 +66,7 @@ internal static partial class SandboxCompare
         {
             await using var source = await connector.OpenAsync(input.Registry.ConfigFor(def.Sink), ct)
                 .ConfigureAwait(false);
-            var spec = new DatasetSpec(def.Sink.Name, def.Output.Name, def.Output.Options);
+            var spec = new DatasetSpec(def.Sink.Name, def.Output.Name, await ReadOptionsAsync(input, def, ct).ConfigureAwait(false));
             if (!source.TryGetNativeScan(spec, out var scan))
             {
                 return ("unreadable", null, null, "the connector has no native read of this entity");
@@ -90,6 +90,43 @@ internal static partial class SandboxCompare
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return ("unreadable", null, null, MessageRedaction.Redact(ex));
+        }
+    }
+
+    /// <summary>The options the source side reads the target with. A file sink writes where its own write location
+    /// says (a directory named for the entity, or its <c>path:</c>), which is not where a source of the same
+    /// name reads, so the sink's native copy names the file it commits and the read follows it: that exact
+    /// file for a replace, every file of the sink's format beside it for an append. Planning a copy is
+    /// side-effect-free, and only its final path is used; a sink with no file target reads as declared.</summary>
+    private static async Task<IReadOnlyDictionary<string, object?>> ReadOptionsAsync(
+        ChangeReportInputs input, SinkOutputDef def, CancellationToken ct)
+    {
+        if (!input.Registry.TryGetSink(def.Sink.Connector, out var connector))
+        {
+            return def.Output.Options;
+        }
+
+        try
+        {
+            await using var sink = await connector.OpenAsync(input.Registry.ConfigFor(def.Sink), ct).ConfigureAwait(false);
+            var output = new OutputSpec(def.Sink.Name, def.Output.Name, def.Output.Mode, "", def.Output.Options)
+            {
+                Keys = def.Output.Keys,
+            };
+            if (!sink.TryGetNativeCopy(output, out var copy) ||
+                copy.Finalizations.OfType<FileMove>().FirstOrDefault() is not { } move)
+            {
+                return def.Output.Options;
+            }
+
+            var path = string.Equals(def.Output.Mode, "append", StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(Path.GetDirectoryName(move.FinalPath)!, "*" + Path.GetExtension(move.FinalPath))
+                : move.FinalPath;
+            return new Dictionary<string, object?>(def.Output.Options) { ["path"] = path };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return def.Output.Options;
         }
     }
 
