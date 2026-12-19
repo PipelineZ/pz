@@ -565,6 +565,13 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             }
         }
 
+        // A real run records the columns each committed sink was fed, so a later sandbox run can say what a change
+        // does to that output. A sink carried forward from a failed run wrote nothing here and keeps its record.
+        if (!policy.ReadOnlyState && !policy.RedirectSinks && backends.SinkSchemas is { } sinkSchemas)
+        {
+            await RecordSinkSchemasAsync(fullDag, result.Nodes, duck, sinkSchemas, runId, ct);
+        }
+
         // The bus's writer completes only after RunCompleted has been published, so every
         // event the renderer needs is already enqueued by the time we ask it to drain. A hung renderer
         // must never hang the process -- past the timeout we drop whatever is left with one stderr note.
@@ -781,14 +788,44 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         return null;
     }
 
+    /// <summary>Best effort and never fatal: the record only feeds a report's schema diff, so a failure to describe
+    /// the staged relation or to persist it is a missing baseline, not a failed run.</summary>
+    private static async Task RecordSinkSchemasAsync(
+        CompiledDag dag, IReadOnlyList<NodeResult> results, IDuckSession duck, SinkSchemaStore store, string runId,
+        CancellationToken ct)
+    {
+        var byId = results.ToDictionary(r => r.Id);
+        foreach (var node in dag.Nodes)
+        {
+            if (node.Definition is not SinkOutputDef def ||
+                !byId.TryGetValue(node.Id, out var r) ||
+                r is not { Status: NodeStatus.Success, Provenance: not NodeProvenance.CarriedForward })
+            {
+                continue;
+            }
+
+            try
+            {
+                var columns = await StagedColumns.DescribeAsync(duck, StagingNames.ForSinkInput(def.Output.Input), ct)
+                    .ConfigureAwait(false);
+                if (columns.Count > 0)
+                {
+                    store.Set(SinkSchemaStore.Key(def.Sink.Name, def.Output.Name),
+                        new SchemaBaseline([.. columns.Select(c => new SchemaColumn(c.Name, c.Type))], "", runId));
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // No record: the next sandbox run reports "no baseline" for this output.
+            }
+        }
+    }
+
     private async Task<ChangeReport> BuildAndWriteReportAsync(
         ChangeReportInputs inputs, RunPaths paths, RunResult result, RunEventBus bus, bool compare, CancellationToken ct)
     {
-        var report = await ChangeReportBuilder.BuildAsync(inputs, ct).ConfigureAwait(false);
-        if (compare)
-        {
-            report = report with { Compare = await SandboxCompare.RunAsync(inputs, ct).ConfigureAwait(false) };
-        }
+        var outcome = compare ? await SandboxCompare.RunAsync(inputs, ct).ConfigureAwait(false) : null;
+        var report = await ChangeReportBuilder.BuildAsync(inputs, outcome, ct).ConfigureAwait(false);
 
         File.WriteAllBytes(Path.Combine(paths.RunDir, SandboxRun.ReportFile), ChangeReportWriter.Write(report));
         var relative = $".pz/{RunPaths.SandboxRoot}/{paths.RunId}/{SandboxRun.ReportFile}";

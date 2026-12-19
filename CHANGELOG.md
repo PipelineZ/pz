@@ -7,6 +7,30 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Added
+
+- **The sandbox change report says what a change does to each output.** The report gains a `summary` (Pz.Contracts
+  `ChangeReport.Summary`, schema `change_report`, appended after `compare`): a one-line `headline` and, per sink
+  output, a plain `line` such as `order_totals: adds order_count (BIGINT), largest_order (DOUBLE); 2 rows (real 2)`
+  with its structured parts (`columns_added`, `columns_removed`, `types_changed`, `rows`, `real_rows`, `baseline`).
+  `pz run --sandbox` prints the headline and these lines first, then the existing sections; `pz_run` with
+  `sandbox: true` carries them in `change_report.summary`. The summary is derived and is no input of the effects
+  hash. A report without it still reads.
+- **A real run records the columns each sink was written.** After a sink commits, the columns of the relation it was
+  fed (name and DuckDB type) are kept per output in `.pz/state/sink_schemas.json` (the `sink-schemas` scope of the
+  SQL Server and HTTP state backends), separate from the source drift baselines in `schemas.json`. A sandbox run only
+  reads it, so its Schema section now diffs against the last real write (`baseline: last_run`) where it used to say
+  `none` for every sink, because nothing recorded sink schemas. `StateStores` gains a trailing `SinkSchemas` member.
+- **`--compare` also reads the real target's columns.** When the real target is readable the schema diff uses its
+  own columns (`baseline: real_target`, a new value of `schema.sinks[].baseline` and `summary.outputs[].baseline`),
+  preferred over the recorded last write.
+
+### Fixed
+
+- **`pz run --sandbox --log-format json` no longer prints the change report as a bare JSON object on stdout** after
+  the events, which broke consumers that expect one run event per line (`docs/events.md`). The stream now ends with
+  `change_report_written`, whose `path` names the report file.
+
 ## [0.27.0] - 2026-12-18
 
 ### Breaking

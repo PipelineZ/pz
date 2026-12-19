@@ -111,7 +111,7 @@
                   "properties": { "name": { "type": "string" }, "type": { "type": "string" } }
                 }
               },
-              "baseline": { "enum": ["last_run", "none"] },
+              "baseline": { "enum": ["real_target", "last_run", "none"] },
               "diff": {
                 "type": "object",
                 "required": ["added", "removed", "type_changed"],
@@ -211,6 +211,45 @@
               "sandbox_rows": { "type": "integer" },
               "row_count_delta": { "type": "integer" },
               "note": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "description": "The human reading: one entry per sink output and a headline. Derived, never an input of the effects hash.",
+      "required": ["headline", "outputs"],
+      "properties": {
+        "headline": { "type": "string" },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["output", "line", "columns_added", "columns_removed", "types_changed", "baseline"],
+            "properties": {
+              "output": { "type": "string" },
+              "line": { "type": "string" },
+              "columns_added": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "type"],
+                  "properties": { "name": { "type": "string" }, "type": { "type": "string" } }
+                }
+              },
+              "columns_removed": { "type": "array", "items": { "type": "string" } },
+              "types_changed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "from", "to"],
+                  "properties": { "name": { "type": "string" }, "from": { "type": "string" }, "to": { "type": "string" } }
+                }
+              },
+              "rows": { "type": "integer" },
+              "real_rows": { "type": "integer" },
+              "baseline": { "enum": ["real_target", "last_run", "none"] }
             }
           }
         }

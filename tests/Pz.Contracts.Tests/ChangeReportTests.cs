@@ -77,6 +77,24 @@ public sealed class ChangeReportTests
         Compare = withCompare
             ? new ChangeCompare { Sinks = [new ChangeCompareSink { Output = "orders", Status = "ok", RealRows = 100, SandboxRows = 10, RowCountDelta = -90 }] }
             : null,
+        Summary = new ChangeSummary
+        {
+            Headline = "1 of 1 output changes shape",
+            Outputs =
+            [
+                new ChangeSummaryOutput
+                {
+                    Output = "orders",
+                    Line = "orders: adds n (BIGINT); removes old; changes amount (BIGINT to DOUBLE); 10 rows (real 100)",
+                    ColumnsAdded = [new NodeColumn { Name = "n", Type = "BIGINT" }],
+                    ColumnsRemoved = ["old"],
+                    TypesChanged = [new ChangeTypeChange { Name = "amount", From = "BIGINT", To = "DOUBLE" }],
+                    Rows = 10,
+                    RealRows = 100,
+                    Baseline = "real_target",
+                },
+            ],
+        },
     };
 
     [Fact]
@@ -94,12 +112,21 @@ public sealed class ChangeReportTests
         Assert.Equal(10, read.Slice);
         Assert.Equal("merge", read.Effects.Sinks[0].Strategy);
         Assert.Equal(-90, read.Compare!.Sinks[0].RowCountDelta);
+        var output = read.Summary!.Outputs[0];
+        Assert.Equal("1 of 1 output changes shape", read.Summary.Headline);
+        Assert.Equal(("n", "BIGINT"), (output.ColumnsAdded[0].Name, output.ColumnsAdded[0].Type));
+        Assert.Equal(["old"], output.ColumnsRemoved);
+        Assert.Equal("DOUBLE", output.TypesChanged[0].To);
+        Assert.Equal((10L, 100L, "real_target"), (output.Rows, output.RealRows, output.Baseline));
         Assert.Equal(JsonValueKind.Number, read.Data.Samples![0].Rows[0][0].ValueKind);
     }
 
     [Fact]
     public void Optional_members_are_omitted_and_the_compact_form_is_one_line()
     {
+        var bare = Encoding.UTF8.GetString(ChangeReportWriter.Write(Sample() with { Summary = null }));
+        Assert.DoesNotContain("\"summary\"", bare, StringComparison.Ordinal);
+        Assert.Null(ChangeReportReader.Read(bare).Summary);
         var text = Encoding.UTF8.GetString(ChangeReportWriter.Write(Sample(withCompare: false)));
         Assert.DoesNotContain("\"compare\"", text, StringComparison.Ordinal);
 

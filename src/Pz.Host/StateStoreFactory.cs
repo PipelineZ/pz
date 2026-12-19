@@ -28,7 +28,8 @@ public sealed record StateStores(
     SqlEventSink? Events,
     string Description,
     Action EnsureSchema,
-    Action RequireCurrentSchema)
+    Action RequireCurrentSchema,
+    SinkSchemaStore? SinkSchemas = null)
 {
     /// <summary>The four read seams a state view (pz_state, `pz state show --json`) needs.</summary>
     public StateReaders Readers => new(Watermarks, SyncState, Schemas, Artifacts);
@@ -79,7 +80,8 @@ internal static class StateStoreFactory
                 Events: null,
                 description,
                 EnsureSchema: static () => { },
-                RequireCurrentSchema: static () => { });
+                RequireCurrentSchema: static () => { },
+                SinkSchemas: SinkSchemaStore.Local(stateDir));
         }
 
         if (state.IsHttp)
@@ -106,7 +108,9 @@ internal static class StateStoreFactory
                 description,
                 // No schema to migrate: the server owns the storage and its own migrations.
                 EnsureSchema: static () => { },
-                RequireCurrentSchema: static () => { });
+                RequireCurrentSchema: static () => { },
+                SinkSchemas: new SinkSchemaStore(new HttpKeyedStateStore<SchemaBaseline>(
+                    endpoint, SinkSchemaStore.Scope, SchemaBaselineStore.ReadEntry, SchemaBaselineStore.WriteEntry)));
         }
 
         var connectionString = ResolveConnectionString(state, connections);
@@ -129,7 +133,9 @@ internal static class StateStoreFactory
 
         return new StateStores(watermarks, schemas, syncState, artifacts, eventSink, description,
             EnsureSchema: () => SqlStateSchema.EnsureCurrent(connection),
-            RequireCurrentSchema: () => SqlStateSchema.RequireCurrent(connection));
+            RequireCurrentSchema: () => SqlStateSchema.RequireCurrent(connection),
+            SinkSchemas: new SinkSchemaStore(new SqlKeyedStateStore<SchemaBaseline>(
+                connection, SinkSchemaStore.Scope, SchemaBaselineStore.ReadEntry, SchemaBaselineStore.WriteEntry, time)));
     }
 
     /// <summary>The value is ambient by design when it comes from the environment, so its provenance is

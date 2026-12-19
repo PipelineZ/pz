@@ -5,20 +5,27 @@ using Pz.Core.Dag;
 using Pz.Core.Validation;
 using Pz.DuckDb;
 using Pz.Engine.Execution;
+using Pz.Engine.State;
 
 namespace Pz.Host;
 
-/// <summary>`--compare`: the row count of each real sink next to the sandbox's. It reads the real target through the
-/// sink connection's own source side, as one <c>count(*)</c> over a native scan, and nothing else: a connector with no
+/// <summary>`--compare`: the row count and columns of each real sink next to the sandbox's. It reads the real target through the
+/// sink connection's own source side, as one <c>count(*)</c> and one <c>describe</c> over a native scan, and nothing else: a connector with no
 /// native read of the entity is <c>unreadable</c>, and a scan whose setup would attach a database read-write is
 /// <c>refused</c>, so a comparison can neither write the real target nor create a missing one. The delta is the
 /// sandbox count minus the real count, so it also reflects the slice.</summary>
+/// <summary>The compare section, and the real targets' columns by <see cref="SinkSchemaStore.Key"/> (only the
+/// readable ones).</summary>
+internal sealed record CompareOutcome(
+    ChangeCompare Compare, IReadOnlyDictionary<string, IReadOnlyList<(string Name, string Type)>> RealColumns);
+
 internal static partial class SandboxCompare
 {
-    internal static async Task<ChangeCompare> RunAsync(ChangeReportInputs input, CancellationToken ct)
+    internal static async Task<CompareOutcome> RunAsync(ChangeReportInputs input, CancellationToken ct)
     {
         var results = input.Results.ToDictionary(r => r.Id);
         var sinks = new List<ChangeCompareSink>();
+        var columns = new Dictionary<string, IReadOnlyList<(string Name, string Type)>>(StringComparer.Ordinal);
         foreach (var node in input.RealDag.Nodes.Where(n => n.Definition is SinkOutputDef)
                      .OrderBy(n => ((SinkOutputDef)n.Definition).Sink.Name, StringComparer.Ordinal)
                      .ThenBy(n => ((SinkOutputDef)n.Definition).Output.Name, StringComparer.Ordinal))
@@ -27,7 +34,12 @@ internal static partial class SandboxCompare
             var sandboxRows = results.TryGetValue(node.Id, out var result) && result.Status == NodeStatus.Success
                 ? result.RowsMoved
                 : 0;
-            var (status, realRows, note) = await CountAsync(input, def, ct).ConfigureAwait(false);
+            var (status, realRows, realColumns, note) = await ReadAsync(input, def, ct).ConfigureAwait(false);
+            if (realColumns is { Count: > 0 })
+            {
+                columns[SinkSchemaStore.Key(def.Sink.Name, def.Output.Name)] = realColumns;
+            }
+
             sinks.Add(new ChangeCompareSink
             {
                 Output = def.Output.Name,
@@ -39,15 +51,15 @@ internal static partial class SandboxCompare
             });
         }
 
-        return new ChangeCompare { Sinks = sinks };
+        return new CompareOutcome(new ChangeCompare { Sinks = sinks }, columns);
     }
 
-    private static async Task<(string Status, long? Rows, string? Note)> CountAsync(
+    private static async Task<(string Status, long? Rows, IReadOnlyList<(string Name, string Type)>? Columns, string? Note)> ReadAsync(
         ChangeReportInputs input, SinkOutputDef def, CancellationToken ct)
     {
         if (!input.Registry.TryGetSource(def.Sink.Connector, out var connector))
         {
-            return ("unreadable", null, $"connector '{def.Sink.Connector}' has no read side");
+            return ("unreadable", null, null, $"connector '{def.Sink.Connector}' has no read side");
         }
 
         try
@@ -57,12 +69,12 @@ internal static partial class SandboxCompare
             var spec = new DatasetSpec(def.Sink.Name, def.Output.Name, def.Output.Options);
             if (!source.TryGetNativeScan(spec, out var scan))
             {
-                return ("unreadable", null, "the connector has no native read of this entity");
+                return ("unreadable", null, null, "the connector has no native read of this entity");
             }
 
             if (scan.SetupStatements.Any(s => AttachWithoutReadOnly().IsMatch(s)))
             {
-                return ("refused", null, "reading it would attach the real database read-write");
+                return ("refused", null, null, "reading it would attach the real database read-write");
             }
 
             foreach (var statement in scan.SetupStatements)
@@ -72,11 +84,27 @@ internal static partial class SandboxCompare
 
             var rows = await input.Duck.ScalarAsync<long>($"select count(*) from {scan.SqlFragment}", ct)
                 .ConfigureAwait(false);
-            return ("ok", rows, null);
+            var columns = await DescribeAsync(input.Duck, scan.SqlFragment, ct).ConfigureAwait(false);
+            return ("ok", rows, columns, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return ("unreadable", null, MessageRedaction.Redact(ex));
+            return ("unreadable", null, null, MessageRedaction.Redact(ex));
+        }
+    }
+
+    /// <summary>The real target's columns as DuckDB types them; a failure is no columns, never a failed compare (the
+    /// row count above already stands).</summary>
+    private static async Task<IReadOnlyList<(string Name, string Type)>> DescribeAsync(
+        IDuckSession duck, string fragment, CancellationToken ct)
+    {
+        try
+        {
+            return await StagedColumns.DescribeAsync(duck, fragment, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return [];
         }
     }
 
