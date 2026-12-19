@@ -27,7 +27,10 @@ internal static class ChangeReportBuilder
 {
     private const int SampleRows = 20;
 
-    internal static async Task<ChangeReport> BuildAsync(ChangeReportInputs input, CancellationToken ct)
+    /// <param name="compare">What <see cref="SandboxCompare"/> read of the real targets, when the run compared: their
+    /// row counts (put in the report) and their columns (the schema diff's preferred baseline).</param>
+    internal static async Task<ChangeReport> BuildAsync(
+        ChangeReportInputs input, CompareOutcome? compare, CancellationToken ct)
     {
         var results = input.Results.ToDictionary(r => r.Id);
         var sinks = input.RealDag.Nodes.Where(n => n.Definition is SinkOutputDef)
@@ -68,7 +71,8 @@ internal static class ChangeReportBuilder
 
             var relation = StagingNames.ForSinkInput(def.Output.Input);
             var columns = await DescribeAsync(input.Duck, relation, ct).ConfigureAwait(false);
-            sinkSchemas.Add(SchemaOf(def, columns, input.State.Schemas));
+            sinkSchemas.Add(SchemaOf(def, columns, input.State.SinkSchemas,
+                compare?.RealColumns.GetValueOrDefault(SinkSchemaStore.Key(def.Sink.Name, def.Output.Name))));
             if (input.Samples && succeeded && columns.Count > 0)
             {
                 samples.Add(await SampleAsync(input, def, relation, ct).ConfigureAwait(false));
@@ -214,6 +218,8 @@ internal static class ChangeReportBuilder
                 MemoryBudgetBytes = input.Plan.MemoryBudget.TotalBytes,
                 Warnings = warnings,
             },
+            Compare = compare?.Compare,
+            Summary = ChangeSummaryBuilder.Build(sinkSchemas, sinkEffects, compare?.Compare),
         };
     }
 
@@ -265,17 +271,33 @@ internal static class ChangeReportBuilder
         }
     }
 
+    /// <summary>The diff's baseline, best first: the real target's own columns (read by <c>--compare</c>), else the
+    /// columns the last real run recorded, else none.</summary>
     private static ChangeSinkSchema SchemaOf(
-        SinkOutputDef def, IReadOnlyList<(string Name, string Type)> columns, SchemaBaselineStore baselines)
+        SinkOutputDef def, IReadOnlyList<(string Name, string Type)> columns, SinkSchemaStore? recorded,
+        IReadOnlyList<(string Name, string Type)>? realTarget)
     {
         var observed = columns.Select(c => new NodeColumn { Name = c.Name, Type = c.Type }).ToList();
-        var baseline = columns.Count > 0
-            ? baselines.Get(SchemaBaselineStore.Key(def.Sink.Name, def.Output.Name))
-            : null;
+        var baselineKind = "none";
+        IReadOnlyList<(string Name, string Type)>? baseline = null;
+        if (columns.Count > 0)
+        {
+            if (realTarget is { Count: > 0 })
+            {
+                baselineKind = "real_target";
+                baseline = realTarget;
+            }
+            else if (recorded?.Get(SinkSchemaStore.Key(def.Sink.Name, def.Output.Name)) is { } last)
+            {
+                baselineKind = "last_run";
+                baseline = [.. last.Columns.Select(c => (c.Name, c.Type))];
+            }
+        }
+
         ChangeSchemaDiff? diff = null;
         if (baseline is not null)
         {
-            var before = baseline.Columns.ToDictionary(c => c.Name, c => c.Type, StringComparer.Ordinal);
+            var before = baseline.ToDictionary(c => c.Name, c => c.Type, StringComparer.Ordinal);
             var after = columns.ToDictionary(c => c.Name, c => c.Type, StringComparer.Ordinal);
             diff = new ChangeSchemaDiff
             {
@@ -293,7 +315,7 @@ internal static class ChangeReportBuilder
             Output = def.Output.Name,
             Connection = def.Sink.Name,
             Columns = observed,
-            Baseline = baseline is null ? "none" : "last_run",
+            Baseline = baselineKind,
             Diff = diff,
         };
     }

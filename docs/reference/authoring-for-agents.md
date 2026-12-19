@@ -485,8 +485,12 @@ be attempted.
    the flow for real against the real sources but caps every read at `slice` rows (default 100), writes every
    sink to a DuckDB file under `.pz/sandbox/<run-id>/` instead of its target, reads cdc as a snapshot and
    leaves watermarks, sync state and schema baselines alone. It returns a change report (`change_report.json`):
-   per sink the strategy, merge keys, real target and the rows it would write; per source the watermark
-   it would advance; the sink schemas against the last recorded schema; check results; the plan. The
+   start from its `summary` (a headline and, per sink output, a line such as `order_totals: adds order_count
+   (BIGINT); 2 rows (real 2)` with `columns_added`, `columns_removed`, `types_changed`, `rows`, `real_rows`);
+   then per sink the strategy, merge keys, real target and the rows it would write; per source the watermark
+   it would advance; the sink schemas against the real target's columns when `compare` read them
+   (`baseline: real_target`), else the columns the last real run wrote (`last_run`), else `none` (no real run has
+   written that output yet); check results; the plan. The
    report is information, not a verdict: only a node or check failure changes the exit code, so read the
    report, fix, and run it again before any real run. Counts are of the slice, never of the full volume.
    A sandbox is registered under `--allow-run` or `--allow-data`; `sandbox: false` still needs `--allow-run`;

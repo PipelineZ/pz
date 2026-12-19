@@ -475,6 +475,10 @@ other run.
 
 The report is information, not a verdict: nothing in it changes the run's exit code.
 
+The event is the only trace of the report on stdout: `--log-format json` prints no report object, so every line of the stream is
+a run event. Read the report from `path` (its `summary` is the plain-language account of what each output gains,
+loses or retypes).
+
 ## CDC admin stream
 
 `pz cdc status --log-format json` and `pz cdc drop --log-format json` write their own NDJSON stream with

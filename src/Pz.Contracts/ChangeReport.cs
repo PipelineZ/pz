@@ -23,6 +23,36 @@ public sealed record ChangeReport
     [JsonPropertyName("data")] public ChangeData Data { get; init; } = new();
     [JsonPropertyName("plan")] public ChangePlan Plan { get; init; } = new();
     [JsonPropertyName("compare")] public ChangeCompare? Compare { get; init; }
+
+    /// <summary>The human reading of the report: one entry per sink output and a headline. Derived from
+    /// <see cref="Schema"/>, <see cref="Effects"/> and <see cref="Compare"/>, never an input of
+    /// <see cref="ChangeEffects.HashInputs"/>. Absent in a report written before it existed.</summary>
+    [JsonPropertyName("summary")] public ChangeSummary? Summary { get; init; }
+}
+
+/// <summary><see cref="Headline"/> is one line over every output; <see cref="Outputs"/> has one entry per sink
+/// output, ordered like <see cref="ChangeSchema.Sinks"/>.</summary>
+public sealed record ChangeSummary
+{
+    [JsonPropertyName("headline")] public string Headline { get; init; } = "";
+    [JsonPropertyName("outputs")] public IReadOnlyList<ChangeSummaryOutput> Outputs { get; init; } = [];
+}
+
+/// <summary>What the change does to one sink output. <see cref="Line"/> is a plain sentence-like rendering of the
+/// structured parts: the columns it adds (name and type), the columns it removes, the columns whose type changes,
+/// <see cref="Rows"/> (the sandbox's count, of the slice) and <see cref="RealRows"/> (the real target's count when
+/// the run compared). <see cref="Baseline"/> says what the columns were compared with: <c>real_target</c>,
+/// <c>last_run</c> or <c>none</c> (nothing to compare with, so the three column lists are empty).</summary>
+public sealed record ChangeSummaryOutput
+{
+    [JsonPropertyName("output")] public string Output { get; init; } = "";
+    [JsonPropertyName("line")] public string Line { get; init; } = "";
+    [JsonPropertyName("columns_added")] public IReadOnlyList<NodeColumn> ColumnsAdded { get; init; } = [];
+    [JsonPropertyName("columns_removed")] public IReadOnlyList<string> ColumnsRemoved { get; init; } = [];
+    [JsonPropertyName("types_changed")] public IReadOnlyList<ChangeTypeChange> TypesChanged { get; init; } = [];
+    [JsonPropertyName("rows")] public long? Rows { get; init; }
+    [JsonPropertyName("real_rows")] public long? RealRows { get; init; }
+    [JsonPropertyName("baseline")] public string Baseline { get; init; } = "none";
 }
 
 /// <summary>What the real run would do to the world. <see cref="HashInputs"/> is the stable core a later step hashes
@@ -108,8 +138,9 @@ public sealed record ChangeSchema
 }
 
 /// <summary><see cref="Columns"/> are the observed columns of the relation the sink was fed. <see cref="Baseline"/>
-/// is <c>last_run</c> when a schema was recorded for that connection and entity (so <see cref="Diff"/> is present)
-/// or <c>none</c>. The sandbox sink is DuckDB, so a real sink's own type narrowing is not visible here.</summary>
+/// is <c>real_target</c> when the run compared and read the real target's columns, else <c>last_run</c> when a real
+/// run recorded the columns it wrote to that connection and entity (<see cref="Diff"/> is present for both), else
+/// <c>none</c>. The sandbox sink is DuckDB, so a real sink's own type narrowing is not visible here.</summary>
 public sealed record ChangeSinkSchema
 {
     [JsonPropertyName("output")] public string Output { get; init; } = "";

@@ -40,6 +40,49 @@ public static class ChangeReportWriter
         WriteData(json, report.Data);
         WritePlan(json, report.Plan);
         if (report.Compare is { } compare) { WriteCompare(json, compare); }
+        if (report.Summary is { } summary) { WriteSummary(json, summary); }
+        json.WriteEndObject();
+    }
+
+    private static void WriteSummary(Utf8JsonWriter json, ChangeSummary summary)
+    {
+        json.WriteStartObject("summary");
+        json.WriteString("headline", summary.Headline);
+        json.WriteStartArray("outputs");
+        foreach (var o in summary.Outputs)
+        {
+            json.WriteStartObject();
+            json.WriteString("output", o.Output);
+            json.WriteString("line", o.Line);
+            json.WriteStartArray("columns_added");
+            foreach (var c in o.ColumnsAdded)
+            {
+                json.WriteStartObject();
+                json.WriteString("name", c.Name);
+                json.WriteString("type", c.Type);
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+            Strings(json, "columns_removed", o.ColumnsRemoved);
+            json.WriteStartArray("types_changed");
+            foreach (var t in o.TypesChanged)
+            {
+                json.WriteStartObject();
+                json.WriteString("name", t.Name);
+                json.WriteString("from", t.From);
+                json.WriteString("to", t.To);
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+            if (o.Rows is { } rows) { json.WriteNumber("rows", rows); }
+            if (o.RealRows is { } real) { json.WriteNumber("real_rows", real); }
+            json.WriteString("baseline", o.Baseline);
+            json.WriteEndObject();
+        }
+
+        json.WriteEndArray();
         json.WriteEndObject();
     }
 

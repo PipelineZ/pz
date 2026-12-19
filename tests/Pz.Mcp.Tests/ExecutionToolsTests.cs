@@ -93,6 +93,8 @@ public class ExecutionToolsTests
         var report = withData.RootElement.GetProperty("result").GetProperty("change_report");
         Assert.Contains("\"samples\"", report.GetRawText());
         Assert.Equal(1, report.GetProperty("compare").GetProperty("sinks").GetArrayLength());
+        Assert.Equal(1, report.GetProperty("summary").GetProperty("outputs").GetArrayLength());
+        Assert.False(string.IsNullOrEmpty(report.GetProperty("summary").GetProperty("headline").GetString()));
     }
 
     [Fact]

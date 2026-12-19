@@ -575,10 +575,11 @@ sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy
   virtual System.String ToString()
 [Experimental] sealed class Pz.Host.StateStores : System.IEquatable<Pz.Host.StateStores>
   System.Boolean Equals(Pz.Host.StateStores other)
-  System.Void Deconstruct(ref Pz.Engine.State.WatermarkStore Watermarks, ref Pz.Engine.State.SchemaBaselineStore Schemas, ref Pz.Engine.State.SyncStateStore SyncState, ref Pz.Engine.Artifacts.IRunArtifactStore Artifacts, ref Pz.State.SqlServer.SqlEventSink Events, ref System.String Description, ref System.Action EnsureSchema, ref System.Action RequireCurrentSchema)
-  ctor(Pz.Engine.State.WatermarkStore Watermarks, Pz.Engine.State.SchemaBaselineStore Schemas, Pz.Engine.State.SyncStateStore SyncState, Pz.Engine.Artifacts.IRunArtifactStore Artifacts, Pz.State.SqlServer.SqlEventSink Events, System.String Description, System.Action EnsureSchema, System.Action RequireCurrentSchema)
+  System.Void Deconstruct(ref Pz.Engine.State.WatermarkStore Watermarks, ref Pz.Engine.State.SchemaBaselineStore Schemas, ref Pz.Engine.State.SyncStateStore SyncState, ref Pz.Engine.Artifacts.IRunArtifactStore Artifacts, ref Pz.State.SqlServer.SqlEventSink Events, ref System.String Description, ref System.Action EnsureSchema, ref System.Action RequireCurrentSchema, ref Pz.Engine.State.SinkSchemaStore SinkSchemas)
+  ctor(Pz.Engine.State.WatermarkStore Watermarks, Pz.Engine.State.SchemaBaselineStore Schemas, Pz.Engine.State.SyncStateStore SyncState, Pz.Engine.Artifacts.IRunArtifactStore Artifacts, Pz.State.SqlServer.SqlEventSink Events, System.String Description, System.Action EnsureSchema, System.Action RequireCurrentSchema, Pz.Engine.State.SinkSchemaStore SinkSchemas = null)
   property Pz.Engine.Artifacts.IRunArtifactStore Artifacts { get; init; }
   property Pz.Engine.State.SchemaBaselineStore Schemas { get; init; }
+  property Pz.Engine.State.SinkSchemaStore SinkSchemas { get; init; }
   property Pz.Engine.State.SyncStateStore SyncState { get; init; }
   property Pz.Engine.State.WatermarkStore Watermarks { get; init; }
   property Pz.Host.StateReaders Readers { get; }

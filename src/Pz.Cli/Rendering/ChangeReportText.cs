@@ -3,14 +3,22 @@ using Pz.Contracts;
 
 namespace Pz.Cli.Rendering;
 
-/// <summary>The console form of a sandbox run's change report: four short blocks, one line per item. Pure text over
+/// <summary>The console form of a sandbox run's change report: the headline and one summary line per output, then
+/// four short blocks, one line per item. Pure text over
 /// the Contracts type, so nothing in Pz.Host needs a console. The report is information: a difference listed here is
 /// never an error.</summary>
 internal static class ChangeReportText
 {
     internal static IReadOnlyList<string> Lines(ChangeReport report)
     {
-        var lines = new List<string> { "Effects" };
+        var lines = new List<string>();
+        if (report.Summary is { } summary)
+        {
+            lines.Add(summary.Headline);
+            lines.AddRange(summary.Outputs.Select(o => $"  {o.Line}"));
+        }
+
+        lines.Add("Effects");
         foreach (var sink in report.Effects.Sinks)
         {
             var how = sink.Strategy == "merge" && sink.MergeKeys.Count > 0
@@ -51,7 +59,7 @@ internal static class ChangeReportText
             }
             else
             {
-                lines.Add($"  schema  {sink.Output}  {sink.Columns.Count} columns (no baseline: " +
+                lines.Add($"  schema  {sink.Output}  {sink.Columns.Count} columns (no recorded schema: " +
                     string.Join(", ", sink.Columns.Select(c => $"{c.Name} {c.Type}")) + ")");
             }
         }
