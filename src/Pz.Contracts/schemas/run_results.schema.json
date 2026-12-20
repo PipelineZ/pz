@@ -24,7 +24,9 @@
       "type": "array",
       "items": { "type": "object", "required": ["name", "version"], "properties": { "name": { "type": "string" }, "version": { "type": "string" } } }
     },
-    "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } }
+    "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+    "failedNode": { "type": "string", "description": "The name of the first node to fail, in completion order. Absent when no node failed." },
+    "firstError": { "$ref": "https://pipelinez.dev/schemas/diagnostic/v1.json", "description": "That node's failure, structured: the same object as its error.diagnostic." }
   },
   "$defs": {
     "node": {
@@ -43,7 +45,8 @@
           "required": ["code", "message"],
           "properties": {
             "code": { "type": "string" }, "message": { "type": "string" },
-            "class": { "type": "string" }, "fingerprint": { "type": "string" }
+            "class": { "type": "string" }, "fingerprint": { "type": "string" },
+            "diagnostic": { "$ref": "https://pipelinez.dev/schemas/diagnostic/v1.json", "description": "The failure structured: code, message with only secrets masked, file and location when known, retryable, docsUrl." }
           }
         },
         "timings": { "type": "object", "properties": { "producerStallMs": { "type": "integer" }, "consumerStallMs": { "type": "integer" } } },

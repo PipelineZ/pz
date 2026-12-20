@@ -71,6 +71,34 @@ public static partial class NativeStatementRedactor
         });
     }
 
+    /// <summary>The message a run failure's structured diagnostic carries. It drops the <c>LINE</c> echo block like
+    /// <see cref="SanitizeEngineMessage"/>, then masks only what is secret: every occurrence of a value in
+    /// <paramref name="secrets"/> (a value shorter than <see cref="RunSecrets.MinSubstringLength"/> only where it is a
+    /// whole quoted literal), URL userinfo and query strings, credential-named <c>key=value</c> pairs and
+    /// authorization values anywhere in the text. Other literals stay, which is what lets
+    /// <c>Could not convert string 'x' to INT32</c> say which value failed. When <paramref name="secrets"/> asks for
+    /// <see cref="RunSecrets.MaskAllLiterals"/>, this is <see cref="SanitizeEngineMessage"/>.</summary>
+    public static string SanitizeForDiagnostic(string message, RunSecrets secrets)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(secrets);
+        if (secrets.MaskAllLiterals)
+        {
+            return SanitizeEngineMessage(message);
+        }
+
+        var text = SplitSummary(message);
+        foreach (var secret in secrets.Values)
+        {
+            text = secret.Length >= RunSecrets.MinSubstringLength
+                ? text.Replace(secret, "***", StringComparison.Ordinal)
+                : text.Replace($"'{secret}'", "'***'", StringComparison.Ordinal);
+        }
+
+        text = EmbeddedUrl().Replace(text, m => ScrubUrl(m.Value));
+        return MaskCredentials(text);
+    }
+
     private static bool IsUrl(string text) => UrlLiteral().IsMatch(text);
 
     /// <summary>Keeps scheme, host and path; masks everything up to the LAST <c>@</c> (userinfo, including a

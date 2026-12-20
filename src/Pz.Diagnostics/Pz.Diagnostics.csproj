@@ -6,6 +6,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The run events carry a failure in the published diagnostic shape; Pz.Contracts is BCL-only. -->
+    <ProjectReference Include="..\Pz.Contracts\Pz.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Exposes RunEventBus.PendingCountForTests, the internal test-only seam for the gate-based
          never-blocks proof. -->
     <InternalsVisibleTo Include="Pz.Diagnostics.Tests" />

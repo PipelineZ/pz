@@ -74,7 +74,8 @@ public sealed record NodeCompletedEvent(DateTimeOffset At, string RunId, string 
     PartitionStatsPayload? Partitions = null, DeliveryPayload? Delivery = null,
     CdcPayload? Cdc = null, bool? CaughtUp = null, string? Connector = null, string? Connection = null,
     string? Strategy = null, StageTimingsPayload? Stages = null, int? Attempts = null,
-    RemotePayload? Remote = null, string? ErrorClass = null, string? ErrorFingerprint = null) : RunEvent(At, RunId);
+    RemotePayload? Remote = null, string? ErrorClass = null, string? ErrorFingerprint = null,
+    Pz.Contracts.Diagnostic? Diagnostic = null) : RunEvent(At, RunId);
 
 /// <summary>A connector's remote stats for one node. Each member is null when the connector reported none
 /// of it; the same shape as <c>run_results.json</c>'s <c>nodes[].remote</c>.</summary>
@@ -85,9 +86,12 @@ public sealed record RemotePayload(long? Requests, long? WireBytes, long? Remote
 public sealed record RemoteCostPayload(double Units, string Unit);
 
 /// <summary><see cref="Phases"/> is additive (also defaulted): per-phase milliseconds for the phases that
-/// ran before this event, null when none were measured.</summary>
+/// ran before this event, null when none were measured.
+/// <see cref="FailedNode"/>/<see cref="FirstError"/> (additive, also defaulted): the name and diagnostic of the first
+/// node that failed, in completion order; null when none failed.</summary>
 public sealed record RunCompletedEvent(DateTimeOffset At, string RunId, string Status, int Succeeded,
-    int Failed, int Skipped, long DurationMs, RunPhasesPayload? Phases = null) : RunEvent(At, RunId);
+    int Failed, int Skipped, long DurationMs, RunPhasesPayload? Phases = null, string? FailedNode = null,
+    Pz.Contracts.Diagnostic? FirstError = null) : RunEvent(At, RunId);
 
 /// <summary>One sweep of <c>.pz/runs</c> at the end of a run.
 /// Published by <c>RunCommand</c> (not by <c>RunEventPublisher</c>) — retention is a CLI-side finalize

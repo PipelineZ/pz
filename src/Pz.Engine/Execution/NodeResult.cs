@@ -84,14 +84,18 @@ public sealed record DeliveryStats(string AbortSemantics, long RowsVisible, long
 /// event is published right after the node's own work.
 ///
 /// <paramref name="ErrorClass"/>/<paramref name="ErrorFingerprint"/>: see <see cref="FailureClass"/>; set on every
-/// failed node (the dispatcher stamps them) and null otherwise.</summary>
+/// failed node (the dispatcher stamps them) and null otherwise.
+///
+/// <paramref name="Diagnostic"/>: the failure kept structured (message without the folded next step, the next step,
+/// the file and range, whether a retry can help); set on every failed node by the dispatcher and null otherwise.
+/// <see cref="Error"/> keeps the folded message every older reader sees.</summary>
 public sealed record NodeResult(NodeId Id, NodeKind Kind, string Name, NodeStatus Status,
     long RowsMoved, TimeSpan Duration, PzError? Error, NodeTimings? Timings = null,
     Watermark? WatermarkCandidate = null, NodeProvenance? Provenance = null,
     SyncState? SyncStateCandidate = null, OpStats? Ops = null, PartitionStats? Partitions = null,
     DeliveryStats? Delivery = null, CdcStats? Cdc = null, ObservedSchema? Observed = null,
     bool? CaughtUp = null, NodeFacts? Facts = null, string? ErrorClass = null,
-    string? ErrorFingerprint = null, Pz.Contracts.NodeProfile? Profile = null)
+    string? ErrorFingerprint = null, Pz.Contracts.NodeProfile? Profile = null, NodeDiagnostic? Diagnostic = null)
 {
     public static NodeResult Skipped(DagNode node) =>
         new(node.Id, node.Kind, node.Name, NodeStatus.Skipped, 0, TimeSpan.Zero, null);
@@ -99,6 +103,15 @@ public sealed record NodeResult(NodeId Id, NodeKind Kind, string Name, NodeStatu
     public static NodeResult Failed(DagNode node, PzError error, TimeSpan duration = default,
         DeliveryStats? delivery = null) =>
         new(node.Id, node.Kind, node.Name, NodeStatus.Failed, 0, duration, error, Delivery: delivery);
+}
+
+/// <summary>A node failure kept structured for the run events and run_results.json: <see cref="Message"/> without the
+/// <c>pz:</c> next step that <see cref="NodeResult.Error"/> folds in, <see cref="Hint"/> holding it, the
+/// project-relative <see cref="File"/> and <see cref="Range"/> when known, and <see cref="Retryable"/>: whether running
+/// again with no change can succeed. Never connection text or SQL.</summary>
+public sealed record NodeDiagnostic(string Message, string? Hint, string? File, int? Line, PzSpan? Range)
+{
+    public bool? Retryable { get; init; }
 }
 
 /// <summary>One SourceLoad's DESCRIBE'd staging schema plus the

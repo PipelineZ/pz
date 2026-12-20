@@ -67,6 +67,14 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
             }
 
             writer.WriteEndArray();
+
+            // Additive: the first node to fail in completion order, as run_completed names it.
+            if (completed.FirstOrDefault(n => n.Status == NodeStatus.Failed) is { } firstFailure)
+            {
+                writer.WriteString("failedNode", firstFailure.Name);
+                Pz.Contracts.DiagnosticsJson.WriteError(writer, "firstError", NodeDiagnostics.ToContract(firstFailure)!);
+            }
+
             writer.WriteEndObject();
         }
 
@@ -148,6 +156,12 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
             if (node.ErrorFingerprint is { } fingerprint)
             {
                 writer.WriteString("fingerprint", fingerprint);
+            }
+
+            // Additive: the same failure structured, the object the node_completed event carries.
+            if (NodeDiagnostics.ToContract(node) is { } diagnostic)
+            {
+                Pz.Contracts.DiagnosticsJson.WriteError(writer, "diagnostic", diagnostic);
             }
 
             writer.WriteEndObject();

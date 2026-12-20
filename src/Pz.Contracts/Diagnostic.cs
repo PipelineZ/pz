@@ -41,4 +41,23 @@ public sealed record Diagnostic(string Code, string Message, string? File, int? 
     public string? Fingerprint { get; init; }
 
     public IReadOnlyList<DiagnosticFix> Fixes { get; init; } = [];
+
+    /// <summary>Set on a run failure: true when running again with no change can succeed (a transient remote, a
+    /// timeout, an open breaker), false when something must change first. Null (not written) elsewhere.</summary>
+    public bool? Retryable { get; init; }
+
+    /// <summary>The code's page on the docs site (<see cref="ErrorDocs.UrlFor"/>). Set on a run failure; null (not
+    /// written) elsewhere, where a consumer builds the same URL from <see cref="Code"/>.</summary>
+    public string? DocsUrl { get; init; }
+}
+
+/// <summary>Links from an error code to its documentation.</summary>
+public static class ErrorDocs
+{
+    /// <summary>The code's page: <c>https://pipelinez.dev/errors/pz0501/</c> (page slugs are lowercase).</summary>
+    public static string UrlFor(string code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        return $"https://pipelinez.dev/errors/{code.ToLowerInvariant()}/";
+    }
 }

@@ -86,7 +86,8 @@ public sealed class RunEventPublisher(
             Strategy: result.Facts?.Strategy, Stages: ToStagesPayload(result.Facts?.Stages),
             Attempts: result.Facts is { Attempts: > 0 } f ? f.Attempts : null,
             Remote: ToRemotePayload(result.Facts?.Remote),
-            ErrorClass: result.ErrorClass, ErrorFingerprint: result.ErrorFingerprint));
+            ErrorClass: result.ErrorClass, ErrorFingerprint: result.ErrorFingerprint,
+            Diagnostic: NodeDiagnostics.ToContract(result)));
 
     /// <summary>Maps the connector's <see cref="Pz.Connectors.Abstractions.RemoteStats"/> onto the BCL-only
     /// <see cref="RemotePayload"/>; zero counts become null, and a snapshot with nothing to show maps to
@@ -149,12 +150,18 @@ public sealed class RunEventPublisher(
     /// <summary>The event carries the phase timings so far: <c>executeMs</c> is measured up to this event and
     /// <c>finalizeMs</c> is absent (finalize runs after it).</summary>
     public void RunCompleted(string completedRunId, RunStatus status, int succeeded, int failed, int skipped,
-        TimeSpan duration)
+        TimeSpan duration) =>
+        RunCompleted(completedRunId, status, succeeded, failed, skipped, duration, firstFailure: null);
+
+    /// <summary>With a first failure the event also names it: <c>failedNode</c> and <c>firstError</c>.</summary>
+    public void RunCompleted(string completedRunId, RunStatus status, int succeeded, int failed, int skipped,
+        TimeSpan duration, NodeResult? firstFailure)
     {
         var statusName = RunStatusName(status);
         PzMeters.RunsCompleted.Add(1, new KeyValuePair<string, object?>("pz.run.status", statusName));
         bus.Publish(new RunCompletedEvent(clock.GetUtcNow(), completedRunId, statusName, succeeded,
-            failed, skipped, (long)duration.TotalMilliseconds, phases?.Snapshot()));
+            failed, skipped, (long)duration.TotalMilliseconds, phases?.Snapshot(),
+            firstFailure?.Name, NodeDiagnostics.ToContract(firstFailure)));
     }
 
     public void ConnectorLog(string connection, string level, string message) =>

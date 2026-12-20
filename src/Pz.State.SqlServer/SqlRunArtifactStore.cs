@@ -655,6 +655,12 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
                     writer.WriteString("fingerprint", fingerprint);
                 }
 
+                // The structured failure, the same object run_results.json carries at nodes[].error.diagnostic.
+                if (NodeDiagnostics.ToContract(node) is { } diagnostic)
+                {
+                    Pz.Contracts.DiagnosticsJson.WriteError(writer, "diagnostic", diagnostic);
+                }
+
                 writer.WriteEndObject();
             }
 

@@ -22,6 +22,23 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ### Added
 
+- **A failed node says where it broke, in a structure.** `node_completed` carries `diagnostic` on a failure (the
+  envelope diagnostic shape: `code`, `message`, `file`, `line`, `next_step`, `location`, `nodeId`, `fingerprint`,
+  plus new `retryable` and `docsUrl`), and `run_completed` names the first failure (`failedNode`, `firstError`).
+  `run_results.json` carries the same objects (`nodes[].error.diagnostic`, `failedNode`, `firstError`), and so does
+  the SQL Server artifact store's node payload. A SQL error in a pipeline points at its `.sql` line and column when
+  pz ran the SQL as written, and the terminal prints that code frame and the code's docs link under the failed node.
+  `diagnostic.message` masks only the run's secrets (values read from the environment, credential settings,
+  credentials in connection strings and URLs) for a pipeline node, so a conversion error names the value; every
+  other node, and every node of a project with a `redact` or `pii` column, keeps every literal masked.
+  `errorMessage` is unchanged.
+- **`pz explain <code>` says how to fix it and whether a retry helps.** Each catalog entry has a fix, a retryable
+  verdict (`yes`, `no` or `depends`) and a docs page (`https://pipelinez.dev/errors/pz####/`); `pz explain` prints
+  them and the MCP `pz_explain` result carries `fix`, `retryable` and `docsUrl`. The whole catalog is
+  `docs/error-catalog.json`.
+- **`pz retry --run <runId>` retries a run other than the newest** (MCP `pz_retry` `run_id`). It refuses with the new
+  `PZ0552` when a newer run already re-ran any node it would run, and reads sources again instead of reusing the
+  older run's staged data.
 - **Errors and warnings read like a compiler's in a terminal.** Each prints `error PZ####: <message>`, then
   `--> file:line:col`, the line with a caret under the range, `= hint: ...` and the error's first fix
   (`= fix: rename `thread` to `threads` (pz validate --fix applies it)`). The location falls back to `file:line` or

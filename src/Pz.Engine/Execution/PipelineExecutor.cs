@@ -44,14 +44,44 @@ public sealed class PipelineExecutor : INodeExecutor
         }
 
         // Built once and executed as published, so --log-sql shows the exact string DuckDB receives.
-        var statement = $"CREATE OR REPLACE {relationKind} staging.{node.Name} AS ({sql})";
+        var prefix = $"CREATE OR REPLACE {relationKind} staging.{node.Name} AS (";
+        var statement = $"{prefix}{sql})";
         ctx.PublishNodeSql(node, statement);
-        await ctx.Duck.ExecuteAsync(statement, ct).ConfigureAwait(false);
+        try
+        {
+            await ctx.Duck.ExecuteAsync(statement, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The position DuckDB reported, mapped back onto the pipeline file, rides beside the exception for the
+            // terminal failure. Only the line and columns leave here, never the statement text the message echoes.
+            if (node.SqlIsVerbatimRender && PositionedMessage(ex) is { } raw &&
+                SqlErrorLocator.Locate(raw, statement, prefix.Length, sql, def.RawSql) is { } span)
+            {
+                ctx.FailureLocations[node.Id] = span;
+            }
+
+            throw;
+        }
 
         var rows = isView
             ? 0L
             : await ctx.Duck.ScalarAsync<long>($"select count(*) from staging.{node.Name}", ct).ConfigureAwait(false);
 
         return new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Success, rows, TimeSpan.Zero, null);
+    }
+
+    /// <summary>The first message in the exception chain that carries DuckDB's <c>LINE n:</c> position block.</summary>
+    private static string? PositionedMessage(Exception ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e.Message.Contains("\nLINE ", StringComparison.Ordinal))
+            {
+                return e.Message;
+            }
+        }
+
+        return null;
     }
 }

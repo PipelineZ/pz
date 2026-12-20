@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pipelinez.dev/schemas/diagnostic/v1.json",
   "title": "pz diagnostic",
-  "description": "One entry of an envelope's errors or warnings array. An error carries next_step, a warning carries an optional hint. location, nodeId, related, params, fingerprint and fixes are optional and written only when set. Lines and columns are 1-based, columns count UTF-16 code units, a range end is exclusive, files are project-relative.",
+  "description": "One entry of an envelope's errors or warnings array. An error carries next_step, a warning carries an optional hint. location, nodeId, related, params, fingerprint, fixes, retryable and docsUrl are optional and written only when set. Lines and columns are 1-based, columns count UTF-16 code units, a range end is exclusive, files are project-relative.",
   "type": "object",
   "required": ["code", "message"],
   "properties": {
@@ -57,7 +57,9 @@
           }
         }
       }
-    }
+    },
+    "retryable": { "type": "boolean", "description": "On a run failure: true when running it again unchanged can succeed (a remote was unavailable, a timeout), false when it cannot. Absent when pz cannot tell." },
+    "docsUrl": { "type": "string", "description": "The code's page in the error reference." }
   },
   "$defs": {
     "position": {

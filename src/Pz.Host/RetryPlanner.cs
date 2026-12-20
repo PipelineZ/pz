@@ -1,6 +1,7 @@
 using Pz.Core.Dag;
 using Pz.Core.Model;
 using Pz.Core.Validation;
+using Pz.Engine.Artifacts;
 using Pz.Engine.Execution;
 
 namespace Pz.Host;
@@ -19,7 +20,7 @@ internal static class RetryPlanner
     /// id, produced before the resulting selection is checked for emptiness. They also carry, on every outcome past
     /// "no prior run", a note when the store cannot tell whether the prior run was a `pz test`.</summary>
     internal static (RetryPlanResult? Result, PzError? Refusal) Build(
-        PzHost host, PzProject project, CompiledDag fullDag, string projectDir, bool fullRefresh)
+        PzHost host, PzProject project, CompiledDag fullDag, string projectDir, bool fullRefresh, string? runId = null)
     {
         // The prior run comes from whichever artifact store `state:` resolved to, exactly as
         // `pz run`/`pz clean`/`pz state` compose it. Hardcoding the local store here would fail
@@ -30,11 +31,47 @@ internal static class RetryPlanner
         // A `pz test` changed no state, so it is never the run to retry: the newest run that is not a test is.
         var backends = host.OpenState(project, projectDir);
         backends.EnsureSchema();
-        var prior = backends.Artifacts.ReadAllNewestFirst().FirstOrDefault(run => !run.IsTest);
-        if (prior is null)
+        PriorRun? prior;
+        var newer = new List<PriorRun>();
+        if (runId is null)
         {
-            return (null, new PzError(PzErrorCode.NoPriorRun,
-                "no prior run found under .pz/runs — run 'pz run' first", null, null, "run 'pz run' first"));
+            prior = backends.Artifacts.ReadAllNewestFirst().FirstOrDefault(run => !run.IsTest);
+            if (prior is null)
+            {
+                return (null, new PzError(PzErrorCode.NoPriorRun,
+                    "no prior run found under .pz/runs — run 'pz run' first", null, null, "run 'pz run' first"));
+            }
+        }
+        else
+        {
+            // --run: the named run, and the runs that are not tests and came after it (newest first).
+            prior = null;
+            foreach (var run in backends.Artifacts.ReadAllNewestFirst())
+            {
+                if (string.Equals(run.RunId, runId, StringComparison.Ordinal))
+                {
+                    prior = run;
+                    break;
+                }
+
+                if (!run.IsTest)
+                {
+                    newer.Add(run);
+                }
+            }
+
+            if (prior is null)
+            {
+                return (null, new PzError(PzErrorCode.NoPriorRun,
+                    $"no run '{runId}' found", null, null, "pick a run id from 'pz runs'"));
+            }
+
+            if (prior.IsTest)
+            {
+                return (null, new PzError(PzErrorCode.NoPriorRun,
+                    $"run '{runId}' is a pz test, which changes nothing, so there is nothing to retry", null, null,
+                    "retry a run of 'pz run', or run 'pz test' again"));
+            }
         }
 
         var notices = new List<string>();
@@ -98,9 +135,34 @@ internal static class RetryPlanner
             return (new RetryPlanResult(null, "nothing to retry (project changed)", notices), null);
         }
 
+        // A run a newer run followed: refuse when a newer run already ran again something this retry would run (the
+        // work would repeat, an append output would get the rows twice); otherwise retry it without its staged data,
+        // which may be older than what the targets now hold.
+        if (newer.Count > 0)
+        {
+            foreach (var later in newer)
+            {
+                var redone = later.Nodes
+                    .Where(n => n.Status == "success" && selection.Contains(new NodeId(n.Id)))
+                    .Select(n => n.Name)
+                    .Order(StringComparer.Ordinal)
+                    .ToList();
+                if (redone.Count > 0)
+                {
+                    return (null, new PzError(PzErrorCode.RetryRunSuperseded,
+                        $"run '{prior.RunId}' is not the newest run: run '{later.RunId}' already ran " +
+                        $"{string.Join(", ", redone.Take(3))}{(redone.Count > 3 ? $" and {redone.Count - 3} more" : "")} again",
+                        null, null, "retry the newest run with 'pz retry', or run the flow again with 'pz run'"));
+                }
+            }
+
+            notices.Add($"note: run {prior.RunId} is not the newest run; its staged data is read again, not reused");
+        }
+
         // Plan reuse + carry-forward from the prior run's artifact. Both degrade to empty when staging
-        // is gone or --full-refresh was passed.
-        var (reuse, carriedForward) = RetryReusePlanner.Plan(fullDag, prior, selection, projectDir, fullRefresh);
+        // is gone, --full-refresh was passed, or the run is not the newest.
+        var (reuse, carriedForward) = RetryReusePlanner.Plan(fullDag, prior, selection, projectDir, fullRefresh,
+            reuseStaging: newer.Count == 0);
         return (new RetryPlanResult(new RetryPlan(prior, selection, reuse, carriedForward), null, notices), null);
     }
 }

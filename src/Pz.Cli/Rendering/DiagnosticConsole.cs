@@ -138,6 +138,31 @@ internal static partial class DiagnosticConsole
         return sb.ToString();
     }
 
+    /// <summary>Where a run failure points, for the lines under a failed node: <c>--&gt; file:line:col</c> and, when the
+    /// diagnostic has a range and the file can be read, the code frame (masked as every frame is). Empty when the
+    /// diagnostic names no file.</summary>
+    internal static IReadOnlyList<string> Location(Diagnostic d, Settings settings)
+    {
+        if (d.File is null)
+        {
+            return [];
+        }
+
+        var range = d.Location?.Range;
+        var frame = range is { } r ? Frame(d.File, r, settings.ProjectDir) : null;
+        var gutter = new string(' ', frame?.Number.Length ?? 1);
+        var at = range is { } start ? $":{start.Start.Line}:{start.Start.Col}" : d.Line is { } line ? $":{line}" : "";
+        var lines = new List<string> { $"{gutter}--> {d.File}{at}" };
+        if (frame is not null)
+        {
+            lines.Add($"{gutter} |");
+            lines.Add($"{frame.Number} | {frame.Text}");
+            lines.Add($"{gutter} | {frame.Carets}");
+        }
+
+        return lines;
+    }
+
     /// <summary>A fix title as the tail of a <c>fix:</c> line: <c>Rename `a` to `b`</c> reads <c>rename `a` to `b`</c>.</summary>
     private static string Title(DiagnosticFix fix) =>
         fix.Title.Length > 1 && char.IsUpper(fix.Title[0]) && char.IsLower(fix.Title[1])

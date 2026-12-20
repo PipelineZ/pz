@@ -22,10 +22,16 @@ internal static class RetryCommand
             Description = "Ignore stored watermarks when reading incremental datasets this run -- " +
                 "capture and watermark advancement still run, re-establishing them from the full extract.",
         };
+        var runOption = new Option<string?>("--run")
+        {
+            Description = "The run to retry (an id from `pz runs`); default: the newest run that is not a `pz test`",
+        };
         var command = new Command("retry",
             "Re-run the failed and skipped nodes (plus required ancestors) of the newest run that is not a " +
-            "`pz test`, against the current project. No --select/--vars: retry re-runs the prior intent verbatim.");
+            "`pz test`, or of the run --run names, against the current project. No --select/--vars: retry re-runs " +
+            "the prior intent verbatim.");
         command.Options.Add(projectOption);
+        command.Options.Add(runOption);
         command.Options.Add(failFastOption);
         command.Options.Add(logSqlOption);
         command.Options.Add(fullRefreshOption);
@@ -44,13 +50,14 @@ internal static class RetryCommand
             parseResult.GetValue(SharedOptions.StateUrl),
             parseResult.GetValue(fullRefreshOption),
             ct,
-            parseResult.GetValue(logSqlOption))));
+            parseResult.GetValue(logSqlOption),
+            parseResult.GetValue(runOption))));
         return command;
     }
 
     internal static async Task<int> Execute(
         string projectDir, bool failFast, bool noLockCheck, string? logFormatRaw, RunCommand.OtelRaw? otelRaw,
-        string? stateUrlRaw, bool fullRefresh, CancellationToken ct, bool logSql = false)
+        string? stateUrlRaw, bool fullRefresh, CancellationToken ct, bool logSql = false, string? runId = null)
     {
         if (!RunCommand.TryParseLogFormat(logFormatRaw, out var logFormat))
         {
@@ -81,7 +88,7 @@ internal static class RetryCommand
 
         // The dry-compile and the prior-run read happen inside the host, in that order. A refusal is an error here;
         // "nothing to retry" is a successful result.
-        var planned = await session.PlanRetryAsync(new RetryOptions(fullRefresh), ct);
+        var planned = await session.PlanRetryAsync(new RetryOptions(fullRefresh, runId), ct);
         if (!planned.Ok)
         {
             // The three refusals are said in their short form; every other failure (a broken pipeline, an
@@ -144,5 +151,5 @@ internal static class RetryCommand
     /// <summary>The errors <see cref="ProjectSession.PlanRetryAsync"/> raises when the prior run cannot be retried
     /// at all.</summary>
     private static readonly HashSet<string> RefusalCodes =
-        [PzErrorCode.NoPriorRun, PzErrorCode.PriorRunIncomplete, PzErrorCode.PriorRunFatal];
+        [PzErrorCode.NoPriorRun, PzErrorCode.PriorRunIncomplete, PzErrorCode.PriorRunFatal, PzErrorCode.RetryRunSuperseded];
 }

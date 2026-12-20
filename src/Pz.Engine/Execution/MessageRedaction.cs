@@ -42,6 +42,14 @@ public static class MessageRedaction
     /// unredacted.</summary>
     public static string Redact(Exception ex) => IsTrusted(ex) ? ex.Message : Redact(ex.Message);
 
+    /// <summary>The message a run failure's structured diagnostic carries: a trusted exception's own message, else the
+    /// foreign message masked for <paramref name="secrets"/> only (<see cref="NativeStatementRedactor.SanitizeForDiagnostic"/>).
+    /// With no secrets known for the run, the same text as <see cref="Redact(Exception)"/>: fail closed.</summary>
+    public static string ForDiagnostic(Exception ex, RunSecrets? secrets) =>
+        IsTrusted(ex) ? ex.Message
+        : secrets is null ? Redact(ex.Message)
+        : NativeStatementRedactor.SanitizeForDiagnostic(ex.Message, secrets);
+
     private static bool IsTrusted(Exception ex) =>
         ex is PzConnectorException or PzConfigException or PzValidationException;
 }

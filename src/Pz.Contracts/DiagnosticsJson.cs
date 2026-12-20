@@ -39,7 +39,18 @@ public static class DiagnosticsJson
     }
 
     /// <summary>One diagnostic as a JSON object, the same bytes as an element of <c>errors</c>.</summary>
-    public static void WriteError(Utf8JsonWriter json, Diagnostic e)
+    public static void WriteError(Utf8JsonWriter json, Diagnostic e) => WriteError(json, e, extra: null);
+
+    /// <summary>One diagnostic as the named member <paramref name="name"/> of the open object.</summary>
+    public static void WriteError(Utf8JsonWriter json, string name, Diagnostic e)
+    {
+        json.WritePropertyName(name);
+        WriteError(json, e, extra: null);
+    }
+
+    /// <summary>The same, followed by members a newer writer added (kept by a reader), so a read-modify-write of a
+    /// document holding a diagnostic loses nothing.</summary>
+    internal static void WriteError(Utf8JsonWriter json, Diagnostic e, Dictionary<string, JsonElement>? extra)
     {
         json.WriteStartObject();
         json.WriteString("code", e.Code);
@@ -48,6 +59,15 @@ public static class DiagnosticsJson
         if (e.Line is { } line) { json.WriteNumber("line", line); }
         json.WriteString("next_step", e.Hint);
         WriteOptional(json, e);
+        if (extra is not null)
+        {
+            foreach (var (key, value) in extra)
+            {
+                json.WritePropertyName(key);
+                value.WriteTo(json);
+            }
+        }
+
         json.WriteEndObject();
     }
 
@@ -114,6 +134,9 @@ public static class DiagnosticsJson
 
             json.WriteEndArray();
         }
+
+        if (d.Retryable is { } retryable) { json.WriteBoolean("retryable", retryable); }
+        if (d.DocsUrl is { } docsUrl) { json.WriteString("docsUrl", docsUrl); }
     }
 
     private static void WriteRange(Utf8JsonWriter json, DiagnosticRange? range)

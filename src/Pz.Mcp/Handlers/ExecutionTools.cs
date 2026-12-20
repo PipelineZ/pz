@@ -181,7 +181,7 @@ internal static class ExecutionTools
 
     internal static async Task<string> RetryAsync(
         string projectDir, bool fullRefresh, PzHost pz, CancellationToken ct, string? approvedPlan = null,
-        IProgress<ModelContextProtocol.ProgressNotificationValue>? progress = null)
+        IProgress<ModelContextProtocol.ProgressNotificationValue>? progress = null, string? runId = null)
     {
         var stderr = new RunStderr();
         ProjectSession session;
@@ -208,7 +208,7 @@ internal static class ExecutionTools
         }
 
         stderr.CompileDone();
-        var planned = await session.PlanRetryAsync(new RetryOptions(fullRefresh), ct).ConfigureAwait(false);
+        var planned = await session.PlanRetryAsync(new RetryOptions(fullRefresh, runId), ct).ConfigureAwait(false);
         if (planned.Value is not { } plan || !planned.Ok)
         {
             return ToolEnvelope.Errors(planned.Errors);

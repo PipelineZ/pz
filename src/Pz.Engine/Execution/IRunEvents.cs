@@ -55,6 +55,12 @@ public interface IRunEvents
     void NodeCompleted(NodeResult result);
     void RunCompleted(string runId, RunStatus status, int succeeded, int failed, int skipped, TimeSpan duration);
 
+    /// <summary>The same, with the first node that failed in completion order (null when none did), which a sink
+    /// that reports the run's first error reads. By default the failure is dropped and the six-argument form runs, so a
+    /// sink that has no use for it implements only that one.</summary>
+    void RunCompleted(string runId, RunStatus status, int succeeded, int failed, int skipped, TimeSpan duration,
+        NodeResult? firstFailure) => RunCompleted(runId, status, succeeded, failed, skipped, duration);
+
     /// <summary>A connector's own log output. Not part of any single node's lifecycle, the same reason
     /// <see cref="BreakerStateChanged"/> carries no node id — see <c>ConnectorLogEvent</c>'s doc for why
     /// <paramref name="connection"/> alone is the right identity. <paramref name="level"/> is
@@ -160,9 +166,10 @@ public static class RunEventsExtensions
         try { events.NodeCompleted(result); } catch { /* best-effort observation only */ }
     }
 
-    public static void SafeRunCompleted(this IRunEvents events, string runId, RunStatus status, int succeeded, int failed, int skipped, TimeSpan duration)
+    public static void SafeRunCompleted(this IRunEvents events, string runId, RunStatus status, int succeeded, int failed, int skipped, TimeSpan duration,
+        NodeResult? firstFailure = null)
     {
-        try { events.RunCompleted(runId, status, succeeded, failed, skipped, duration); } catch { /* best-effort observation only */ }
+        try { events.RunCompleted(runId, status, succeeded, failed, skipped, duration, firstFailure); } catch { /* best-effort observation only */ }
     }
 
     public static void SafeConnectorLog(this IRunEvents events, string connection, string level, string message)

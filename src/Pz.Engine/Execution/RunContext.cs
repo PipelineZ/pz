@@ -83,6 +83,12 @@ public sealed record RunContext(IDuckSession Duck, ConnectorRegistry Connectors,
     /// the same dictionary instance, which is exactly right — the slot is per-run state.</summary>
     public ConcurrentDictionary<NodeId, DeliveryStats> DeliveryFailures { get; } = new();
 
+    /// <summary>Where in its pipeline file a failed Pipeline node's SQL broke, when DuckDB said and the position maps
+    /// back with certainty (<see cref="Pz.Core.Validation.SqlErrorLocator"/>). <see cref="PipelineExecutor"/> records
+    /// it before rethrowing; <see cref="KindDispatchingExecutor"/> consumes it (TryRemove) into the terminal result's
+    /// diagnostic. Same shape and lifetime as <see cref="DeliveryFailures"/>.</summary>
+    public ConcurrentDictionary<NodeId, Pz.Core.Validation.PzSpan> FailureLocations { get; } = new();
+
     /// <summary>Which attempt at each node is currently executing, from 1.
     /// <see cref="KindDispatchingExecutor"/> owns the retry loop and stamps this before every call into
     /// the inner executor; <see cref="SinkWriteExecutor"/> reads it to fill
@@ -177,6 +183,10 @@ public sealed record RunContext(IDuckSession Duck, ConnectorRegistry Connectors,
     /// hand DuckDB (<see cref="IRunEvents.NodeSql"/>). Off by default, because <c>env()</c> can inline a secret
     /// into SQL and pz has no masker.</summary>
     public bool LogSql { get; init; }
+
+    /// <summary>The values a failure's diagnostic message must mask (<see cref="Execution.RunSecrets"/>). Null: no
+    /// secrets are known, and the diagnostic message is masked like the legacy one, every literal.</summary>
+    public RunSecrets? Secrets { get; init; }
 
     /// <summary>Publishes <paramref name="sql"/> for <paramref name="node"/>'s current attempt when
     /// <see cref="LogSql"/> is set; never throws.</summary>

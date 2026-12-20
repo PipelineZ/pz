@@ -1,8 +1,18 @@
 namespace Pz.Core.Validation;
 
 /// <summary>One error code: its value, the <see cref="PzErrorCode"/> const name, the area its number
-/// range belongs to, and what triggers it and how to fix it.</summary>
-public sealed record PzErrorCatalogEntry(string Code, string Name, string Area, string Description);
+/// range belongs to, what triggers it (<see cref="Description"/>), what to do (<see cref="Fix"/>) and whether running
+/// again with no change can succeed (<see cref="Retryable"/>: <c>yes</c>, <c>no</c>, or <c>depends</c> when the code
+/// covers both and the failure itself decides).</summary>
+public sealed record PzErrorCatalogEntry(string Code, string Name, string Area, string Description)
+{
+    public string Fix { get; init; } = "";
+
+    public string Retryable { get; init; } = "no";
+
+    /// <summary>The code's page on the docs site.</summary>
+    public string DocsUrl => PzErrorCatalog.DocsUrl(Code);
+}
 
 /// <summary>The offline catalog of every <see cref="PzErrorCode"/>, behind `pz explain` and the
 /// `pz_explain` MCP tool. The entries live in PzErrorCatalog.Generated.cs, rebuilt from PzErrorCode.cs
@@ -12,6 +22,10 @@ public static partial class PzErrorCatalog
 {
     private static readonly Lazy<IReadOnlyDictionary<string, PzErrorCatalogEntry>> ByCode = new(() =>
         Entries.ToDictionary(e => e.Code, StringComparer.Ordinal));
+
+    /// <summary>Where every code's page lives: <c>https://pipelinez.dev/errors/pz0501/</c>. The docs site lowercases
+    /// page slugs, so the code is lowercased here too.</summary>
+    public static string DocsUrl(string code) => $"https://pipelinez.dev/errors/{code.ToLowerInvariant()}/";
 
     /// <summary>Every entry, ordered by code.</summary>
     public static IReadOnlyList<PzErrorCatalogEntry> All => Entries;

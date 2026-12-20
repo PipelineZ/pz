@@ -68,6 +68,9 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
     private WriteBudget? writeBudget;
     private PolicyScope? policyScope;
 
+    // What a failure's diagnostic message masks; null masks every literal.
+    private RunSecrets? secrets;
+
     private async Task<HostResult<RunOutcome>> PrepareAndRunAsync(
         ProjectSession session, CompiledProject compiled, RunRequest request, RunObserver? observer,
         CancellationToken ct)
@@ -163,6 +166,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // Counts what a real run hands to its sinks; a sandbox writes nothing real and a test writes nothing.
         writeBudget = request.Mode == RunMode.Run ? PlanGate.BudgetOf(session.Policy) : null;
         policyScope = session.Policy;
+        secrets = session.Secrets(project, fullDag);
 
         return await ExecuteRunCoreAsync(
             project, fullDag, session.ProjectDir, selection, request.FailFast, request.NoLockCheck, ct,
@@ -428,6 +432,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             OnSourceDrift: project.OnSourceDrift)
         {
             NodeTimeout = project.Engine.NodeTimeout,
+            Secrets = secrets,
             Profile = project.Profile,
             LogSql = logSql,
             SourceSliceRows = policy.SliceRows,

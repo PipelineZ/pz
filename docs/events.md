@@ -232,6 +232,7 @@ and recorded into this retry's results) even though such nodes lie outside the e
 | `remote` | object | Optional (append-only addition). What the node's connector reported about its own remote system: `{requests?, wireBytes?, remoteMs?, throttled?, cost?, extras?}`. Summed across all attempts and partitions (unlike `stages`, which describe the last attempt), and present on a failed node too. Omitted when the connector reported nothing. The same object is written to `run_results.json`'s `nodes[].remote`. |
 | `errorClass` | string | Optional (append-only addition). Present only when `status` is `failed`, together with `errorFingerprint`. A stable failure class, `<kind>` or `<kind>:<detail>`, from a closed vocabulary; the detail is a fixed token, never message text. Kinds: `config`, `connector` (detail: the connector's declared error code, or `unspecified`), `connector_host` (a connector process crashed or broke the protocol), `duckdb` (detail: DuckDB's own error type in lower_snake, such as `binder`, `conversion`, `constraint`, `out_of_memory`, `io`; absent when DuckDB reported none), `io`, `network`, `timeout` (the node timeout, PZ0525/PZ0526), `cancelled`, `check` (a failed check node), `breaker_open` (PZ0506) and `engine` (anything else). Inner exceptions are walked outermost first, so a wrapper does not hide its cause. The same value is written to `run_results.json`'s `nodes[].error.class`. |
 | `errorFingerprint` | string | Optional (append-only addition). `fp1:` plus 16 lowercase hex characters: a hash of the error code, the class, the node kind and the connector type. It deliberately leaves out the node name, node id and project, so the same failure groups across projects; a consumer adds the node itself. The same value is written to `run_results.json`'s `nodes[].error.fingerprint`. |
+| `diagnostic` | object | Optional (append-only addition). Present only when `status` is `failed`. The failure as a structured diagnostic, the same shape as an envelope error (`diagnostic.schema.json`): `code`, `message`, `file`, `line`, `next_step`, `location`, `nodeId`, `fingerprint`, `retryable`, `docsUrl`. See [Failure diagnostics](#failure-diagnostics). The same object is written to `run_results.json`'s `nodes[].error.diagnostic`. |
 
 A failed `Check` node's `errorMessage` records up to 5 offending row values verbatim (mirrored in
 `run_results.json`) — do not enable checks on columns holding sensitive/PII values if that isn't
@@ -346,6 +347,8 @@ Fired exactly once, after every node in the effective set has reached a terminal
 | `skipped` | number | Count of nodes with `status: skipped`. |
 | `durationMs` | number | Wall-clock duration of the whole run, in milliseconds. |
 | `phases` | object | Optional (append-only addition). Milliseconds per phase that ran before this event: `{loadMs, compileMs, validateMs, restoreCheckMs, planMs, executeMs}`. `executeMs` is measured up to this event. `finalizeMs` is never here (finalize runs after it) and appears only in `run_results.json`'s `phases`. |
+| `failedNode` | string | Optional (append-only addition). The name of the first node to fail, in completion order (when independent branches fail at once, the one pz recorded first). Absent when no node failed, and on a `fatal` run that stopped before any node failed. The same value is written to `run_results.json`'s `failedNode`. |
+| `firstError` | object | Optional (append-only addition). That node's `diagnostic` (see `node_completed`), so a consumer can headline a run's failure from this one event. Present exactly when `failedNode` is. The same object is written to `run_results.json`'s `firstError`. |
 
 `phases` (when present):
 
@@ -360,6 +363,34 @@ Fired exactly once, after every node in the effective set has reached a terminal
 | `finalizeMs` | number | Optional. Never present on this event (finalize runs after it). |
 
 Each member is omitted when that phase did not run before this event.
+
+## Failure diagnostics
+
+A failed node carries its failure twice: the legacy `errorCode`/`errorMessage` pair, unchanged, and the
+structured `diagnostic` object. A consumer that shows a failure to a person reads `diagnostic`; one that
+only needs the code may keep reading `errorCode`, which always equals `diagnostic.code`.
+
+| Field | Type | Description |
+|---|---|---|
+| `code` | string | `PZ####`. |
+| `message` | string | What failed, with no `pz:` guidance folded in (that is `next_step`). For a `Pipeline` node only the run's secrets are masked: values the project read from its environment, credential-named connection settings, credentials inside connection strings, URL userinfo and query strings. Other literals stay, so `Could not convert string 'n/a' to INT32` names the value. Every quoted literal is masked instead (the `errorMessage` rule) for any other node kind, and for every node when the project marks a column `redact: true` or `pii: true`. |
+| `file` | string \| null | The project-relative file the failing node was declared in: the pipeline's `.sql`, or the YAML of the connection or output. |
+| `line` | number \| null | The 1-based line in `file`, when known. |
+| `next_step` | string \| null | What to do next, the text `errorMessage` appends after `pz:`. |
+| `location` | object | Optional. `{file, range: {start: {line, col}, end: {line, col}}}`, 1-based, end exclusive, columns in UTF-16 code units. Present for a `Pipeline` node when DuckDB pointed at a position and pz ran the pipeline's SQL as written. A pipeline pz rewrote (a `watermark()` comparison, an inlined ephemeral) gets `file` only. |
+| `nodeId` | string | The node id. |
+| `fingerprint` | string | Optional. The same value as `errorFingerprint`. |
+| `retryable` | boolean | Optional. `true` when running it again unchanged can succeed (the failure class is `network`, `timeout`, `breaker_open` or `connector_host`, or the connector or DuckDB called the error transient, or the code is always transient); `false` when the code can never pass unchanged. Absent when pz cannot tell. `pz explain <code>` gives the code-level verdict, `yes`, `no` or `depends`. |
+| `docsUrl` | string | Optional. `https://pipelinez.dev/errors/pz####/`, the code's page. |
+
+`errorMessage` keeps its own rule: every quoted literal masked, the `LINE n:` echo dropped, the
+`pz:` guidance appended. It is the field an alert or a log line should carry when the reader may not
+be allowed to see row values; `diagnostic.message` is for the people who own the project.
+
+To resume a specific run rather than the newest, `pz retry --run <runId>` (MCP `pz_retry`
+`run_id`). It refuses with PZ0552 when a newer run already re-ran any of the nodes it would run, and
+it reads sources again instead of reusing that run's staged data. A caller that keeps run artifacts
+elsewhere must restore that run's `.pz/runs/<runId>/` before calling it.
 
 ## `breaker_state_changed`
 

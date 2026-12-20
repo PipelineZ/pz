@@ -32,10 +32,22 @@ internal static class NodeFailureGuidance
     /// <summary>Moves a node error's <see cref="Pz.Core.Validation.PzError.Hint"/> into its message, in the same
     /// `pz:` form <see cref="Annotate"/> uses. Executors fill Hint like any other error; for a node it would reach
     /// no reader (see <see cref="Annotate"/>), so the dispatcher applies this to every result it records.</summary>
-    internal static NodeResult FoldHint(NodeResult result) =>
-        result.Error is { Hint: { } hint } error
+    /// Before folding, the unfolded error is kept as the result's <see cref="NodeResult.Diagnostic"/> (when an executor
+    /// did not set one), so the structured readers still see the message and the next step apart.
+    internal static NodeResult FoldHint(NodeResult result)
+    {
+        if (result.Error is { } unfolded && result.Diagnostic is null)
+        {
+            result = result with
+            {
+                Diagnostic = new NodeDiagnostic(unfolded.Message, unfolded.Hint, unfolded.File, unfolded.Line, unfolded.Range),
+            };
+        }
+
+        return result.Error is { Hint: { } hint } error
             ? result with { Error = error with { Message = $"{error.Message}\n\npz: {hint}", Hint = null } }
             : result;
+    }
 
     internal static string? NextStepFor(string message)
     {

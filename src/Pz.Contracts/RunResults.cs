@@ -21,6 +21,10 @@ public sealed record RunResults
     [JsonPropertyName("phases")] public RunPhases? Phases { get; init; }
     [JsonPropertyName("extensions")] public IReadOnlyList<RunExtension>? Extensions { get; init; }
     [JsonPropertyName("nodes")] public IReadOnlyList<RunNodeResult> Nodes { get; init; } = [];
+    /// <summary>The name of the first node that failed, in completion order; absent when none failed.</summary>
+    [JsonPropertyName("failedNode")] public string? FailedNode { get; init; }
+    /// <summary>That node's diagnostic, with its <c>nodeId</c>; absent when no node failed.</summary>
+    [JsonPropertyName("firstError")] public RunDiagnostic? FirstError { get; init; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
 }
 
@@ -84,7 +88,79 @@ public sealed record RunNodeError
     [JsonPropertyName("message")] public string Message { get; init; } = "";
     [JsonPropertyName("class")] public string? Class { get; init; }
     [JsonPropertyName("fingerprint")] public string? Fingerprint { get; init; }
+    /// <summary>The same failure as a structured diagnostic: <see cref="Message"/> without the folded
+    /// <c>pz:</c> next step, which is <see cref="RunDiagnostic.NextStep"/> here, plus the location, whether a retry
+    /// can help and the docs page. Absent in files older pz wrote.</summary>
+    [JsonPropertyName("diagnostic")] public RunDiagnostic? Diagnostic { get; init; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
+}
+
+/// <summary>A run failure in the diagnostic v1 shape (the <c>diagnostic</c> schema, the same object
+/// <c>pz validate --json</c> writes for an error), as run_results.json and the run events carry it. Lines and columns
+/// are 1-based, columns count UTF-16 code units, a range end is exclusive, files are project-relative.</summary>
+public sealed record RunDiagnostic
+{
+    [JsonPropertyName("code")] public string Code { get; init; } = "";
+    [JsonPropertyName("message")] public string Message { get; init; } = "";
+    [JsonPropertyName("file")] public string? File { get; init; }
+    [JsonPropertyName("line")] public int? Line { get; init; }
+    [JsonPropertyName("next_step")] public string? NextStep { get; init; }
+    [JsonPropertyName("location")] public RunDiagnosticLocation? Location { get; init; }
+    [JsonPropertyName("nodeId")] public string? NodeId { get; init; }
+    [JsonPropertyName("fingerprint")] public string? Fingerprint { get; init; }
+    [JsonPropertyName("retryable")] public bool? Retryable { get; init; }
+    [JsonPropertyName("docsUrl")] public string? DocsUrl { get; init; }
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
+
+    /// <summary>The same failure as the <see cref="Pz.Contracts.Diagnostic"/> record.</summary>
+    public Diagnostic ToDiagnostic() => new(Code, Message, File, Line, NextStep)
+    {
+        Location = Location is { } l ? new DiagnosticLocation(l.File, l.Range?.ToRange()) : null,
+        NodeId = NodeId,
+        Fingerprint = Fingerprint,
+        Retryable = Retryable,
+        DocsUrl = DocsUrl,
+    };
+
+    /// <summary>The run form of <paramref name="d"/>. Only the members a run failure carries are kept.</summary>
+    public static RunDiagnostic From(Diagnostic d)
+    {
+        ArgumentNullException.ThrowIfNull(d);
+        return new RunDiagnostic
+        {
+            Code = d.Code, Message = d.Message, File = d.File, Line = d.Line, NextStep = d.Hint,
+            Location = d.Location is { } l ? new RunDiagnosticLocation { File = l.File, Range = RunDiagnosticRange.From(l.Range) } : null,
+            NodeId = d.NodeId, Fingerprint = d.Fingerprint, Retryable = d.Retryable, DocsUrl = d.DocsUrl,
+        };
+    }
+}
+
+public sealed record RunDiagnosticLocation
+{
+    [JsonPropertyName("file")] public string File { get; init; } = "";
+    [JsonPropertyName("range")] public RunDiagnosticRange? Range { get; init; }
+}
+
+public sealed record RunDiagnosticRange
+{
+    [JsonPropertyName("start")] public RunDiagnosticPosition Start { get; init; } = new();
+    [JsonPropertyName("end")] public RunDiagnosticPosition End { get; init; } = new();
+
+    public DiagnosticRange ToRange() => new(new(Start.Line, Start.Col), new(End.Line, End.Col));
+
+    public static RunDiagnosticRange? From(DiagnosticRange? range) => range is { } r
+        ? new RunDiagnosticRange
+        {
+            Start = new RunDiagnosticPosition { Line = r.Start.Line, Col = r.Start.Col },
+            End = new RunDiagnosticPosition { Line = r.End.Line, Col = r.End.Col },
+        }
+        : null;
+}
+
+public sealed record RunDiagnosticPosition
+{
+    [JsonPropertyName("line")] public int Line { get; init; }
+    [JsonPropertyName("col")] public int Col { get; init; }
 }
 
 public sealed record NodeTimingsBlock

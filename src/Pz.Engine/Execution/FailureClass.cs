@@ -207,10 +207,19 @@ public static class FailureClass
         }
 
         var failureClass = result.ErrorClass ?? ForError(node, error);
+        // The structured diagnostic is completed here, where the class is known: the file a failure with no file of
+        // its own points at, and the retry verdict when the failure itself said nothing.
+        var diagnostic = result.Diagnostic ?? new NodeDiagnostic(error.Message, error.Hint, error.File, error.Line, error.Range);
+        diagnostic = diagnostic with
+        {
+            File = diagnostic.File ?? FailureRetryability.FileOf(node),
+            Retryable = diagnostic.Retryable ?? FailureRetryability.For(error.Code, failureClass),
+        };
         return result with
         {
             ErrorClass = failureClass,
             ErrorFingerprint = Fingerprint(error.Code, failureClass, node.Kind, ConnectorTypeOf(node)),
+            Diagnostic = diagnostic,
         };
     }
 }

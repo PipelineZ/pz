@@ -46,6 +46,40 @@ public class PzErrorCatalogTests
             "PzErrorCatalog.Generated.cs is out of date; run the tests with PZ_UPDATE_CATALOG=1 and review the diff");
     }
 
+    /// <summary><c>docs/error-catalog.json</c> is the catalog as data, the source of the per-code pages on the docs
+    /// site. It is written from the compiled catalog (the same entries <c>pz explain</c> prints) and pinned here, so a
+    /// code, fix or retryable that changes changes the file in the same commit.</summary>
+    [Fact]
+    public void Error_catalog_json_matches_the_compiled_catalog()
+    {
+        var expected = ErrorCatalogJson.Render();
+        var path = Path.Combine(RepoRoot(), "docs", "error-catalog.json");
+
+        if (Environment.GetEnvironmentVariable("PZ_UPDATE_CATALOG") == "1")
+        {
+            File.WriteAllText(path, expected, new UTF8Encoding(false));
+            return;
+        }
+
+        var actual = File.Exists(path) ? File.ReadAllText(path).Replace("\r\n", "\n") : "";
+        Assert.True(
+            expected == actual,
+            "docs/error-catalog.json is out of date; run the tests with PZ_UPDATE_CATALOG=1 and review the diff");
+    }
+
+    [Fact]
+    public void Every_entry_has_a_fix_and_a_retryable_verdict()
+    {
+        foreach (var entry in PzErrorCatalog.All)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(entry.Fix), $"{entry.Code} {entry.Name} has no `// Fix:` line");
+            Assert.Contains(entry.Retryable, new[] { "yes", "no", "depends" });
+            Assert.DoesNotContain("Fix:", entry.Description, StringComparison.Ordinal);
+            Assert.DoesNotContain("Retryable:", entry.Description, StringComparison.Ordinal);
+            Assert.DoesNotContain('\u2014', entry.Fix);
+        }
+    }
+
     [Fact]
     public void Every_PzErrorCode_const_has_exactly_one_entry_with_a_description()
     {
@@ -126,24 +160,45 @@ public class PzErrorCatalogTests
     private static string Generate(string source)
     {
         var lines = source.Replace("\r\n", "\n").Split('\n');
-        var entries = new List<(string Code, string Name, string Description)>();
+        var entries = new List<(string Code, string Name, string Description, string Fix, string Retryable)>();
         var comment = new List<string>();
+        var fix = new List<string>();
+        var retryable = "";
         foreach (var line in lines)
         {
             var trimmed = line.Trim();
             if (trimmed.StartsWith("//", StringComparison.Ordinal))
             {
-                comment.Add(trimmed.TrimStart('/').Trim());
+                var text = trimmed.TrimStart('/').Trim();
+                if (text.StartsWith("Fix:", StringComparison.Ordinal))
+                {
+                    fix.Add(text["Fix:".Length..].Trim());
+                }
+                else if (text.StartsWith("Retryable:", StringComparison.Ordinal))
+                {
+                    retryable = text["Retryable:".Length..].Trim();
+                }
+                else if (fix.Count > 0 && retryable.Length == 0)
+                {
+                    fix.Add(text); // a Fix: that wraps onto the next comment line
+                }
+                else
+                {
+                    comment.Add(text);
+                }
+
                 continue;
             }
 
             var match = ConstLine.Match(line);
             if (match.Success)
             {
-                entries.Add((match.Groups[2].Value, match.Groups[1].Value, Clean(comment)));
+                entries.Add((match.Groups[2].Value, match.Groups[1].Value, Clean(comment), Clean(fix), retryable));
             }
 
             comment.Clear();
+            fix.Clear();
+            retryable = "";
         }
 
         entries.Sort((a, b) => string.CompareOrdinal(a.Code, b.Code));
@@ -153,9 +208,10 @@ public class PzErrorCatalogTests
         sb.Append("// Generated from PzErrorCode.cs by PzErrorCatalogTests (PZ_UPDATE_CATALOG=1 rewrites it). Do not edit.\n");
         sb.Append("public static partial class PzErrorCatalog\n{\n");
         sb.Append("    private static readonly PzErrorCatalogEntry[] Entries =\n    [\n");
-        foreach (var (code, name, description) in entries)
+        foreach (var (code, name, description, fixText, verdict) in entries)
         {
-            sb.Append($"        new(PzErrorCode.{name}, nameof(PzErrorCode.{name}), \"{Area(code)}\", \"{Escape(description)}\"),\n");
+            sb.Append($"        new(PzErrorCode.{name}, nameof(PzErrorCode.{name}), \"{Area(code)}\", \"{Escape(description)}\")\n");
+            sb.Append($"        {{ Fix = \"{Escape(fixText)}\", Retryable = \"{Escape(verdict)}\" }},\n");
         }
 
         sb.Append("    ];\n}\n");
