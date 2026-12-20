@@ -7,6 +7,8 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-20
+
 ### Breaking
 
 - **A wrong command line is `PZ0618` on every verb.** An unrecognized option, an unknown command, a missing or extra
