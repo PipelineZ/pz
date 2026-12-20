@@ -76,7 +76,7 @@ public sealed class CliSurfaceTests
             foreach (var (verb, summary) in verbs)
             {
                 Assert.True(summary.Length <= 80, $"{verb}: the summary is one short line");
-                Assert.DoesNotContain("—", summary);
+                Assert.DoesNotContain("\u2014", summary);
             }
         }
     }
