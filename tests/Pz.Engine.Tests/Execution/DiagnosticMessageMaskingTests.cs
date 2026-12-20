@@ -83,7 +83,7 @@ public sealed class DiagnosticMessageMaskingTests
     {
         var ex = new InvalidOperationException(Conversion);
 
-        Assert.Equal(MessageRedaction.Redact(ex), MessageRedaction.ForDiagnostic(ex, secrets: null));
+        Assert.Equal(MessageRedaction.Redact(ex), MessageRedaction.ForDiagnostic(ex, secrets: null, keepLiterals: true));
     }
 
     [Fact]

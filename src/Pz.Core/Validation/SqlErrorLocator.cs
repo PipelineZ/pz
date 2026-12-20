@@ -179,7 +179,7 @@ public static partial class SqlErrorLocator
 
     /// <summary>Equal, or the template line's text outside its <c>{{ }}</c> calls appears in the rendered line in
     /// order, starting where the rendered line starts. A blank template line matches only a blank rendered line.</summary>
-    internal static bool Compatible(string templateLine, string renderedLine)
+    public static bool Compatible(string templateLine, string renderedLine)
     {
         if (templateLine == renderedLine)
         {

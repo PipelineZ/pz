@@ -151,7 +151,7 @@ public class ServerRoundTripTests
             ["checks_yaml", "name", "sql"],
             PropertyNames(tools["pz_write_pipeline"]));
         Assert.Equal(["connect"], PropertyNames(tools["pz_validate"]));
-        Assert.Equal(["approved_plan", "full_refresh"], PropertyNames(tools["pz_retry"]));
+        Assert.Equal(["approved_plan", "full_refresh", "run_id"], PropertyNames(tools["pz_retry"]));
         Assert.Equal(["run_id"], PropertyNames(tools["pz_run_results"]));
 
         // Optional inputs must be absent from `required` — an agent that omits them gets a real call,

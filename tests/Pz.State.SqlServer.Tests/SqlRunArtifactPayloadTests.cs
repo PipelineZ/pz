@@ -46,8 +46,10 @@ public sealed class SqlRunArtifactPayloadTests
         var payload = SqlRunArtifactStore.SerializePayload(failed);
         var error = SqlRunArtifactStore.ParseError(payload, "PZ0501", "boom");
 
-        Assert.Equal(
-            "{\"error\":{\"class\":\"connector:unspecified\",\"fingerprint\":\"fp1:0123456789abcdef\"}}", payload);
+        // The structured diagnostic rides after the fingerprint (additive).
+        Assert.StartsWith(
+            "{\"error\":{\"class\":\"connector:unspecified\",\"fingerprint\":\"fp1:0123456789abcdef\",\"diagnostic\":{\"code\":\"PZ0501\"",
+            payload);
         Assert.Equal(new Pz.Engine.Artifacts.PriorError("PZ0501", "boom", "connector:unspecified",
             "fp1:0123456789abcdef"), error);
         Assert.Null(SqlRunArtifactStore.ParseError(null, "", ""));

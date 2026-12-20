@@ -87,7 +87,17 @@ public static partial class NativeStatementRedactor
             return SanitizeEngineMessage(message);
         }
 
-        var text = SplitSummary(message);
+        var text = MaskSecrets(SplitSummary(message), secrets);
+        text = EmbeddedUrl().Replace(text, m => ScrubUrl(m.Value));
+        return MaskCredentials(text);
+    }
+
+    /// <summary>Masks the values of <paramref name="secrets"/> in <paramref name="text"/>: every occurrence of a
+    /// credential, every whole-token occurrence of a configured value (either one shorter than
+    /// <see cref="RunSecrets.MinSubstringLength"/> only where it is a whole quoted literal). Applied on top of any other
+    /// rule, so a value the literal masking misses (a double-quoted path) is still hidden.</summary>
+    public static string MaskSecrets(string text, RunSecrets secrets)
+    {
         foreach (var secret in secrets.Values)
         {
             text = secret.Length >= RunSecrets.MinSubstringLength
@@ -102,8 +112,7 @@ public static partial class NativeStatementRedactor
                 : text.Replace($"'{value}'", "'***'", StringComparison.Ordinal);
         }
 
-        text = EmbeddedUrl().Replace(text, m => ScrubUrl(m.Value));
-        return MaskCredentials(text);
+        return text;
     }
 
     /// <summary>Masks <paramref name="value"/> where it is not part of a longer word: the characters on either side,

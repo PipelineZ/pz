@@ -373,7 +373,7 @@ only needs the code may keep reading `errorCode`, which always equals `diagnosti
 | Field | Type | Description |
 |---|---|---|
 | `code` | string | `PZ####`. |
-| `message` | string | What failed, with no `pz:` guidance folded in (that is `next_step`). For a `Pipeline` or `Check` node only the run's secrets are masked, failing closed: every value the project read from its environment (`${VAR}`, `env()`), every connection or read setting under a credential-named key (header names included) and every credential pair inside a setting, wherever they appear; every other string a connection is configured with (hosts, paths, accounts) and every project var wherever it appears as a whole token; URL userinfo and query strings; authorization values. Other literals stay, so `Could not convert string 'n/a' to INT32` names the value. A `SourceLoad` or `SinkWrite` node keeps every quoted literal masked (the `errorMessage` rule), since a connector can echo a credential it minted at run time; so does every node of a project that marks a column `redact: true` or `pii: true`. |
+| `message` | string | What failed, with no `pz:` guidance folded in (that is `next_step`). For a `Pipeline` or `Check` node only the run's secrets are masked, failing closed: every value the project read from its environment (`${VAR}`, `env()`), every connection or read setting under a credential-named key (header names included) and every credential pair inside a setting, wherever they appear; every other string a connection is configured with (hosts, paths, accounts) and every project var wherever it appears as a whole token; URL userinfo and query strings; authorization values. Other literals stay, so `Could not convert string 'n/a' to INT32` names the value. A `SourceLoad` or `SinkWrite` node keeps every quoted literal masked as well (the `errorMessage` rule), since a connector can echo a credential it minted at run time; so does every node of a project that marks a column `redact: true` or `pii: true`. The secret set applies to every node either way. |
 | `file` | string \| null | The project-relative file the failing node was declared in: the pipeline's `.sql`, or the YAML of the connection or output. |
 | `line` | number \| null | The 1-based line in `file`, when known. |
 | `next_step` | string \| null | What to do next, the text `errorMessage` appends after `pz:`. |
@@ -384,7 +384,7 @@ only needs the code may keep reading `errorCode`, which always equals `diagnosti
 | `docsUrl` | string | Optional. `https://pipelinez.dev/errors/pz####/`, the code's page. |
 
 `errorMessage` keeps its own rule: every quoted literal masked, the `LINE n:` echo dropped, the
-`pz:` guidance appended. It is the field an alert or a log line should carry when the reader may not
+`pz:` guidance appended; the run's secret values (the set above) are masked in it too. It is the field an alert or a log line should carry when the reader may not
 be allowed to see row values; `diagnostic.message` is for the people who own the project.
 
 To resume a specific run rather than the newest, `pz retry --run <runId>` (MCP `pz_retry`

@@ -163,7 +163,7 @@ public sealed class FailureDiagnosticsTests : IDisposable
         var diagnostic = source.GetProperty("error").GetProperty("diagnostic");
         Assert.DoesNotContain("orders.csv", diagnostic.GetProperty("message").GetString());
         Assert.Equal("connections.yml", diagnostic.GetProperty("file").GetString());
-        Assert.All(events, e => Assert.DoesNotContain("orders.csv'", e));
+        Assert.All(events, e => Assert.DoesNotContain("orders.csv", e));
     }
 
     [Fact]

@@ -284,7 +284,8 @@ public sealed class RunOrchestrator(INodeExecutor executor, RunContext ctx)
                                     ErrorClass: FailureClass.Classify(ex));
                             }
 
-                            result = FailureClass.Stamp(node, NodeFailureGuidance.FoldHint(result));
+                            result = NodeDiagnostics.MaskSecrets(
+                                FailureClass.Stamp(node, NodeFailureGuidance.FoldHint(result)), ctx.Secrets);
                             nodeActivity?.SetTag("pz.node.status", NodeResultJson.StatusName(result.Status));
                             NodeSpanTags.Apply(nodeActivity, result);
                             RemoteMetrics.Record(node, result);

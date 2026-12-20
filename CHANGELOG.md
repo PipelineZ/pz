@@ -31,7 +31,8 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   `diagnostic.message` of a pipeline or check node masks only the run's secrets, failing closed (every value read
   from the environment, every connection setting, credentials in strings and URLs), so a conversion error names the
   value; a read or write node, and every node of a project with a `redact` or `pii` column, keeps every literal
-  masked.
+  masked as well. `errorMessage` now also masks those secret values wherever they appear (a double-quoted path, a
+  check's offending value); a message with none in it is unchanged.
   `errorMessage` is unchanged.
 - **`pz explain <code>` says how to fix it and whether a retry helps.** Each catalog entry has a fix, a retryable
   verdict (`yes`, `no` or `depends`) and a docs page (`https://pipelinez.dev/errors/pz####/`); `pz explain` prints

@@ -13,6 +13,28 @@ public static class NodeDiagnostics
     public static NodeResult? FirstFailure(IEnumerable<NodeResult> results) =>
         results.FirstOrDefault(r => r is { Status: NodeStatus.Failed, Error: not null });
 
+    /// <summary>Every failure, whatever path built it (a check's offending values, a timeout, a breaker), passes
+    /// through the run's secret set before it leaves the engine: the diagnostic's message and hint, and the legacy
+    /// message too, which is otherwise left as it was (a message with no secret value in it is unchanged).</summary>
+    public static NodeResult MaskSecrets(NodeResult result, RunSecrets? secrets)
+    {
+        if (secrets is null || result.Error is not { } error)
+        {
+            return result;
+        }
+
+        var masked = NativeStatementRedactor.MaskSecrets(error.Message, secrets);
+        return result with
+        {
+            Error = masked == error.Message ? error : error with { Message = masked },
+            Diagnostic = result.Diagnostic is not { } d ? null : d with
+            {
+                Message = NativeStatementRedactor.MaskSecrets(d.Message, secrets),
+                Hint = d.Hint is null ? null : NativeStatementRedactor.MaskSecrets(d.Hint, secrets),
+            },
+        };
+    }
+
     /// <summary>Null for a node that did not fail.</summary>
     public static Diagnostic? ToContract(NodeResult? result)
     {
