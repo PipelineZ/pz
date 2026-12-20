@@ -160,8 +160,8 @@ public static class PzErrorCode
     // A sink with `strategy: merge` declares no `keys:`. Merge matches rows by key columns, so name at least one in the
     // sink() call or the entity's write: block.
     public const string MergeRequiresKeys = "PZ0209";   // `strategy: 'merge'` output declares no keys:
-    // A node selector or option names nothing: `pz preview --node` or a `pz run` selector matches no node, or a run option
-    // is not recognized. Pick a node name from `pz ls`, or see `pz run --help` for the accepted options.
+    // A node selector names nothing: a `pz run`/`pz plan` flow name or `--select` expression, or the node `pz preview`
+    // was given, matches no node. Pick a node name from `pz ls`.
     public const string SelectorNoMatch = "PZ0210";
     // A sink declares `keys:` but its strategy is not `merge`. Keys only apply to merge; remove them, or set
     // `strategy: merge`.
@@ -1097,4 +1097,10 @@ public static class PzErrorCode
     /// loopback name on a loopback listener (DNS rebinding). The response body names which. Next step: send
     /// <c>Authorization: Bearer &lt;token&gt;</c>, or have the operator list the origin with <c>--allow-origin</c>.</summary>
     public const string ServeRequestRefused = "PZ0617";
+
+    /// <summary>The command line itself is wrong: an option the verb does not have, a command pz does not know, a
+    /// missing or extra argument, or an option value outside what it accepts. Every verb reports it the same way and
+    /// exits 2. Next step: run `pz &lt;verb&gt; --help` for the verb's arguments and options, or `pz --help` for the
+    /// list of verbs.</summary>
+    public const string UsageInvalid = "PZ0618";
 }

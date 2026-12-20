@@ -34,6 +34,7 @@ internal static class RetryCommand
         SharedOptions.AddOtel(command);
         command.Options.Add(SharedOptions.StateUrl);
         command.Options.Add(PolicyArgs.ApprovedPlan);
+        PolicyArgs.AddTo(command);
         command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(failFastOption),
@@ -54,7 +55,7 @@ internal static class RetryCommand
         if (!RunCommand.TryParseLogFormat(logFormatRaw, out var logFormat))
         {
             Console.Error.WriteLine(
-                $"error: invalid --log-format value '{logFormatRaw}' (expected 'text' or 'json')");
+                $"error {PzErrorCode.UsageInvalid}: invalid --log-format value '{logFormatRaw}' (expected 'text' or 'json')");
             return ExitCodes.ConfigError;
         }
 
@@ -66,7 +67,7 @@ internal static class RetryCommand
 
         if (!RunCommand.TryResolveOtel(otelRaw ?? new(null, null, null, null, null), Environment.GetEnvironmentVariable, out var otel, out var otelError))
         {
-            Console.Error.WriteLine($"error: {otelError}");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: {otelError}");
             return ExitCodes.ConfigError;
         }
 

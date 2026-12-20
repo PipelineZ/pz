@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.CommandLine.Invocation;
 using Pz.Cli.Commands;
+using Pz.Cli.Rendering;
 using Pz.Core.Validation;
 
 namespace Pz.Cli;
@@ -10,10 +11,9 @@ public static class CliApp
     public static RootCommand Build()
     {
         var root = new RootCommand(
-            "pz — a lightweight, developer-first batch data pipeline engine for SQL-based ETL/ELT, "
+            "pz: a lightweight, developer-first batch data pipeline engine for SQL-based ETL/ELT, "
             + "powered by DuckDB, that can run anywhere without requiring a data platform");
 
-        PolicyArgs.AddGlobal(root);
         root.Subcommands.Add(InitCommand.Create());
         root.Subcommands.Add(CompileCommand.Create());
         root.Subcommands.Add(RunCommand.Create());
@@ -43,6 +43,7 @@ public static class CliApp
         root.Subcommands.Add(MetadataCommand.Create());
         root.Subcommands.Add(LspCommand.Create());
         root.Subcommands.Add(CompletionCommand.Create());
+        CliHelp.Install(root);
 
         return root;
     }
@@ -71,20 +72,25 @@ public static class CliApp
                 ProcessTerminationTimeout = null,
             };
 
-            // A usage error -- an unrecognized command/option, a missing required argument -- is a
-            // config problem the caller can fix, not a node failure: System.CommandLine's own
-            // ParseErrorAction hardcodes exit 1, the code this contract reserves for "one or more nodes
-            // failed", so a CI script cannot tell "pz bogus" from a real failed run. Still invoked
-            // normally (prints the same message + help it always has); only the exit code changes.
-            // --help/--version resolve to their own action types and are unaffected.
-            var isUsageError = parseResult.Action is ParseErrorAction;
-            var exitCode = parseResult.Invoke(config);
-            return isUsageError ? ExitCodes.ConfigError : exitCode;
+            // A usage error -- an unrecognized command/option, a missing or extra argument, a flag-shaped name -- is
+            // a config problem the caller can fix, not a node failure: System.CommandLine's own ParseErrorAction
+            // hardcodes exit 1, the code this contract reserves for "one or more nodes failed", and prints the whole
+            // help page. Every verb reports it the same way instead (PZ0618, exit 2). --help/--version resolve to
+            // their own actions and are unaffected.
+            DiagnosticConsole.Use(DiagnosticSettings(parseResult));
+            var usage = UsageErrors.Find(parseResult);
+            if (usage.Count > 0)
+            {
+                SharedInputHelpers.WriteErrors(usage);
+                return ExitCodes.ConfigError;
+            }
+
+            return parseResult.Invoke(config);
         }
         catch (Exception ex)
         {
             stderr.WriteLine(
-                $"error {PzErrorCode.UnexpectedEngineFailure}: internal error ({ex.GetType().Name}: {ex.Message}) — "
+                $"error {PzErrorCode.UnexpectedEngineFailure}: internal error ({ex.GetType().Name}: {ex.Message}); "
                 + "this is a bug in pz, not in your project; please report it at "
                 + "https://github.com/PipelineZ/pz/issues, re-running with PZ_DEBUG=1 to include the stack trace");
             if (getEnv("PZ_DEBUG") is { Length: > 0 } debug && debug != "0")
@@ -94,5 +100,20 @@ public static class CliApp
 
             return ExitCodes.Fatal;
         }
+    }
+
+    /// <summary>How this invocation renders diagnostics: frames are read from the verb's <c>--project</c> (else the
+    /// current directory), and <c>--log-format json</c> means a machine reads stderr line by line, so every
+    /// diagnostic stays on one line.</summary>
+    internal static DiagnosticConsole.Settings DiagnosticSettings(ParseResult parseResult)
+    {
+        string? Value(string name) =>
+            parseResult.CommandResult.Command.Options.FirstOrDefault(o => o.Name == name && o.ValueType == typeof(string)) is { } option
+                ? parseResult.GetResult(option)?.GetValueOrDefault<string?>()
+                : null;
+
+        return new DiagnosticConsole.Settings(
+            Value("--project"),
+            string.Equals(Value("--log-format"), "json", StringComparison.OrdinalIgnoreCase));
     }
 }

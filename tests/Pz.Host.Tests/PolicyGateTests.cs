@@ -15,6 +15,20 @@ namespace Pz.Host.Tests;
 [Collection("console-serialized")]
 public sealed class PolicyGateTests : IDisposable
 {
+    /// <summary>Changes one sink's strategy where the sample template declares it, under its entity in
+    /// connections.yml: a change to what a run would write.</summary>
+    private void SwitchOrderTotalsToAppend()
+    {
+        var connections = Path.Combine(_work, "connections.yml");
+        var text = File.ReadAllText(connections);
+        var edited = text.Replace(
+            "    order_totals:\n      write:\n        strategy: replace\n",
+            "    order_totals:\n      write:\n        strategy: append\n        duplicates: accept\n",
+            StringComparison.Ordinal);
+        Assert.NotEqual(text, edited);
+        File.WriteAllText(connections, edited);
+    }
+
     private readonly string _work = NewCopy();
     private readonly List<string> _extra = [];
 
@@ -141,8 +155,7 @@ public sealed class PolicyGateTests : IDisposable
         File.AppendAllText(Path.Combine(_work, "README.md"), "\nmore prose\n");
         Assert.Equal(before, (await PlanAsync(_work)).EffectsHash);
 
-        var sql = Path.Combine(_work, "pipelines", "order_totals.sql");
-        File.WriteAllText(sql, File.ReadAllText(sql).Replace("strategy: 'replace'", "strategy: 'append', duplicates: 'accept'", StringComparison.Ordinal));
+        SwitchOrderTotalsToAppend();
         Assert.NotEqual(before, (await PlanAsync(_work)).EffectsHash);
     }
 
@@ -285,8 +298,7 @@ public sealed class PolicyGateTests : IDisposable
         var stateBefore = Tree(Path.Combine(_work, ".pz", "state"));
         var runsBefore = Directory.GetDirectories(Path.Combine(_work, ".pz", "runs")).Length;
 
-        var sql = Path.Combine(_work, "pipelines", "order_totals.sql");
-        File.WriteAllText(sql, File.ReadAllText(sql).Replace("strategy: 'replace'", "strategy: 'append', duplicates: 'accept'", StringComparison.Ordinal));
+        SwitchOrderTotalsToAppend();
         var counts = new Counts();
 
         var refused = await RunAsync(CountingHost(counts), _work, new RunRequest { All = true, ApprovedPlan = plan.EffectsHash });

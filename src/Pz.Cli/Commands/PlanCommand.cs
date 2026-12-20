@@ -45,6 +45,7 @@ internal static class PlanCommand
         command.Options.Add(SharedOptions.NoLockCheck);
         command.Options.Add(SharedOptions.Json);
         command.Options.Add(fullRefreshOption);
+        PolicyArgs.AddTo(command);
         command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),

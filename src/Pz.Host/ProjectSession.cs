@@ -187,6 +187,12 @@ public sealed class ProjectSession : IAsyncDisposable
                 dag = DagCompiler.Compile(project, renderCtx, notices, sqlAst);
             }
 
+            if (project.Pipelines.Count == 0)
+            {
+                // An empty project compiles and runs to "0 succeeded"; say what it is missing.
+                notices.Add(NoPipelinesNotice);
+            }
+
             if (ProtectedPaths.FindInsideProjectState(dag, ProjectDir) is { Count: > 0 } inside)
             {
                 return (null, [], inside, false);
@@ -208,6 +214,9 @@ public sealed class ProjectSession : IAsyncDisposable
             return (null, [], ex.Errors, ex.IsFatal);
         }
     }
+
+    /// <summary>The compile notice of a project with no pipeline files.</summary>
+    internal const string NoPipelinesNotice = "no pipelines yet: create pipelines/<name>.sql";
 
     private void Deliver(List<HostMessage> messages, HostMessage message)
     {

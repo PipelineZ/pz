@@ -51,6 +51,7 @@ internal static class ServeCommand
         command.Options.Add(tokenFileOption);
         command.Options.Add(originOption);
         // The policy actor is the global --actor / PZ_ACTOR: agent unless the operator says human, as for every verb.
+        PolicyArgs.AddTo(command);
         command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(allowRunOption), parseResult.GetValue(allowDataOption),
@@ -77,7 +78,7 @@ internal static class ServeCommand
 
         if (!TryParseListen(listen, out var host, out var port))
         {
-            Console.Error.WriteLine($"error: --listen must be host:port (for example 127.0.0.1:7433), got '{listen}'");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: --listen must be host:port (for example 127.0.0.1:7433), got '{listen}'");
             return ExitCodes.ConfigError;
         }
 

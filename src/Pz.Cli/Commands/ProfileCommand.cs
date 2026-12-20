@@ -1,3 +1,4 @@
+using Pz.Core.Validation;
 using System.Buffers;
 using System.CommandLine;
 using System.Globalization;
@@ -54,7 +55,7 @@ internal static class ProfileCommand
     {
         if (history is < 0 or > 50)
         {
-            Console.Error.WriteLine("error: --history must be 0-50");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: --history must be 0-50");
             return ExitCodes.ConfigError;
         }
 
@@ -80,10 +81,7 @@ internal static class ProfileCommand
                 SharedInputHelpers.WriteJson(Envelope.Errors(result.Errors));
             }
 
-            foreach (var error in result.Errors)
-            {
-                Console.Error.WriteLine($"error {error}");
-            }
+            SharedInputHelpers.WriteErrors(result.Errors);
 
             return ExitCodes.ConfigError;
         }

@@ -16,7 +16,7 @@ internal static class RunCommand
     /// <summary>The one diagnostic for <c>--log-sql</c> without <c>--log-format json</c>: the statements can carry values
     /// <c>env()</c> inlined, and only the json stream goes to a consumer that is expected to mask them.</summary>
     internal const string LogSqlNeedsJson =
-        "error: --log-sql needs --log-format json: resolved SQL can carry values env() inlined, so it is written only " +
+        $"error {PzErrorCode.UsageInvalid}: --log-sql needs --log-format json: resolved SQL can carry values env() inlined, so it is written only " +
         "to the NDJSON stream, for a consumer that masks it";
 
     public static Command Create()
@@ -85,6 +85,7 @@ internal static class RunCommand
         command.Options.Add(SharedOptions.LogFormat);
         SharedOptions.AddOtel(command);
         command.Options.Add(SharedOptions.StateUrl);
+        PolicyArgs.AddTo(command);
         command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
@@ -115,38 +116,38 @@ internal static class RunCommand
     {
         if (compare && !sandbox)
         {
-            Console.Error.WriteLine("error: --compare needs --sandbox");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: --compare needs --sandbox");
             return ExitCodes.ConfigError;
         }
 
         if (slice is not null && !sandbox)
         {
-            Console.Error.WriteLine("error: --slice needs --sandbox");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: --slice needs --sandbox");
             return ExitCodes.ConfigError;
         }
 
         if (sandbox && untilCaughtUp)
         {
-            Console.Error.WriteLine("error: --sandbox cannot be combined with --until-caught-up: a sandbox never advances a watermark, so it would never catch up");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: --sandbox cannot be combined with --until-caught-up: a sandbox never advances a watermark, so it would never catch up");
             return ExitCodes.ConfigError;
         }
 
         if (maxRuns is not null && !untilCaughtUp)
         {
-            Console.Error.WriteLine("error: --max-runs needs --until-caught-up");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: --max-runs needs --until-caught-up");
             return ExitCodes.ConfigError;
         }
 
         if (maxRuns < 1)
         {
-            Console.Error.WriteLine($"error: --max-runs must be at least 1 (got {maxRuns})");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: --max-runs must be at least 1 (got {maxRuns})");
             return ExitCodes.ConfigError;
         }
 
         if (!TryParseLogFormat(logFormatRaw, out var logFormat))
         {
             Console.Error.WriteLine(
-                $"error: invalid --log-format value '{logFormatRaw}' (expected 'text' or 'json')");
+                $"error {PzErrorCode.UsageInvalid}: invalid --log-format value '{logFormatRaw}' (expected 'text' or 'json')");
             return ExitCodes.ConfigError;
         }
 
@@ -158,7 +159,7 @@ internal static class RunCommand
 
         if (!TryResolveOtel(otelRaw ?? new(null, null, null, null, null), Environment.GetEnvironmentVariable, out var otel, out var otelError))
         {
-            Console.Error.WriteLine($"error: {otelError}");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: {otelError}");
             return ExitCodes.ConfigError;
         }
 
@@ -227,7 +228,7 @@ internal static class RunCommand
                 Environment: PolicyArgs.EnvValue, Actor: PolicyArgs.ActorValue));
         if (open.Usage is { } usage)
         {
-            Console.Error.WriteLine($"error: {usage}");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: {usage}");
             return ExitCodes.ConfigError;
         }
 
@@ -366,7 +367,7 @@ internal static class RunCommand
                 Environment: PolicyArgs.EnvValue, Actor: PolicyArgs.ActorValue));
         if (open.Usage is { } usage)
         {
-            Console.Error.WriteLine($"error: {usage}");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: {usage}");
             return null;
         }
 

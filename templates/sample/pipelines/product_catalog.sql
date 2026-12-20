@@ -1,8 +1,8 @@
--- The read declared where it is used: this source() carries the options `connections.yml` would
--- otherwise hold under `entities: products: read:`. One surface or the other, never both (PZ0341).
-INSERT INTO {{ sink('lake', 'product_catalog', strategy: 'replace', format: 'csv') }}
+-- The products flow, independent of the orders chain. The read options of `products` (path, format,
+-- column types) and the write options of `product_catalog` live in connections.yml.
+INSERT INTO {{ sink('lake', 'product_catalog') }}
 select
     id,
     name,
     price
-from {{ source('raw', 'products', path: 'data/products.csv', format: 'csv', columns: { id: 'bigint', name: 'varchar', price: 'double' }) }}
+from {{ source('raw', 'products') }}

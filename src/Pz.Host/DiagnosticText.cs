@@ -3,8 +3,8 @@ using Pz.Contracts;
 
 namespace Pz.Host;
 
-/// <summary>The console text of a <see cref="Diagnostic"/>: <c>CODE: message (file:line) — hint: ...</c>, the
-/// same bytes <c>PzError.ToString</c> has always printed. Ranges, fixes and the other v2 members are not part of
+/// <summary>The console text of a <see cref="Diagnostic"/>: <c>CODE: message (file:line), hint: ...</c>, the
+/// same text <c>PzError.ToString</c> prints. Ranges, fixes and the other v2 members are not part of
 /// it; a front end that wants the fixes prints them itself.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public static class DiagnosticText
@@ -26,7 +26,7 @@ public static class DiagnosticText
 
         if (d.Hint is not null)
         {
-            sb.Append(" — hint: ").Append(d.Hint);
+            sb.Append(", hint: ").Append(d.Hint);
         }
 
         return sb.ToString();

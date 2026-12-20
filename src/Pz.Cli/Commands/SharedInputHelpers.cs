@@ -8,6 +8,7 @@ using Pz.Core.Validation;
 using Pz.DuckDb;
 using Pz.Engine.Execution;
 using Pz.Engine.Validation;
+using Pz.Cli.Rendering;
 using Pz.Host;
 using Pz.Mcp;
 using Pz.PackageManagement.Hosting;
@@ -81,18 +82,15 @@ internal static class SharedInputHelpers
     internal static Dictionary<string, object?>? ParseVars(string? json) => VarOverrides.Parse(json);
 
     /// <summary>Prints every non-blocking <see cref="PzWarning"/> from a successful
-    /// <c>DagCompiler.Compile</c> to stderr, one line each, in the shape
-    /// <c>warning: CODE message (file) — hint</c> (file/hint segments omitted when absent). Shared by
-    /// `pz run`, `pz plan`, and `pz validate` — each calls this immediately after a successful compile,
+    /// <c>DagCompiler.Compile</c> to stderr, rendered by <see cref="DiagnosticConsole"/> (compiler style for a
+    /// person, the one line <c>warning: CODE message (file), hint: ...</c> in machine mode). Shared by
+    /// `pz run`, `pz plan`, and `pz validate`; each calls this immediately after a successful compile,
     /// before proceeding. Never touches the exit code: warnings advise, they don't block.</summary>
     internal static void WriteWarnings(IReadOnlyList<PzWarning> warnings)
     {
         foreach (var w in warnings)
         {
-            Console.Error.WriteLine(
-                $"warning: {w.Code} {w.Message}" +
-                (w.File is null ? "" : $" ({w.File})") +
-                (w.Hint is null ? "" : $" — {w.Hint}"));
+            Console.Error.WriteLine(DiagnosticConsole.Warning(DiagnosticMapper.From(w)));
         }
     }
 
@@ -114,7 +112,7 @@ internal static class SharedInputHelpers
         }
 
         Console.Error.WriteLine(
-            $"error {PzErrorCode.YamlShape}: project.yml is missing — run pz {verb} from a project directory " +
+            $"error {PzErrorCode.YamlShape}: project.yml is missing, hint: run pz {verb} from a project directory " +
             "or pass --project <dir>");
         return false;
     }
@@ -138,7 +136,7 @@ internal static class SharedInputHelpers
         }
         catch (PzConfigException ex)
         {
-            if (json) { WriteJson(CliJson.Errors([ex.Error])); } else { Console.Error.WriteLine($"error {ex.Error}"); }
+            if (json) { WriteJson(CliJson.Errors([ex.Error])); } else { WriteErrors([ex.Error]); }
         }
 
         return false;
@@ -147,24 +145,17 @@ internal static class SharedInputHelpers
     /// <summary>The one stdout line a `--json` verb writes.</summary>
     internal static void WriteJson(string envelope) => Console.Out.WriteLine(envelope);
 
-    /// <summary>Prints each error to stderr as <c>error CODE: message</c>, one per line -- the shape every
-    /// verb uses for a failed load, compile or validation.</summary>
+    /// <summary>Prints each error to stderr, rendered by <see cref="DiagnosticConsole"/>: the shape every verb uses
+    /// for a failed load, compile or validation.</summary>
     internal static void WriteErrors(IEnumerable<PzError> errors) => WriteErrors(DiagnosticMapper.From(errors));
 
-    /// <param name="showFixes">Opt-in (<c>--show-fixes</c>): a <c>  fix: &lt;title&gt;</c> line under each error that
-    /// has fixes. Never printed by default, so the text of every error stays what it was.</param>
+    /// <param name="showFixes">Opt-in (<c>--show-fixes</c>): every fix of each error. Without it a person sees the
+    /// first fix only.</param>
     internal static void WriteErrors(IEnumerable<Diagnostic> errors, bool showFixes = false)
     {
         foreach (var error in errors)
         {
-            Console.Error.WriteLine($"error {DiagnosticText.Format(error)}");
-            if (showFixes)
-            {
-                foreach (var fix in error.Fixes)
-                {
-                    Console.Error.WriteLine($"  fix: {fix.Title}");
-                }
-            }
+            Console.Error.WriteLine(DiagnosticConsole.Error(error, showFixes));
         }
     }
 }

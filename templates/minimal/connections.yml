@@ -19,5 +19,6 @@
 #   connector: localfiles
 #   root: out
 #
-# A read or write option may be declared here OR as a source()/sink() keyword argument in the
-# pipeline SQL -- never both, and never merged.
+# Read and write options live here, under the entity (`read:` and `write:`), the layout `pz fmt`
+# keeps. A source()/sink() keyword argument is the other spelling of the same option: never both
+# for one entity (PZ0341), and `pz fmt` moves constant ones here.

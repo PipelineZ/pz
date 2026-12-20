@@ -2,10 +2,9 @@
 # thing in that place; the direction is the function you call -- source() to read, sink() to write.
 raw:
   connector: localfiles
-  # An entity's read options live here OR at the source() call that reads it -- never both, and
-  # never merged. `customers` and `orders` are declared here because more than one pipeline could
-  # want them on the same terms; `products` is declared at its call site in product_catalog.sql,
-  # where the only pipeline reading it lives. Both spellings compile to the same node.
+  # Every entity's read options live here, under `entities: <name>: read:`, so a pipeline's
+  # source('raw', 'orders') stays short and every reader gets the same terms. This is the layout
+  # `pz fmt` keeps: it moves constant source()/sink() keyword arguments into this file.
   entities:
     customers:
       read:
@@ -23,10 +22,32 @@ raw:
           customer_id: bigint
           amount: double
           status: varchar
+    products:
+      read:
+        path: data/products.csv
+        format: csv
+        columns:
+          id: bigint
+          name: varchar
+          price: double
 
 lake:
   connector: localfiles
   # Where this lake is. Every write lands under it in a directory named after the entity, so
-  # `order_totals` becomes out/order_totals/. A `path:` kwarg on a sink() call overrides that for
-  # one entity; an absolute path ignores `root:` entirely.
+  # `order_totals` becomes out/order_totals/. A `path:` under an entity's write: overrides that
+  # for one entity; an absolute path ignores `root:` entirely.
   root: out
+  # How each sink writes: `replace` overwrites the destination on every run.
+  entities:
+    order_totals:
+      write:
+        strategy: replace
+        format: csv
+    orders_curated:
+      write:
+        strategy: replace
+        format: parquet
+    product_catalog:
+      write:
+        strategy: replace
+        format: csv

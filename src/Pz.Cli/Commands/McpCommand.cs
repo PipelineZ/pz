@@ -41,6 +41,7 @@ internal static class McpCommand
         command.Options.Add(allowRunOption);
         command.Options.Add(allowDataOption);
         // The server is always the agent actor, whatever --actor or PZ_ACTOR say; --env / PZ_ENV pick the rules.
+        PolicyArgs.AddTo(command);
         command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(allowRunOption), ct, parseResult.GetValue(allowDataOption))));
@@ -189,7 +190,7 @@ internal static class McpCommand
         }
         catch (PzConfigException ex)
         {
-            Console.Error.WriteLine($"error {ex.Error}");
+            SharedInputHelpers.WriteErrors([ex.Error]);
             return ExitCodes.ConfigError;
         }
 

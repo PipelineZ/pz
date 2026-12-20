@@ -169,7 +169,7 @@ public sealed class ValidateCommandTests : IDisposable
         }
 
         Assert.Equal(ExitCodes.Ok, exit);
-        Assert.Contains("warning: PZ0403", stderr.ToString(), StringComparison.Ordinal);
+        Assert.Contains("warning PZ0403:", stderr.ToString(), StringComparison.Ordinal);
     }
 
     /// <summary>Tier 5 (`--connect`) against a mutated COPY of the shipped `templates/sample` tree

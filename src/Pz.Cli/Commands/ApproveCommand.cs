@@ -41,6 +41,7 @@ internal static class ApproveCommand
         command.Options.Add(expiresOption);
         command.Options.Add(listOption);
         command.Options.Add(revokeOption);
+        PolicyArgs.AddTo(command);
         command.SetAction(parse => PolicyArgs.With(parse, () => Execute(
             parse.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parse.GetValue(hashArg), parse.GetValue(noteOption), parse.GetValue(expiresOption),

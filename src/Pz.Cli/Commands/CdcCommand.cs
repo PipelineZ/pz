@@ -80,6 +80,7 @@ internal static class CdcCommand
         command.Options.Add(SharedOptions.StateUrl);
         command.Options.Add(PolicyArgs.ApprovedPlan);
         command.Arguments.Add(targetArgument);
+        PolicyArgs.AddTo(command);
         command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Drop(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(targetArgument) ?? [],
@@ -96,7 +97,7 @@ internal static class CdcCommand
     {
         if (!RunCommand.TryParseLogFormat(logFormatRaw, out var logFormat))
         {
-            Console.Error.WriteLine($"error: invalid --log-format value '{logFormatRaw}' (expected 'text' or 'json')");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: invalid --log-format value '{logFormatRaw}' (expected 'text' or 'json')");
             return ExitCodes.ConfigError;
         }
 
@@ -187,7 +188,7 @@ internal static class CdcCommand
             var open = new PzHost().Open(projectDir, new OpenOptions(StateUrl: stateUrlRaw));
             if (open.Usage is { } usage)
             {
-                Console.Error.WriteLine($"error: {usage}");
+                Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: {usage}");
                 return (ExitCodes.ConfigError, null!, null!, null, null!);
             }
 
@@ -212,7 +213,7 @@ internal static class CdcCommand
         }
         catch (PzConfigException ex)
         {
-            Console.Error.WriteLine($"error {ex.Error}");
+            SharedInputHelpers.WriteErrors([ex.Error]);
             return (ExitCodes.ConfigError, null!, null!, null, null!);
         }
     }
@@ -248,7 +249,7 @@ internal static class CdcCommand
 
         if (!RunCommand.TryParseLogFormat(logFormatRaw, out var logFormat))
         {
-            Console.Error.WriteLine($"error: invalid --log-format value '{logFormatRaw}' (expected 'text' or 'json')");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: invalid --log-format value '{logFormatRaw}' (expected 'text' or 'json')");
             return ExitCodes.ConfigError;
         }
 

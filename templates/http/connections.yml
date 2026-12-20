@@ -48,3 +48,10 @@ github:
 
 lake:
   connector: localfiles
+  entities:
+    issues_log:
+      write:
+        format: parquet
+        path: out/issues/
+        strategy: append
+        duplicates: accept
