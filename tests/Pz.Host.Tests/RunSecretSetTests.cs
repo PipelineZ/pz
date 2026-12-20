@@ -59,9 +59,17 @@ public sealed class RunSecretSetTests : IDisposable
     [Fact]
     public void A_configured_value_inside_a_longer_word_is_left_alone()
     {
-        var secrets = Build("files:\n  connector: localfiles\n  root: data\n");
+        var secrets = Build("files:\n  connector: localfiles\n  root: in-data\n");
 
-        Assert.Equal("column metadata, path ***/x.csv", Mask(secrets, "column metadata, path data/x.csv"));
+        Assert.Equal("column xin-datax, path ***/x.csv", Mask(secrets, "column xin-datax, path in-data/x.csv"));
+    }
+
+    [Fact]
+    public void An_option_word_is_not_masked()
+    {
+        var secrets = Build("files:\n  connector: localfiles\n  root: data\n  format: csv\n");
+
+        Assert.Equal("on_status[0] (skip), format csv, root data", Mask(secrets, "on_status[0] (skip), format csv, root data"));
     }
 
     [Fact]

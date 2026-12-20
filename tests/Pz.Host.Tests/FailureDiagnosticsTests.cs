@@ -120,13 +120,13 @@ public sealed class FailureDiagnosticsTests : IDisposable
     [Fact]
     public async Task A_configured_value_in_the_sql_never_reaches_the_diagnostic_or_the_events()
     {
-        // `root` is not credential-named; its value still counts as a secret, and so does the env value.
+        // `path` is not credential-named; its value still counts as a secret, and so does the env value.
         const string name = "PZ_DIAG_TEST_HOST_TOKEN";
         Environment.SetEnvironmentVariable(name, "envhosttoken42");
         try
         {
             var dir = WriteProject(
-                "select cast('data' as integer) as a, cast('{{ env('" + name + "') }}' as integer) as b\n" +
+                "select cast('orders.csv' as integer) as a, cast('{{ env('" + name + "') }}' as integer) as b\n" +
                 "from {{ source('files', 'orders') }}");
 
             var events = new List<string>();
@@ -134,10 +134,12 @@ public sealed class FailureDiagnosticsTests : IDisposable
 
             var results = File.ReadAllText(Path.Combine(dir, ".pz", "runs", outcome.RunId!, "run_results.json"));
             var diagnostic = RunResults(dir, outcome.RunId!).GetProperty("firstError").GetRawText();
-            Assert.DoesNotContain("'data'", diagnostic);
+            Assert.Contains("Could not convert", diagnostic);
+            Assert.DoesNotContain("orders.csv", diagnostic);
             Assert.DoesNotContain("envhosttoken42", results);
             Assert.All(events, e => Assert.DoesNotContain("envhosttoken42", e));
-            Assert.All(events, e => Assert.DoesNotContain("'data'", e));
+            Assert.All(events.Where(e => e.Contains("errorMessage", StringComparison.Ordinal)),
+                e => Assert.DoesNotContain("orders.csv", e));
         }
         finally
         {
