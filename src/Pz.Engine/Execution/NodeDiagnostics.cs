@@ -8,6 +8,11 @@ namespace Pz.Engine.Execution;
 /// (<c>nodes[].error.diagnostic</c>, <c>first_error</c>) carry.</summary>
 public static class NodeDiagnostics
 {
+    /// <summary>The first failed node, in <paramref name="results"/> order, that has a diagnostic (a code): what
+    /// run_completed and run_results.json name as the run's first failure.</summary>
+    public static NodeResult? FirstFailure(IEnumerable<NodeResult> results) =>
+        results.FirstOrDefault(r => r is { Status: NodeStatus.Failed, Error: not null });
+
     /// <summary>Null for a node that did not fail.</summary>
     public static Diagnostic? ToContract(NodeResult? result)
     {
@@ -19,7 +24,7 @@ public static class NodeDiagnostics
         var d = result.Diagnostic ?? new NodeDiagnostic(error.Message, error.Hint, error.File, error.Line, error.Range);
         return new Diagnostic(error.Code, d.Message, d.File, d.Line, d.Hint)
         {
-            Location = d.File is { } file ? new DiagnosticLocation(file, ToRange(d.Range)) : null,
+            Location = d.File is { } file && d.Range is not null ? new DiagnosticLocation(file, ToRange(d.Range)) : null,
             NodeId = result.Id.Value,
             Fingerprint = result.ErrorFingerprint,
             Retryable = d.Retryable ?? FailureRetryability.For(error.Code, result.ErrorClass),

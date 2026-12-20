@@ -17,7 +17,8 @@ public sealed class RunSecretSetTests : IDisposable
     private RunSecrets Build(string connections, Dictionary<string, string>? env = null)
     {
         Directory.CreateDirectory(Path.Combine(_dir, "pipelines"));
-        File.WriteAllText(Path.Combine(_dir, "project.yml"), "name: secret_set_test\nversion: 0.1.0\n");
+        File.WriteAllText(Path.Combine(_dir, "project.yml"),
+            "name: secret_set_test\nversion: 0.1.0\nvars:\n  api_region: var-region-value\n");
         File.WriteAllText(Path.Combine(_dir, "connections.yml"), connections);
         var recorded = new RecordingEnvironment(env ?? []);
         var project = ProjectLoader.Load(_dir, recorded);
@@ -27,7 +28,7 @@ public sealed class RunSecretSetTests : IDisposable
     private const string Connections =
         "api:\n  connector: http\n  base_url: https://api.example.test\n  server: s3cr3t-host-token\n" +
         "  password: ${DB_PASS}\n  headers:\n    X-Auth: hdr-auth-value\n    X-Custom: hdr-custom-value\n" +
-        "  dsn: \"Server=db;Pwd=dsn-pwd-value;\"\n";
+        "  dsn: \"Server=db;Pwd=dsn-pwd-value;\"\n  api_password: 12345678\n";
 
     private static string Mask(RunSecrets secrets, string text) => NativeStatementRedactor.SanitizeForDiagnostic(text, secrets);
 
@@ -36,7 +37,7 @@ public sealed class RunSecretSetTests : IDisposable
     {
         var secrets = Build(Connections, new() { ["DB_PASS"] = "env-pass-value" });
 
-        foreach (var value in new[] { "s3cr3t-host-token", "env-pass-value", "hdr-auth-value", "hdr-custom-value", "dsn-pwd-value" })
+        foreach (var value in new[] { "s3cr3t-host-token", "env-pass-value", "hdr-auth-value", "hdr-custom-value", "dsn-pwd-value", "var-region-value", "12345678" })
         {
             var masked = Mask(secrets, $"Binder Error: no column '{value}', near {value}.");
             Assert.DoesNotContain(value, masked);

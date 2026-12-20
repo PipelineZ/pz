@@ -10,7 +10,7 @@
     "message": { "type": "string" },
     "file": { "type": "string" },
     "line": { "type": "integer" },
-    "next_step": { "type": "string" },
+    "next_step": { "type": ["string", "null"] },
     "hint": { "type": "string" },
     "location": {
       "type": "object",

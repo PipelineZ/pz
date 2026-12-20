@@ -395,7 +395,7 @@ public sealed class RunOrchestrator(INodeExecutor executor, RunContext ctx)
                 succeeded = resultsOrdered.Count(r => r.Status == NodeStatus.Success);
                 failed = resultsOrdered.Count(r => r.Status == NodeStatus.Failed);
                 skipped = resultsOrdered.Count(r => r.Status == NodeStatus.Skipped);
-                firstFailure = resultsOrdered.FirstOrDefault(r => r.Status == NodeStatus.Failed);
+                firstFailure = NodeDiagnostics.FirstFailure(resultsOrdered);
             }
 
             ctx.Events.SafeRunCompleted(ctx.Paths.RunId, status, succeeded, failed, skipped, runStopwatch.Elapsed,
@@ -432,7 +432,7 @@ public sealed class RunOrchestrator(INodeExecutor executor, RunContext ctx)
             var partialFailed = partial.Count(r => r.Status == NodeStatus.Failed);
             var partialSkipped = partial.Count(r => r.Status == NodeStatus.Skipped);
             ctx.Events.SafeRunCompleted(ctx.Paths.RunId, RunStatus.Fatal, partialSucceeded, partialFailed,
-                partialSkipped, runStopwatch.Elapsed, partial.FirstOrDefault(r => r.Status == NodeStatus.Failed));
+                partialSkipped, runStopwatch.Elapsed, NodeDiagnostics.FirstFailure(partial));
 
             return new RunResult(ctx.Paths.RunId, partial, RunStatus.Fatal);
         }

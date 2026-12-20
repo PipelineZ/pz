@@ -56,7 +56,7 @@ public sealed class PipelineExecutor : INodeExecutor
             // The position DuckDB reported, mapped back onto the pipeline file, rides beside the exception for the
             // terminal failure. Only the line and columns leave here, never the statement text the message echoes.
             if (node.SqlIsVerbatimRender && PositionedMessage(ex) is { } raw &&
-                SqlErrorLocator.Locate(raw, statement, prefix.Length, sql, def.RawSql) is { } span)
+                TryLocate(raw, statement, prefix.Length, sql, def.RawSql) is { } span)
             {
                 ctx.FailureLocations[node.Id] = span;
             }
@@ -72,6 +72,19 @@ public sealed class PipelineExecutor : INodeExecutor
     }
 
     /// <summary>The first message in the exception chain that carries DuckDB's <c>LINE n:</c> position block.</summary>
+    /// <summary>A message the locator cannot read loses its location, never the error it came with.</summary>
+    private static PzSpan? TryLocate(string raw, string statement, int prefixLength, string sql, string template)
+    {
+        try
+        {
+            return SqlErrorLocator.Locate(raw, statement, prefixLength, sql, template);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private static string? PositionedMessage(Exception ex)
     {
         for (var e = ex; e is not null; e = e.InnerException)

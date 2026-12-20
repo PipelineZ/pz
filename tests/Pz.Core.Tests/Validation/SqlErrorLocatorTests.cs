@@ -135,4 +135,46 @@ public class SqlErrorLocatorTests
 
         Assert.Equal(new PzSpan(new PzPosition(2, 3), new PzPosition(2, 19)), Locate(message, rendered, template));
     }
+
+    [Fact]
+    public void A_caret_on_what_a_call_expanded_to_points_at_the_call()
+    {
+        const string template = "select a\nfrom {{ source('raw', 'orders') }} o\n";
+        const string rendered = "select a\nfrom src_raw__orders o";
+        var line = rendered.Split('\n')[1];
+        var caretAt = line.IndexOf("raw__", StringComparison.Ordinal);
+        var message = "Catalog Error: Table not found\n\nLINE 2: " + line + "\n" + new string(' ', 8 + caretAt) + "^";
+
+        var span = Locate(message, rendered, template);
+
+        var call = template.Split('\n')[1];
+        var callStart = call.IndexOf("{{", StringComparison.Ordinal);
+        var callEnd = call.IndexOf("}}", StringComparison.Ordinal) + 2;
+        Assert.Equal(new PzSpan(new PzPosition(2, callStart + 1), new PzPosition(2, callEnd + 1)), span);
+    }
+
+    [Fact]
+    public void A_wide_character_before_the_caret_points_at_the_whole_line()
+    {
+        const string template = "select\n  'é' || cast(s as int) as n\nfrom t\n";
+        const string rendered = "select\n  'é' || cast(s as int) as n\nfrom t";
+        const string message = "Conversion Error: x\n\nLINE 2:   'é' || cast(s as int) as n\n                 ^";
+
+        Assert.Equal(new PzSpan(new PzPosition(2, 3), new PzPosition(2, 29)), Locate(message, rendered, template));
+    }
+
+    [Fact]
+    public void A_line_number_too_large_to_read_gives_no_location()
+    {
+        const string message = "Conversion Error: x\n\nLINE 99999999999999999999: select 1\n                           ^";
+
+        Assert.Null(Locate(message, "select 1", "select 1\n"));
+    }
+
+    [Fact]
+    public void A_template_line_that_starts_with_a_call_is_not_matched_by_its_shape_alone()
+    {
+        Assert.False(SqlErrorLocator.Compatible("  {{ var('c') }},", "  anything,"));
+        Assert.True(SqlErrorLocator.Compatible("from {{ source('a', 'b') }} o", "from src_a__b o"));
+    }
 }

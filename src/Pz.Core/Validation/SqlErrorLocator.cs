@@ -126,8 +126,23 @@ public static partial class SqlErrorLocator
                 length++;
             }
 
-            var line = int.Parse(match.Groups["n"].Value, System.Globalization.CultureInfo.InvariantCulture);
-            return (line, lines[i][textStart..], first - textStart, length);
+            if (!int.TryParse(match.Groups["n"].Value, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var line))
+            {
+                return null;
+            }
+
+            var shown = lines[i][textStart..];
+            var caretStart = first - textStart;
+            // DuckDB pads the caret by display width; past a wide, combining or control character that is not a
+            // UTF-16 offset any more, so point at the whole shown line instead.
+            if (shown[..Math.Min(caretStart, shown.Length)].Any(c => c > '~' || c < ' '))
+            {
+                var indent = shown.Length - shown.TrimStart().Length;
+                return (line, shown, indent, Math.Max(1, shown.TrimEnd().Length - indent));
+            }
+
+            return (line, shown, caretStart, length);
         }
 
         return null;
@@ -176,8 +191,10 @@ public static partial class SqlErrorLocator
             return false;
         }
 
+        // The text before the first call anchors the line: a line that starts with a call (`  {{ var('c') }},`)
+        // could match any rendered line with the same indentation and ending.
         var pieces = Expression().Split(templateLine);
-        if (pieces.All(p => p.Trim().Length == 0))
+        if (pieces[0].Trim().Length == 0)
         {
             return false;
         }
@@ -207,6 +224,9 @@ public static partial class SqlErrorLocator
         return pieces[^1].Length == 0 || renderedLine.EndsWith(pieces[^1], StringComparison.Ordinal);
     }
 
+    /// <summary>Equal lines map column for column. Otherwise the template's literal text is found in the rendered line
+    /// in order (as <see cref="Compatible"/> does): a caret on literal text maps to the same text in the template, a
+    /// caret on what a call expanded to maps to that call.</summary>
     private static (int Start, int End) MapColumns(string templateLine, string renderedLine, int start, int end)
     {
         if (templateLine == renderedLine)
@@ -214,20 +234,43 @@ public static partial class SqlErrorLocator
             return (start, end);
         }
 
-        var firstCall = templateLine.IndexOf("{{", StringComparison.Ordinal);
-        if (end <= firstCall)
+        var calls = Expression().Matches(templateLine);
+        var templateAt = 0;
+        var renderedAt = 0;
+        for (var i = 0; i <= calls.Count; i++)
         {
-            return (start, end);
-        }
-
-        var token = renderedLine[start..end];
-        if (token.Length > 0)
-        {
-            var at = templateLine.IndexOf(token, StringComparison.Ordinal);
-            if (at >= 0 && templateLine.IndexOf(token, at + 1, StringComparison.Ordinal) < 0)
+            var literalEnd = i < calls.Count ? calls[i].Index : templateLine.Length;
+            var literal = templateLine[templateAt..literalEnd];
+            var found = i == 0 ? 0 : renderedLine.IndexOf(literal, renderedAt, StringComparison.Ordinal);
+            if (i == calls.Count && literal.Length > 0)
             {
-                return (at, at + token.Length);
+                found = renderedLine.EndsWith(literal, StringComparison.Ordinal) ? renderedLine.Length - literal.Length : -1;
             }
+
+            if (found < 0)
+            {
+                break;
+            }
+
+            if (start < found && i > 0)
+            {
+                // The caret is on the expansion of the previous call.
+                return (calls[i - 1].Index, calls[i - 1].Index + calls[i - 1].Length);
+            }
+
+            if (start < found + literal.Length)
+            {
+                var mappedEnd = Math.Min(end, found + literal.Length);
+                return (templateAt + (start - found), templateAt + (mappedEnd - found));
+            }
+
+            renderedAt = found + literal.Length;
+            if (i == calls.Count)
+            {
+                break;
+            }
+
+            templateAt = calls[i].Index + calls[i].Length;
         }
 
         // The whole line, without its indentation and trailing blanks.

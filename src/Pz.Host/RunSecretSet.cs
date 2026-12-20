@@ -10,8 +10,9 @@ namespace Pz.Host;
 /// <summary>Builds a run's <see cref="RunSecrets"/>, failing closed. Credentials (masked anywhere): every value the
 /// project read from its environment (each <c>${VAR}</c> and <c>env()</c>, the only way pz takes a secret from
 /// outside the project), every connection or read setting under a credential-named key (<see cref="SecretKeys"/>,
-/// header words included) and every credential-named <c>key=value</c> pair inside a setting. Configured values
-/// (masked as whole tokens): every other string in a connection's settings and its entities' read options. A project
+/// header words included, numbers too) and every credential-named <c>key=value</c> pair inside a setting.
+/// Configured values (masked as whole tokens): every other string in a connection's settings, its entities' read
+/// options and the project's vars. A project
 /// that marks any column <c>redact: true</c> or <c>pii: true</c> keeps every literal masked, since a conversion error
 /// can echo a cell value. Null when the environment was not recorded: the caller then masks every literal.</summary>
 internal static partial class RunSecretSet
@@ -33,6 +34,9 @@ internal static partial class RunSecretSet
                 Collect(dataset.Options, parentKey: null, credentials, configured);
             }
         }
+
+        // Project vars (`vars:` and `--vars`) render into SQL as text, so they are masked like settings.
+        Collect(project.Vars, parentKey: null, credentials, configured);
 
         return RunSecrets.Create(credentials, configured, MarksSensitiveColumns(project, dag));
     }
@@ -80,6 +84,11 @@ internal static partial class RunSecretSet
                     credentials.Add(pair.Groups["value"].Value);
                 }
 
+                break;
+            case long or int or double or decimal or bool when key is not null &&
+                    (SecretKeys.IsSecretKey(key, parentKey) || SecretKeys.IsSecretKeyForMasking(key)):
+                // A credential YAML read as a number (`password: 12345678`) is still a credential.
+                credentials.Add(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!);
                 break;
             case System.Collections.IEnumerable list:
                 foreach (var item in list)

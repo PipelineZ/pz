@@ -7,8 +7,8 @@ namespace Pz.Engine.Execution;
 /// <summary>Whether running a failed node again with no change can succeed. A failure says so itself when it can
 /// (a connector that marked its error transient, a DuckDB IO error the transient classifier recognises); otherwise
 /// its class decides for the kinds that are about a remote or a deadline (<c>network</c>, <c>timeout</c>,
-/// <c>breaker_open</c>, <c>connector_host</c>), and then the error code's catalog verdict (<c>yes</c> only; a code
-/// marked <c>depends</c> or <c>no</c> is not retryable unless the failure said otherwise).</summary>
+/// <c>breaker_open</c>, <c>connector_host</c>), and then the error code's catalog verdict: <c>yes</c> is true,
+/// <c>no</c> is false, and <c>depends</c> (or a code the catalog lacks) is null, pz cannot tell.</summary>
 public static class FailureRetryability
 {
     /// <summary>True when <paramref name="ex"/>, or an exception it wraps, says a retry can help.</summary>
@@ -31,7 +31,7 @@ public static class FailureRetryability
     }
 
     /// <summary>The verdict from the code and the failure class alone.</summary>
-    public static bool For(string code, string? failureClass)
+    public static bool? For(string code, string? failureClass)
     {
         var kind = failureClass is null ? null : failureClass.Split(':', 2)[0];
         if (kind is FailureClass.Network or FailureClass.Timeout or FailureClass.BreakerOpen or FailureClass.ConnectorHost)
@@ -39,7 +39,12 @@ public static class FailureRetryability
             return true;
         }
 
-        return PzErrorCatalog.Find(code)?.Retryable == "yes";
+        return PzErrorCatalog.Find(code)?.Retryable switch
+        {
+            "yes" => true,
+            "no" => false,
+            _ => null,
+        };
     }
 
     /// <summary>The project-relative file a failure of <paramref name="node"/> points at when its error names none:

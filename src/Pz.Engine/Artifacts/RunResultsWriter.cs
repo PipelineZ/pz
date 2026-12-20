@@ -69,7 +69,7 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
             writer.WriteEndArray();
 
             // Additive: the first node to fail in completion order, as run_completed names it.
-            if (completed.FirstOrDefault(n => n.Status == NodeStatus.Failed) is { } firstFailure)
+            if (NodeDiagnostics.FirstFailure(completed) is { } firstFailure)
             {
                 writer.WriteString("failedNode", firstFailure.Name);
                 Pz.Contracts.DiagnosticsJson.WriteError(writer, "firstError", NodeDiagnostics.ToContract(firstFailure)!);
