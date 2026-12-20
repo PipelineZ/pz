@@ -112,6 +112,9 @@ internal static class CliHelp
     /// <summary>The root's help prints the grouped page; any other command's help is System.CommandLine's own.</summary>
     internal sealed class GroupedHelpAction(RootCommand root, CommandLineAction? inner) : SynchronousCommandLineAction
     {
+        /// <summary>As System.CommandLine's own help action: asking for help is never a parse error.</summary>
+        public override bool ClearsParseErrors => true;
+
         public override int Invoke(ParseResult parseResult)
         {
             if (parseResult.CommandResult.Command is RootCommand)

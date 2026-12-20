@@ -109,7 +109,8 @@ internal static partial class DiagnosticConsole
             sb.Append('\n').Append(gutter).Append(" = hint: ").Append(d.Hint);
         }
 
-        var safe = SafeFix(d);
+        // `pz validate --fix` applies the fixes of errors only, so only an error's fix says it does.
+        var safe = severity == "error" ? SafeFix(d) : null;
         if (allFixes)
         {
             foreach (var fix in d.Fixes)
@@ -174,7 +175,7 @@ internal static partial class DiagnosticConsole
         var raw = lines[lineNo - 1].TrimEnd('\r');
         var start = Math.Clamp(range.Start.Col - 1, 0, raw.Length);
         var end = range.End.Line == range.Start.Line ? Math.Clamp(range.End.Col - 1, start, raw.Length) : raw.Length;
-        var text = Mask(file, raw);
+        var text = Mask(raw);
         if (text != raw)
         {
             // A masked value changes the line's length; keep the carets on the text that is shown.
@@ -193,29 +194,39 @@ internal static partial class DiagnosticConsole
             carets.ToString());
     }
 
-    /// <summary>A frame line never shows a credential: in YAML, the value of a key that names one (unless it is a
-    /// <c>${VAR}</c> reference), and in any file, the password of a URL's userinfo.</summary>
-    internal static string Mask(string file, string line)
+    /// <summary>A frame line never shows a credential, whatever the file: a URL's userinfo prints as <c>***@</c>, and
+    /// from the first <c>key: value</c>, <c>key=value</c> or <c>KEY 'value'</c> whose key names a credential (the
+    /// classifier the MCP credential guard uses, header words included) the rest of the line prints as <c>***</c>,
+    /// unless that value is exactly one <c>${VAR}</c> reference. Masking too much only hides context; masking too
+    /// little prints a secret, so the rule leans to the first.</summary>
+    internal static string Mask(string line)
     {
-        var masked = UrlPassword().Replace(line, "$1***@");
-        if (file.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) ||
-            file.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
+        var masked = UrlUserInfo().Replace(line, "$1***@");
+        foreach (Match pair in KeyBeforeValue().Matches(masked))
         {
-            var m = SecretKeyValue().Match(masked);
-            if (m.Success && !m.Groups["value"].Value.TrimStart('\'', '"').StartsWith("${", StringComparison.Ordinal))
+            var valueAt = pair.Index + pair.Length;
+            if (Pz.Mcp.Handlers.CredentialGuard.IsSecretKey(pair.Groups["key"].Value, "headers") &&
+                !OneReference().IsMatch(masked[valueAt..]))
             {
-                masked = masked[..m.Groups["value"].Index] + "***";
+                return masked[..valueAt] + "***";
             }
         }
 
         return masked;
     }
 
-    [GeneratedRegex(@"(://[^/\s:@]+:)[^/\s@]+@")]
-    private static partial Regex UrlPassword();
+    /// <summary>A URL's userinfo, up to the last <c>@</c> before whitespace or a quote, so a password holding
+    /// <c>/</c> or <c>@</c> is masked whole.</summary>
+    [GeneratedRegex(@"([A-Za-z][A-Za-z0-9+.-]*://)[^\s'""]*@")]
+    private static partial Regex UrlUserInfo();
 
-    [GeneratedRegex(
-        @"^\s*-?\s*[""']?[A-Za-z0-9_.-]*(password|passwd|pwd|secret|token|credential|connection_string|connectionstring|sas|api_key|apikey|access_key|account_key|private_key)[A-Za-z0-9_.-]*[""']?\s*:\s*(?<value>\S.*)$",
-        RegexOptions.IgnoreCase)]
-    private static partial Regex SecretKeyValue();
+    /// <summary>A key and its separator, the value starting right after the match: <c>password: </c>,
+    /// <c>Password=</c>, <c>"token" : </c>, or a SQL keyword followed by a quoted literal (<c>SECRET '</c>).</summary>
+    [GeneratedRegex(@"(?<key>[A-Za-z_][A-Za-z0-9_-]*)[""']?[ \t]*(?:[:=][ \t]*|[ \t]+(?=['""]))(?=\S)")]
+    private static partial Regex KeyBeforeValue();
+
+    /// <summary>A value that is one <c>${VAR}</c> reference and nothing more (quotes and a following separator
+    /// allowed): <c>${DB_PASSWORD}</c> is safe to show, <c>${PREFIX}literal</c> is not.</summary>
+    [GeneratedRegex(@"^[""']?\$\{[A-Za-z0-9_.:-]*\}[""']?[ \t]*(?:$|[,}\]#])")]
+    private static partial Regex OneReference();
 }

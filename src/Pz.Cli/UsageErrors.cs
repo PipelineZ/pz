@@ -35,18 +35,18 @@ internal static class UsageErrors
             }
         }
 
-        // Tokens after `--` are values by the caller's own say-so.
-        if (!parse.Tokens.Any(t => t.Type == TokenType.DoubleDash))
+        // Tokens after `--` are values by the caller's own say-so; a flag-shaped token before it is still an option.
+        var afterDoubleDash = new HashSet<Token>(
+            parse.Tokens.SkipWhile(t => t.Type != TokenType.DoubleDash).Skip(1), ReferenceEqualityComparer.Instance);
+        foreach (var token in parse.CommandResult.Children.OfType<ArgumentResult>().SelectMany(a => a.Tokens))
         {
-            foreach (var token in parse.CommandResult.Children.OfType<ArgumentResult>().SelectMany(a => a.Tokens))
+            if (!afterDoubleDash.Contains(token) && IsFlagShaped(token.Value) && reported.Add(token.Value))
             {
-                if (IsFlagShaped(token.Value) && reported.Add(token.Value))
-                {
-                    errors.Add(Usage($"unrecognized option '{token.Value}' for {verb}.", hint));
-                }
+                errors.Add(Usage($"unrecognized option '{token.Value}' for {verb}.", hint));
             }
         }
 
+        // Classified by the symbol each error is about, not by the parser's (localizable) wording.
         foreach (var error in parse.Errors)
         {
             if (reported.Any(t => error.Message.Contains($"'{t}'", StringComparison.Ordinal)))
@@ -54,24 +54,25 @@ internal static class UsageErrors
                 continue;
             }
 
-            if (error.Message.StartsWith("Required command was not provided", StringComparison.Ordinal))
+            switch (error.SymbolResult)
             {
-                // A mistyped subcommand was already reported, with its did-you-mean.
-                if (reported.Count == 0)
-                {
-                    var names = parse.CommandResult.Command.Subcommands.Where(c => !c.Hidden).Select(c => c.Name);
-                    errors.Add(Usage($"{verb} needs a command: {string.Join(", ", names)}.", hint));
-                }
+                case CommandResult { Command: { Action: null, Subcommands.Count: > 0 } command }:
+                    // A mistyped subcommand was already reported, with its did-you-mean.
+                    if (reported.Count == 0)
+                    {
+                        var names = command.Subcommands.Where(c => !c.Hidden).Select(c => c.Name);
+                        errors.Add(Usage($"{verb} needs a command: {string.Join(", ", names)}.", hint));
+                    }
 
-                continue;
-            }
+                    continue;
 
-            if (error.Message.StartsWith("Required argument missing", StringComparison.Ordinal))
-            {
-                var required = parse.CommandResult.Command.Arguments
-                    .Where(a => a.Arity.MinimumNumberOfValues > 0).Select(a => $"<{a.Name}>");
-                errors.Add(Usage($"{verb} needs {string.Join(' ', required)}.", hint));
-                continue;
+                case ArgumentResult { Tokens.Count: 0, Argument: { Arity.MinimumNumberOfValues: > 0 } argument }:
+                    errors.Add(Usage($"{verb} needs <{argument.Name}>.", hint));
+                    continue;
+
+                case OptionResult { Tokens.Count: 0, Option: { Arity.MinimumNumberOfValues: > 0 } option }:
+                    errors.Add(Usage($"{option.Name} needs a value.", hint));
+                    continue;
             }
 
             errors.Add(Usage(Sentence(error.Message), hint));

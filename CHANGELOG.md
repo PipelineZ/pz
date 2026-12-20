@@ -10,9 +10,9 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 ### Breaking
 
 - **A wrong command line is `PZ0618` on every verb.** An unrecognized option, an unknown command, a missing or extra
-  argument and a flag that needs another flag (`--compare` without `--sandbox`) all print
-  `error PZ0618: <what>` with a hint naming the verb's `--help`, and exit 2 as before, without System.CommandLine's
-  help dump. `PZ0210` now means only "a selector matched no node": `pz run --bogus` was `PZ0210`, and
+  argument and an option without its value print `error PZ0618: <what>` with a hint naming the verb's `--help`, and
+  exit 2 as before, without System.CommandLine's help dump; a flag that needs another flag (`--compare` without
+  `--sandbox`) and an option value out of range are `PZ0618` too. `PZ0210` now means only "a selector matched no node": `pz run --bogus` was `PZ0210`, and
   `pz run --all --no-color` was `PZ0216`. Migration: a script that matched `PZ0210` for a mistyped option matches
   `PZ0618`.
 - **`--env` and `--actor` exist only on the verbs that evaluate policy** (`run`, `plan`, `test`, `retry`, `preview`,
@@ -25,11 +25,12 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 - **Errors and warnings read like a compiler's in a terminal.** Each prints `error PZ####: <message>`, then
   `--> file:line:col`, the line with a caret under the range, `= hint: ...` and the error's first fix
   (`= fix: rename `thread` to `threads` (pz validate --fix applies it)`). The location falls back to `file:line` or
-  `file`, and the frame is left out when the file cannot be read; a YAML value under a credential-looking key and a
-  URL password print as `***`. `--show-fixes` lists every fix. Under `--log-format json`, where a program reads
-  stderr line by line, every diagnostic stays one line: `error PZ####: <message> (<file>:<line>), hint: ...`.
+  `file`, and the frame is left out when the file cannot be read; from a credential-named key on (`password: ...`,
+  `PWD=...`, `SECRET '...'`, the classifier `pz mcp` uses) the line prints as `***`, and so does a URL's userinfo.
+  `--show-fixes` lists every fix. Under `--log-format json`, where a program reads stderr line by line, every diagnostic stays one line: `error PZ####: <message> (<file>:<line>), hint: ...`.
 - **`pz validate --fix`** applies every fix that needs no choice (the diagnostic offers one fix, and it is one edit),
-  validates again until no such fix is left (at most five rounds, since fixing one tier can reveal the next), prints
+  validates again until no such fix is left (at most five rounds, since fixing one tier can reveal the next; an edit is
+  applied once), prints
   `fixed <file>:<line>:<col>: <title> (<code>)` per fix, then reports what remains. Edits of a round are written
   together, to every file or none.
 - **`pz --help` groups the verbs** under Start, Author, Run, Inspect, State and CDC, Connectors, and Agents and

@@ -50,7 +50,7 @@ internal static class ServeCommand
         command.Options.Add(listenOption);
         command.Options.Add(tokenFileOption);
         command.Options.Add(originOption);
-        // The policy actor is the global --actor / PZ_ACTOR: agent unless the operator says human, as for every verb.
+        // The policy actor is `pz serve --actor` / PZ_ACTOR: agent unless the operator says human.
         PolicyArgs.AddTo(command);
         command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),

@@ -107,9 +107,12 @@ public static class CliApp
     /// diagnostic stays on one line.</summary>
     internal static DiagnosticConsole.Settings DiagnosticSettings(ParseResult parseResult)
     {
+        // The raw token, never a converted value: this runs before UsageErrors, on a parse that may have failed
+        // (`pz validate --project`), where converting a value throws.
         string? Value(string name) =>
-            parseResult.CommandResult.Command.Options.FirstOrDefault(o => o.Name == name && o.ValueType == typeof(string)) is { } option
-                ? parseResult.GetResult(option)?.GetValueOrDefault<string?>()
+            parseResult.CommandResult.Command.Options.FirstOrDefault(o => o.Name == name) is { } option &&
+            parseResult.GetResult(option) is { Tokens: [var first, ..] }
+                ? first.Value
                 : null;
 
         return new DiagnosticConsole.Settings(

@@ -110,13 +110,25 @@ public sealed class DiagnosticConsoleTests : IDisposable
     }
 
     [Theory]
-    [InlineData("connections.yml", "  password: hunter2", "  password: ***")]
-    [InlineData("connections.yml", "  client_secret: 'abc'", "  client_secret: ***")]
-    [InlineData("connections.yml", "  password: ${DB_PASSWORD}", "  password: ${DB_PASSWORD}")]
-    [InlineData("connections.yml", "  url: https://me:pw@host/x", "  url: https://me:***@host/x")]
-    [InlineData("pipelines/a.sql", "select 'token: abc'", "select 'token: abc'")]
-    public void A_frame_never_shows_a_credential(string file, string line, string shown) =>
-        Assert.Equal(shown, DiagnosticConsole.Mask(file, line));
+    [InlineData("  password: hunter2", "  password: ***")]
+    [InlineData("  client_secret: 'abc'", "  client_secret: ***")]
+    [InlineData("  password: ${DB_PASSWORD}", "  password: ${DB_PASSWORD}")]
+    [InlineData("  password: ${PREFIX}literal", "  password: ***")]
+    [InlineData("  creds: { password: x, user: y }", "  creds: { password: ***")]
+    [InlineData("  creds: { password: ${PW}, user: y }", "  creds: { password: ${PW}, user: y }")]
+    [InlineData("    X-Api-Key: abc", "    X-Api-Key: ***")]
+    [InlineData("    Authorization: Bearer abc", "    Authorization: ***")]
+    [InlineData("  key: abc", "  key: ***")]
+    [InlineData("  odbc: Driver=x;Server=h;PWD=p;", "  odbc: Driver=x;Server=h;PWD=***")]
+    [InlineData("  url: https://me:pw@host/x", "  url: https://***@host/x")]
+    [InlineData("  url: https://me:p/w@x@host/x", "  url: https://***@host/x")]
+    [InlineData("ATTACH 'host=h password=p' AS db", "ATTACH 'host=h password=***")]
+    [InlineData("CREATE SECRET s (TYPE s3, KEY_ID 'id', SECRET 'x')", "CREATE SECRET s (TYPE s3, KEY_ID 'id', SECRET ***")]
+    [InlineData("  keys: [id]", "  keys: [id]")]
+    [InlineData("  primary_key: id", "  primary_key: id")]
+    [InlineData("select password_hash from users", "select password_hash from users")]
+    public void A_frame_never_shows_a_credential(string line, string shown) =>
+        Assert.Equal(shown, DiagnosticConsole.Mask(line));
 
     [Fact]
     public async Task Validate_fix_applies_a_safe_fix_and_validates_again()

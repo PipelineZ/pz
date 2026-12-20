@@ -100,9 +100,9 @@ internal static class ValidateCommand
             return Fail(json, ex.Errors);
         }
 
-        if (fix && !await ApplySafeFixesAsync(projectDir, overrides, json, ct))
+        if (fix && await ApplySafeFixesAsync(projectDir, overrides, json, ct) is { } refused)
         {
-            return ExitCodes.ConfigError;
+            return Fail(json, [refused], showFixes);
         }
 
         var opened = new PzHost().Open(projectDir, new OpenOptions(overrides, OnMessage: Print));
@@ -134,12 +134,15 @@ internal static class ValidateCommand
 
 
     /// <summary>Validates without printing, applies the safe fixes of the errors found, and repeats until a round
-    /// finds none. Prints one <c>fixed:</c> line per fix (stderr under --json, which keeps stdout for the envelope).
-    /// Returns false, after printing why, when a fix could not be written; nothing of that round was written.</summary>
-    private static async Task<bool> ApplySafeFixesAsync(
+    /// finds none. Prints one <c>fixed</c> line per fix (stderr under --json, which keeps stdout for the envelope).
+    /// An edit already applied in an earlier round is not applied again: if its error is still there, the fix did
+    /// not cure it, and the error is reported like any other. Returns the refusal when a fix could not be written
+    /// (nothing of that round was written), else null.</summary>
+    private static async Task<Diagnostic?> ApplySafeFixesAsync(
         string projectDir, Dictionary<string, object?>? overrides, bool json, CancellationToken ct)
     {
         var output = json ? Console.Error : Console.Out;
+        var done = new HashSet<DiagnosticEdit>();
         for (var round = 0; round < MaxFixRounds; round++)
         {
             var errors = await SilentErrorsAsync(projectDir, overrides, ct);
@@ -154,7 +157,7 @@ internal static class ValidateCommand
                 var edit = safe.Edits[0];
                 // Two diagnostics can offer the same edit; one that overlaps an edit already chosen waits for the
                 // next round, when it is reported again against the edited text.
-                if (chosen.Any(c => c.Edit == edit) || chosen.Any(c => Overlaps(c.Edit, edit)))
+                if (done.Contains(edit) || chosen.Any(c => c.Edit == edit) || chosen.Any(c => Overlaps(c.Edit, edit)))
                 {
                     continue;
                 }
@@ -164,24 +167,24 @@ internal static class ValidateCommand
 
             if (chosen.Count == 0)
             {
-                return true;
+                return null;
             }
 
             var applied = FixApplier.Apply(projectDir, new DiagnosticFix("pz validate --fix", [.. chosen.Select(c => c.Edit)]));
             if (!applied.Applied)
             {
-                SharedInputHelpers.WriteErrors([applied.Error!]);
-                return false;
+                return applied.Error!;
             }
 
             foreach (var (error, edit) in chosen)
             {
+                done.Add(edit);
                 var at = edit.Range!.Value.Start;
                 output.WriteLine($"fixed {edit.File}:{at.Line}:{at.Col}: {error.Fixes[0].Title} ({error.Code})");
             }
         }
 
-        return true;
+        return null;
     }
 
     private static bool Overlaps(DiagnosticEdit a, DiagnosticEdit b) =>
