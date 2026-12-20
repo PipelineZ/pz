@@ -880,8 +880,8 @@ public static class PzErrorCode
     // Fix: Report it as a pz bug, with the output of a run under PZ_DEBUG=1.
     // Retryable: no
     public const string UnexpectedEngineFailure = "PZ0500";
-    // A node failed without a more specific code. The run records the node and its error; fix the cause shown, then
-    // `pz retry` to resume from the failure.
+    // A node failed without a more specific code. The run records the node and its error; the fix says whether to
+    // resume with `pz retry` or run again with `pz run`.
     // Fix: When the cause was outside the project (a remote that was down, data that has since been corrected), run
     // `pz retry`. When the fix is an edit to the failing pipeline, run that flow again with `pz run`: an edited node is
     // a new node, so `pz retry` reports it as changed and leaves it to `pz run`.

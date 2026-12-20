@@ -2,15 +2,18 @@ using System.Text.RegularExpressions;
 using Pz.Core.Dag;
 using Pz.Core.Loading;
 using Pz.Core.Model;
+using Pz.Core.Validation;
 using Pz.Engine.Execution;
 
 namespace Pz.Host;
 
-/// <summary>Builds a run's <see cref="RunSecrets"/>: the values the project read from its environment, the settings of
-/// its connections whose key names a credential, and the value of every credential-named <c>key=value</c> pair inside a
-/// connection setting (a password in a connection string). A project that marks any column <c>redact: true</c> or
-/// <c>pii: true</c> keeps every literal masked, since a conversion error can echo a cell value. Null when the
-/// environment was not recorded: the caller then masks every literal.</summary>
+/// <summary>Builds a run's <see cref="RunSecrets"/>, failing closed. Credentials (masked anywhere): every value the
+/// project read from its environment (each <c>${VAR}</c> and <c>env()</c>, the only way pz takes a secret from
+/// outside the project), every connection or read setting under a credential-named key (<see cref="SecretKeys"/>,
+/// header words included) and every credential-named <c>key=value</c> pair inside a setting. Configured values
+/// (masked as whole tokens): every other string in a connection's settings and its entities' read options. A project
+/// that marks any column <c>redact: true</c> or <c>pii: true</c> keeps every literal masked, since a conversion error
+/// can echo a cell value. Null when the environment was not recorded: the caller then masks every literal.</summary>
 internal static partial class RunSecretSet
 {
     internal static RunSecrets? Build(IReadOnlyDictionary<string, string> env, PzProject project, CompiledDag dag)
@@ -20,13 +23,18 @@ internal static partial class RunSecretSet
             return null;
         }
 
-        var values = new List<string>(recorded.ValuesRead);
+        var credentials = new List<string>(recorded.ValuesRead);
+        var configured = new List<string>();
         foreach (var connection in project.Connections)
         {
-            Collect(connection.Connection, parentKey: null, values);
+            Collect(connection.Connection, parentKey: null, credentials, configured);
+            foreach (var dataset in connection.Datasets)
+            {
+                Collect(dataset.Options, parentKey: null, credentials, configured);
+            }
         }
 
-        return RunSecrets.Create(values, MarksSensitiveColumns(project, dag));
+        return RunSecrets.Create(credentials, configured, MarksSensitiveColumns(project, dag));
     }
 
     /// <summary>Any column marked <c>redact</c> or <c>pii</c>: on a read (YAML or a <c>source(..., columns:)</c>
@@ -44,59 +52,44 @@ internal static partial class RunSecretSet
             _ => false,
         });
 
-    private static void Collect(object? value, string? parentKey, List<string> into)
+    private static void Collect(object? value, string? parentKey, List<string> credentials, List<string> configured,
+        string? key = null)
     {
         switch (value)
         {
             case IReadOnlyDictionary<string, object?> map:
-                foreach (var (key, child) in map)
+                foreach (var (childKey, child) in map)
                 {
-                    Collect(child, key, into);
+                    Collect(child, key, credentials, configured, childKey);
                 }
 
                 break;
             case IDictionary<string, object?> map:
-                foreach (var (key, child) in map)
+                foreach (var (childKey, child) in map)
                 {
-                    Collect(child, key, into);
+                    Collect(child, key, credentials, configured, childKey);
                 }
 
                 break;
             case string text:
-                if (parentKey is not null && IsCredentialKey(parentKey))
-                {
-                    into.Add(text);
-                }
-
+                var credential = key is not null &&
+                    (SecretKeys.IsSecretKey(key, parentKey) || SecretKeys.IsSecretKeyForMasking(key));
+                (credential ? credentials : configured).Add(text);
                 foreach (Match pair in CredentialPair().Matches(text))
                 {
-                    into.Add(pair.Groups["value"].Value);
+                    credentials.Add(pair.Groups["value"].Value);
                 }
 
                 break;
             case System.Collections.IEnumerable list:
                 foreach (var item in list)
                 {
-                    Collect(item, parentKey, into);
+                    Collect(item, parentKey, credentials, configured, key);
                 }
 
                 break;
         }
     }
-
-    /// <summary>A key that names a credential. Leans to masking: a false positive only hides a value in an error.</summary>
-    internal static bool IsCredentialKey(string key)
-    {
-        var normalized = key.Replace("-", "_", StringComparison.Ordinal);
-        return CredentialWords.Any(w => normalized.Contains(w, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static readonly string[] CredentialWords =
-    [
-        "password", "passwd", "pwd", "secret", "token", "credential", "sas", "apikey", "api_key", "access_key",
-        "account_key", "accountkey", "private_key", "privatekey", "connectionstring", "connection_string", "key_id",
-        "session", "signature",
-    ];
 
     [GeneratedRegex(
         @"\b(?:AccountKey|SharedAccessSignature|SharedAccessKey|sig|signature|password|passwd|pwd|token|access_token|refresh_token|secret|client_secret|access_key|secret_key|key_id|session_token|api_key|apikey)\s*=\s*(?<value>[^;&\s""']+)",

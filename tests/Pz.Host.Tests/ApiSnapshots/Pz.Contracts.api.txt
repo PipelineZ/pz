@@ -277,11 +277,13 @@ sealed class Pz.Contracts.Diagnostic : System.IEquatable<Pz.Contracts.Diagnostic
   System.Void Deconstruct(ref System.String Code, ref System.String Message, ref System.String File, ref System.Int32? Line, ref System.String Hint)
   ctor(System.String Code, System.String Message, System.String File, System.Int32? Line, System.String Hint)
   property Pz.Contracts.DiagnosticLocation Location { get; init; }
+  property System.Boolean? Retryable { get; init; }
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Params { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticFix> Fixes { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Contracts.DiagnosticRelated> Related { get; init; }
   property System.Int32? Line { get; init; }
   property System.String Code { get; init; }
+  property System.String DocsUrl { get; init; }
   property System.String File { get; init; }
   property System.String Fingerprint { get; init; }
   property System.String Hint { get; init; }
@@ -348,6 +350,7 @@ sealed class Pz.Contracts.DiagnosticRelated : System.IEquatable<Pz.Contracts.Dia
   virtual System.String ToString()
 static class Pz.Contracts.DiagnosticsJson
   static System.Void WriteError(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.Diagnostic e)
+  static System.Void WriteError(System.Text.Json.Utf8JsonWriter json, System.String name, Pz.Contracts.Diagnostic e)
   static System.Void WriteErrors(System.Text.Json.Utf8JsonWriter json, System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> errors)
   static System.Void WriteWarnings(System.Text.Json.Utf8JsonWriter json, System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> warnings)
 static class Pz.Contracts.EffectsHasher
@@ -359,6 +362,8 @@ static class Pz.Contracts.EffectsHasher
 static class Pz.Contracts.Envelope
   static System.String Errors(System.Collections.Generic.IReadOnlyList<Pz.Contracts.Diagnostic> errors, System.Boolean? applied = null, System.Action<System.Text.Json.Utf8JsonWriter> writeResult = null)
   static System.String Ok(System.Action<System.Text.Json.Utf8JsonWriter> writeResult = null, System.Boolean? applied = null)
+static class Pz.Contracts.ErrorDocs
+  static System.String UrlFor(System.String code)
 sealed class Pz.Contracts.ExplainEntry : System.IEquatable<Pz.Contracts.ExplainEntry>
   System.Boolean Equals(Pz.Contracts.ExplainEntry other)
   System.Void Deconstruct(ref System.String Code, ref System.String Name, ref System.String Area, ref System.String Description)
@@ -367,7 +372,10 @@ sealed class Pz.Contracts.ExplainEntry : System.IEquatable<Pz.Contracts.ExplainE
   property System.String Area { get; init; }
   property System.String Code { get; init; }
   property System.String Description { get; init; }
+  property System.String DocsUrl { get; init; }
+  property System.String Fix { get; init; }
   property System.String Name { get; init; }
+  property System.String Retryable { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
@@ -800,6 +808,51 @@ sealed class Pz.Contracts.ProfileReport : System.IEquatable<Pz.Contracts.Profile
   virtual System.String ToString()
 static class Pz.Contracts.ProfileReportJson
   static System.Void WriteFields(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.ProfileReport report)
+sealed class Pz.Contracts.RunDiagnostic : System.IEquatable<Pz.Contracts.RunDiagnostic>
+  Pz.Contracts.Diagnostic ToDiagnostic()
+  System.Boolean Equals(Pz.Contracts.RunDiagnostic other)
+  ctor()
+  property Pz.Contracts.RunDiagnosticLocation Location { get; init; }
+  property System.Boolean? Retryable { get; init; }
+  property System.Collections.Generic.Dictionary<System.String, System.Text.Json.JsonElement> Extra { get; init; }
+  property System.Int32? Line { get; init; }
+  property System.String Code { get; init; }
+  property System.String DocsUrl { get; init; }
+  property System.String File { get; init; }
+  property System.String Fingerprint { get; init; }
+  property System.String Message { get; init; }
+  property System.String NextStep { get; init; }
+  property System.String NodeId { get; init; }
+  static Pz.Contracts.RunDiagnostic From(Pz.Contracts.Diagnostic d)
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.RunDiagnosticLocation : System.IEquatable<Pz.Contracts.RunDiagnosticLocation>
+  System.Boolean Equals(Pz.Contracts.RunDiagnosticLocation other)
+  ctor()
+  property Pz.Contracts.RunDiagnosticRange Range { get; init; }
+  property System.String File { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.RunDiagnosticPosition : System.IEquatable<Pz.Contracts.RunDiagnosticPosition>
+  System.Boolean Equals(Pz.Contracts.RunDiagnosticPosition other)
+  ctor()
+  property System.Int32 Col { get; init; }
+  property System.Int32 Line { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.RunDiagnosticRange : System.IEquatable<Pz.Contracts.RunDiagnosticRange>
+  Pz.Contracts.DiagnosticRange ToRange()
+  System.Boolean Equals(Pz.Contracts.RunDiagnosticRange other)
+  ctor()
+  property Pz.Contracts.RunDiagnosticPosition End { get; init; }
+  property Pz.Contracts.RunDiagnosticPosition Start { get; init; }
+  static Pz.Contracts.RunDiagnosticRange From(Pz.Contracts.DiagnosticRange? range)
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 sealed class Pz.Contracts.RunEventLine : System.IEquatable<Pz.Contracts.RunEventLine>
   System.Boolean Equals(Pz.Contracts.RunEventLine other)
   System.Void Deconstruct(ref System.String Event, ref System.String At, ref System.String RunId, ref System.String NodeId, ref System.Text.Json.JsonElement Raw)
@@ -839,6 +892,7 @@ static class Pz.Contracts.RunMetadataJson
 sealed class Pz.Contracts.RunNodeError : System.IEquatable<Pz.Contracts.RunNodeError>
   System.Boolean Equals(Pz.Contracts.RunNodeError other)
   ctor()
+  property Pz.Contracts.RunDiagnostic Diagnostic { get; init; }
   property System.Collections.Generic.Dictionary<System.String, System.Text.Json.JsonElement> Extra { get; init; }
   property System.String Class { get; init; }
   property System.String Code { get; init; }
@@ -893,12 +947,14 @@ sealed class Pz.Contracts.RunPhases : System.IEquatable<Pz.Contracts.RunPhases>
 sealed class Pz.Contracts.RunResults : System.IEquatable<Pz.Contracts.RunResults>
   System.Boolean Equals(Pz.Contracts.RunResults other)
   ctor()
+  property Pz.Contracts.RunDiagnostic FirstError { get; init; }
   property Pz.Contracts.RunPhases Phases { get; init; }
   property System.Collections.Generic.Dictionary<System.String, System.Text.Json.JsonElement> Extra { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Contracts.RunExtension> Extensions { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Contracts.RunNodeResult> Nodes { get; init; }
   property System.Int32 Version { get; init; }
   property System.String Command { get; init; }
+  property System.String FailedNode { get; init; }
   property System.String FinishedAt { get; init; }
   property System.String RunId { get; init; }
   property System.String StartedAt { get; init; }

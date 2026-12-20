@@ -242,15 +242,7 @@ internal static partial class DiagnosticConsole
     /// <summary>A key that names a credential: the MCP credential guard's classifier (header words included), or, as
     /// a fallback that leans to masking, a key that merely contains a strong credential word (<c>dbpassword</c>,
     /// <c>sas</c>, <c>mytoken</c>).</summary>
-    private static bool IsSecretKey(string key) =>
-        Pz.Mcp.Handlers.CredentialGuard.IsSecretKey(key, "headers") ||
-        StrongSecretWords.Any(w => key.Replace("-", "_", StringComparison.Ordinal).Contains(w, StringComparison.OrdinalIgnoreCase));
-
-    private static readonly string[] StrongSecretWords =
-    [
-        "password", "passwd", "pwd", "secret", "token", "credential", "sas", "apikey", "api_key", "access_key",
-        "account_key", "accountkey", "private_key", "privatekey", "connectionstring", "connection_string",
-    ];
+    private static bool IsSecretKey(string key) => Pz.Core.Validation.SecretKeys.IsSecretKeyForMasking(key);
 
     /// <summary>A URL's userinfo, up to the last <c>@</c> before whitespace or a quote, so a password holding
     /// <c>/</c> or <c>@</c> is masked whole.</summary>

@@ -28,9 +28,10 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   `run_results.json` carries the same objects (`nodes[].error.diagnostic`, `failedNode`, `firstError`), and so does
   the SQL Server artifact store's node payload. A SQL error in a pipeline points at its `.sql` line and column when
   pz ran the SQL as written, and the terminal prints that code frame and the code's docs link under the failed node.
-  `diagnostic.message` masks only the run's secrets (values read from the environment, credential settings,
-  credentials in connection strings and URLs) for a pipeline node, so a conversion error names the value; every
-  other node, and every node of a project with a `redact` or `pii` column, keeps every literal masked.
+  `diagnostic.message` of a pipeline or check node masks only the run's secrets, failing closed (every value read
+  from the environment, every connection setting, credentials in strings and URLs), so a conversion error names the
+  value; a read or write node, and every node of a project with a `redact` or `pii` column, keeps every literal
+  masked.
   `errorMessage` is unchanged.
 - **`pz explain <code>` says how to fix it and whether a retry helps.** Each catalog entry has a fix, a retryable
   verdict (`yes`, `no` or `depends`) and a docs page (`https://pipelinez.dev/errors/pz####/`); `pz explain` prints

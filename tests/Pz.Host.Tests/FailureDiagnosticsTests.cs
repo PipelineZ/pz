@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Pz.Core.Validation;
+using Pz.Diagnostics.Rendering;
 
 namespace Pz.Host.Tests;
 
@@ -43,13 +44,16 @@ public sealed class FailureDiagnosticsTests : IDisposable
         return dir;
     }
 
-    private static async Task<RunOutcome> RunAsync(string dir, RunRequest? request = null)
+    private static async Task<RunOutcome> RunAsync(string dir, RunRequest? request = null, List<string>? events = null)
     {
         var opened = new PzHost().Open(dir);
         Assert.True(opened.Ok, string.Join("; ", opened.Errors));
         await using var session = opened.Value!;
         Assert.True(session.Compile(new CompileOptions(Anchor: true)).Ok);
-        var result = await session.RunAsync(request ?? new RunRequest { All = true }, null, CancellationToken.None);
+        var lines = new StringWriter();
+        var observer = events is null ? null : new RunObserver(() => new JsonRenderer(lines));
+        var result = await session.RunAsync(request ?? new RunRequest { All = true }, observer, CancellationToken.None);
+        events?.AddRange(lines.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
         Assert.True(result.Ok, string.Join("; ", result.Errors));
         return result.Value!;
     }
@@ -111,6 +115,55 @@ public sealed class FailureDiagnosticsTests : IDisposable
 
         var message = RunResults(dir, outcome.RunId!).GetProperty("firstError").GetProperty("message").GetString()!;
         Assert.DoesNotContain("alice", message);
+    }
+
+    [Fact]
+    public async Task A_configured_value_in_the_sql_never_reaches_the_diagnostic_or_the_events()
+    {
+        // `root` is not credential-named; its value still counts as a secret, and so does the env value.
+        const string name = "PZ_DIAG_TEST_HOST_TOKEN";
+        Environment.SetEnvironmentVariable(name, "envhosttoken42");
+        try
+        {
+            var dir = WriteProject(
+                "select cast('data' as integer) as a, cast('{{ env('" + name + "') }}' as integer) as b\n" +
+                "from {{ source('files', 'orders') }}");
+
+            var events = new List<string>();
+            var outcome = await RunAsync(dir, new RunRequest { All = true }, events);
+
+            var results = File.ReadAllText(Path.Combine(dir, ".pz", "runs", outcome.RunId!, "run_results.json"));
+            var diagnostic = RunResults(dir, outcome.RunId!).GetProperty("firstError").GetRawText();
+            Assert.DoesNotContain("'data'", diagnostic);
+            Assert.DoesNotContain("envhosttoken42", results);
+            Assert.All(events, e => Assert.DoesNotContain("envhosttoken42", e));
+            Assert.All(events, e => Assert.DoesNotContain("'data'", e));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(name, null);
+        }
+    }
+
+    [Fact]
+    public async Task A_source_failure_keeps_every_literal_masked()
+    {
+        // A read has no complete secret context, so its diagnostic keeps the legacy rule: the missing path, quoted in
+        // DuckDB's message, never shows.
+        var dir = WriteProject("select id from {{ source('files', 'orders') }}");
+        File.Delete(Path.Combine(dir, "data", "orders.csv"));
+
+        var events = new List<string>();
+        var outcome = await RunAsync(dir, new RunRequest { All = true }, events);
+
+        var results = RunResults(dir, outcome.RunId!);
+        var source = results.GetProperty("nodes").EnumerateArray()
+            .Single(n => n.GetProperty("status").GetString() == "failed");
+        Assert.Equal("SourceLoad", source.GetProperty("kind").GetString());
+        var diagnostic = source.GetProperty("error").GetProperty("diagnostic");
+        Assert.DoesNotContain("orders.csv", diagnostic.GetProperty("message").GetString());
+        Assert.Equal("connections.yml", diagnostic.GetProperty("file").GetString());
+        Assert.All(events, e => Assert.DoesNotContain("orders.csv'", e));
     }
 
     [Fact]

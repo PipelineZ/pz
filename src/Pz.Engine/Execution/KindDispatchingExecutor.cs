@@ -358,10 +358,12 @@ public sealed class KindDispatchingExecutor(
         // The legacy message keeps every byte it had; the diagnostic keeps the parts apart, with the pipeline line
         // DuckDB pointed at when PipelineExecutor could map it back.
         PzSpan? range = ctx.FailureLocations.TryRemove(node.Id, out var span) ? span : null;
-        // Only a Pipeline node's failure is relaxed to secret-only masking: its SQL is the author's own and its error
-        // is about the data or that SQL. A read, a write or a native setup statement can echo connection text that no
-        // secret list fully covers, so those keep every literal masked.
-        var secrets = node.Kind == NodeKind.Pipeline ? ctx.Secrets : null;
+        // The run's secret set masks the diagnostic of a node whose failure comes from SQL DuckDB ran over staged data
+        // (a pipeline, a check): everything secret that text can hold came from the project, and the set holds all of
+        // it. A read or a write has no such context: a connector or a native setup statement can echo a credential it
+        // minted at run time (an OAuth token, a SAS), which no project value names, so its diagnostic keeps every
+        // literal masked, the legacy rule.
+        var secrets = node.Kind is NodeKind.Pipeline or NodeKind.Check ? ctx.Secrets : null;
         var diagnostic = new NodeDiagnostic(MessageRedaction.ForDiagnostic(ex, secrets), hint,
             FailureRetryability.FileOf(node), range?.Start.Line, range)
         {
