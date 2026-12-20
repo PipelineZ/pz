@@ -81,7 +81,7 @@ internal static class SchemaCommand
         }
         catch (PzConfigException ex)
         {
-            Console.Error.WriteLine($"error {ex.Error}");
+            SharedInputHelpers.WriteErrors([ex.Error]);
             return ExitCodes.ConfigError;
         }
 

@@ -76,13 +76,13 @@ public static class RunSelection
         if (unknown.Count > 0)
         {
             var flows = DescribeFlows(FlowComponents.Compute(fullDag));
-            // A typo'd option (`--ful-refresh`) parses as a positional name, so a flag-shaped "name" is
-            // reported as an unrecognized option rather than as a node-lookup failure.
+            // A flag-shaped "name" is a mistyped option, not a node lookup: the CLI refuses it while parsing, and a
+            // caller that passes names directly (MCP) gets the same usage code.
             throw new PzValidationException([.. unknown.Select(name => name.StartsWith('-')
                 ? new PzError(
-                    PzErrorCode.SelectorNoMatch,
+                    PzErrorCode.UsageInvalid,
                     $"'{name}' is not a recognized option.",
-                    null, null, "see `pz run --help` for the accepted options")
+                    null, null, "options are listed by the verb's --help")
                 : new PzError(
                     PzErrorCode.SelectorNoMatch,
                     $"no node named '{name}'; this project's flows: {flows}.",

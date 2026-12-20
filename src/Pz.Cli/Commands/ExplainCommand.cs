@@ -40,7 +40,7 @@ internal static class ExplainCommand
             }
             else
             {
-                Console.Error.WriteLine($"error {missing}");
+                SharedInputHelpers.WriteErrors([missing]);
             }
 
             return ExitCodes.ConfigError;
@@ -65,7 +65,7 @@ internal static class ExplainCommand
         var explained = PzHost.Explain(code, all: false);
         if (explained.Error is { } unknown)
         {
-            Console.Error.WriteLine($"error {unknown}");
+            SharedInputHelpers.WriteErrors([unknown]);
             return ExitCodes.ConfigError;
         }
 

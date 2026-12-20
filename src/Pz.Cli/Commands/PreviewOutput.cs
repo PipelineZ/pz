@@ -62,7 +62,7 @@ internal static class PreviewOutput
         json.WriteStartObject();
         json.WriteStartObject("error");
         json.WriteString("code", error.Code);
-        json.WriteString("message", error.Hint is null ? error.Message : $"{error.Message} — hint: {error.Hint}");
+        json.WriteString("message", error.Hint is null ? error.Message : $"{error.Message}, hint: {error.Hint}");
         json.WriteEndObject();
         json.WriteEndObject();
     });

@@ -83,7 +83,7 @@ internal static class ConnectorTestCommand
             }
             catch (PzConfigException ex)
             {
-                Console.Error.WriteLine($"error {ex.Error}");
+                SharedInputHelpers.WriteErrors([ex.Error]);
                 return ExitCodes.ConfigError;
             }
             catch (PzValidationException ex)
@@ -157,7 +157,7 @@ internal static class ConnectorTestCommand
     {
         Console.Error.WriteLine(ex.Hint is null
             ? $"error {ex.Code}: {ex.Message}"
-            : $"error {ex.Code}: {ex.Message} — hint: {ex.Hint}");
+            : $"error {ex.Code}: {ex.Message}, hint: {ex.Hint}");
         return ExitCodes.ConfigError;
     }
 

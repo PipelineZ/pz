@@ -89,7 +89,7 @@ internal static class InitCommand
 
     private static int Fail(string code, string message, string nextStep)
     {
-        Console.Error.WriteLine($"error {new PzError(code, message, null, null, nextStep)}");
+        SharedInputHelpers.WriteErrors([new PzError(code, message, null, null, nextStep)]);
         return ExitCodes.ConfigError;
     }
 

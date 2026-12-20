@@ -73,7 +73,7 @@ internal static class RunsCommand
         var listed = new PzHost().ListRuns(store, limit);
         if (!listed.Ok)
         {
-            Console.Error.WriteLine($"error {listed.Errors[0]}");
+            SharedInputHelpers.WriteErrors([listed.Errors[0]]);
             return ExitCodes.ConfigError;
         }
 

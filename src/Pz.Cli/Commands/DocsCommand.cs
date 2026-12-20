@@ -1,3 +1,4 @@
+using Pz.Core.Validation;
 using System.CommandLine;
 using System.Globalization;
 using Pz.Host;
@@ -51,7 +52,7 @@ internal static class DocsCommand
     {
         if (min is < 0 or > 100)
         {
-            Console.Error.WriteLine("error: --min is a percentage, 0 to 100");
+            Console.Error.WriteLine($"error {PzErrorCode.UsageInvalid}: --min is a percentage, 0 to 100");
             return ExitCodes.ConfigError;
         }
 

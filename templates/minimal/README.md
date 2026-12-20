@@ -5,18 +5,21 @@ author against -- nothing to delete before you start.
 
 ## What goes where
 
-- `project.yml` — name, version, declared connectors, vars, engine settings, retention
-- `connections.yml` — every place this project talks to, and optionally the entities in each
-- `pipelines/*.sql` — one file per transformation (create this directory when you add your first)
-- `pipelines/configs/*.yml` — optional per-pipeline data-quality check sidecars
+- `project.yml`: name, version, declared connectors, vars, engine settings, retention
+- `connections.yml`: every place this project talks to, and optionally the entities in each
+- `pipelines/*.sql`: one file per transformation (`pipelines/README.md` has an example)
+- `pipelines/configs/*.yml`: optional per-pipeline data-quality check sidecars
 
 ## Your first pipeline
 
-1. Declare a connection in `connections.yml` — a connection is a place with credentials.
+1. Declare a connection in `connections.yml`: a connection is a place with credentials.
 2. Add `pipelines/<name>.sql` that reads with `source()` and writes with `sink()`:
 
-       INSERT INTO {{ sink('lake', 'my_table', strategy: 'replace') }}
+       INSERT INTO {{ sink('lake', 'my_table') }}
        select * from {{ source('warehouse', 'dbo.orders') }}
+
+   The read and write options (`strategy:`, `format:`, columns) go in `connections.yml` under the
+   entity, the layout `pz fmt` keeps.
 
 3. `pz validate` checks config shape and SQL. `pz plan` shows the compiled DAG. `pz run` executes it.
 

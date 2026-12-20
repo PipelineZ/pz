@@ -1,3 +1,4 @@
+using Pz.Cli.Rendering;
 using Pz.Host;
 using System.CommandLine;
 using Pz.Contracts;
@@ -44,6 +45,7 @@ internal static class ValidateCommand
         command.Options.Add(SharedOptions.NoLockCheck);
         command.Options.Add(SharedOptions.Json);
         command.Options.Add(SharedOptions.ShowFixes);
+        command.Options.Add(FixOption);
         command.SetAction((parseResult, ct) => Execute(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             parseResult.GetValue(varsOption),
@@ -51,13 +53,24 @@ internal static class ValidateCommand
             parseResult.GetValue(SharedOptions.NoLockCheck),
             ct,
             parseResult.GetValue(SharedOptions.Json),
-            parseResult.GetValue(SharedOptions.ShowFixes)));
+            parseResult.GetValue(SharedOptions.ShowFixes),
+            parseResult.GetValue(FixOption)));
         return command;
     }
 
+    /// <summary>`--fix`: apply every safe fix (see <see cref="DiagnosticConsole.SafeFix"/>) before reporting.</summary>
+    internal static Option<bool> FixOption { get; } = new("--fix")
+    {
+        Description = "Apply every fix that needs no choice (one fix, one edit), then validate again and report what is left",
+    };
+
+    /// <summary>Fixing one tier's errors can reveal the next tier's, so --fix validates again after each round; a fix
+    /// that does not make its error go away stops after this many rounds instead of looping.</summary>
+    private const int MaxFixRounds = 5;
+
     internal static async Task<int> Execute(
         string projectDir, string? varsJson, bool connect, bool noLockCheck, CancellationToken ct, bool json = false,
-        bool showFixes = false)
+        bool showFixes = false, bool fix = false)
     {
         // With --json nothing is printed but the one envelope: notes and warnings ride it, and only the
         // registry's advisories go to stderr as they happen.
@@ -87,6 +100,11 @@ internal static class ValidateCommand
             return Fail(json, ex.Errors);
         }
 
+        if (fix && await ApplySafeFixesAsync(projectDir, overrides, json, ct) is { } refused)
+        {
+            return Fail(json, [refused], showFixes);
+        }
+
         var opened = new PzHost().Open(projectDir, new OpenOptions(overrides, OnMessage: Print));
         if (!opened.Ok)
         {
@@ -114,6 +132,83 @@ internal static class ValidateCommand
         return ExitCodes.Ok;
     }
 
+
+    /// <summary>Validates without printing, applies the safe fixes of the errors found, and repeats until a round
+    /// finds none. Prints one <c>fixed</c> line per fix (stderr under --json, which keeps stdout for the envelope).
+    /// An edit already applied in an earlier round is not applied again: if its error is still there, the fix did
+    /// not cure it, and the error is reported like any other. Returns the refusal when a fix could not be written
+    /// (nothing of that round was written), else null.</summary>
+    private static async Task<Diagnostic?> ApplySafeFixesAsync(
+        string projectDir, Dictionary<string, object?>? overrides, bool json, CancellationToken ct)
+    {
+        var output = json ? Console.Error : Console.Out;
+        var done = new HashSet<DiagnosticEdit>();
+        for (var round = 0; round < MaxFixRounds; round++)
+        {
+            var errors = await SilentErrorsAsync(projectDir, overrides, ct);
+            var chosen = new List<(Diagnostic Error, DiagnosticEdit Edit)>();
+            foreach (var error in errors)
+            {
+                if (DiagnosticConsole.SafeFix(error) is not { } safe)
+                {
+                    continue;
+                }
+
+                var edit = safe.Edits[0];
+                // Two diagnostics can offer the same edit; one that overlaps an edit already chosen waits for the
+                // next round, when it is reported again against the edited text.
+                if (done.Contains(edit) || chosen.Any(c => c.Edit == edit) || chosen.Any(c => Overlaps(c.Edit, edit)))
+                {
+                    continue;
+                }
+
+                chosen.Add((error, edit));
+            }
+
+            if (chosen.Count == 0)
+            {
+                return null;
+            }
+
+            var applied = FixApplier.Apply(projectDir, new DiagnosticFix("pz validate --fix", [.. chosen.Select(c => c.Edit)]));
+            if (!applied.Applied)
+            {
+                return applied.Error!;
+            }
+
+            foreach (var (error, edit) in chosen)
+            {
+                done.Add(edit);
+                var at = edit.Range!.Value.Start;
+                output.WriteLine($"fixed {edit.File}:{at.Line}:{at.Col}: {error.Fixes[0].Title} ({error.Code})");
+            }
+        }
+
+        return null;
+    }
+
+    private static bool Overlaps(DiagnosticEdit a, DiagnosticEdit b) =>
+        a.File == b.File && a.Range is { } x && b.Range is { } y &&
+        Before(x.Start, y.End) && Before(y.Start, x.End);
+
+    private static bool Before(DiagnosticPosition a, DiagnosticPosition b) =>
+        a.Line < b.Line || (a.Line == b.Line && a.Col < b.Col);
+
+    /// <summary>Tiers 1-4, nothing printed and nothing written: the errors a fix round works from.</summary>
+    private static async Task<IReadOnlyList<Diagnostic>> SilentErrorsAsync(
+        string projectDir, Dictionary<string, object?>? overrides, CancellationToken ct)
+    {
+        var opened = new PzHost().Open(projectDir, new OpenOptions(overrides));
+        if (!opened.Ok)
+        {
+            return opened.Errors;
+        }
+
+        await using var session = opened.Value!;
+        var result = await session.ValidateAsync(
+            new ValidateOptions(Connect: false, NoLockCheck: true, WriteSchemaCache: false), ct);
+        return result.Errors;
+    }
 
     /// <summary>Reports a validation failure (all of <paramref name="errors"/>) the way the verb's mode
     /// says: the <c>ok:false</c> envelope on stdout under --json, else <c>error</c> lines on stderr. Exit

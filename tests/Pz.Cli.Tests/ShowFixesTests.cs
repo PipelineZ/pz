@@ -3,8 +3,8 @@ using Pz.Cli;
 
 namespace Pz.Cli.Tests;
 
-/// <summary>Fixes appear in <c>--json</c> always and in text only under <c>--show-fixes</c>: the text of an error
-/// is the same bytes with or without the fixes existing.</summary>
+/// <summary>Fixes appear in <c>--json</c> always; in text an error shows its first fix, and <c>--show-fixes</c> adds
+/// the rest without changing anything else.</summary>
 [Collection("console-and-env-serialized")]
 public class ShowFixesTests : IDisposable
 {
@@ -43,18 +43,22 @@ public class ShowFixesTests : IDisposable
     [Theory]
     [InlineData("validate")]
     [InlineData("compile")]
-    public void Show_fixes_adds_only_the_fix_lines_to_the_error_text(string verb)
+    public void An_error_shows_its_first_fix_and_show_fixes_lists_them_all(string verb)
     {
         var plain = Run(verb, "--project", _dir);
         var shown = Run(verb, "--project", _dir, "--show-fixes");
 
         Assert.Equal(ExitCodes.ConfigError, plain.Exit);
         Assert.Equal(ExitCodes.ConfigError, shown.Exit);
-        Assert.DoesNotContain("fix:", plain.Stderr, StringComparison.Ordinal);
-        var withFixes = Lines(shown.Stderr);
-        Assert.Equal(["  fix: Put the source() call on one line"], withFixes.Where(l => l.StartsWith("  fix:", StringComparison.Ordinal)));
-        Assert.Equal(Lines(plain.Stderr), withFixes.Where(l => !l.StartsWith("  fix:", StringComparison.Ordinal)));
+        static bool IsFix(string line) => line.TrimStart().StartsWith("= fix:", StringComparison.Ordinal);
+        // One fix only, a single edit: both modes show it, marked as one `pz validate --fix` applies.
+        Assert.Equal(["  = fix: put the source() call on one line"], Lines(plain.Stderr).Where(IsFix).Select(StripMark));
+        Assert.Equal(Lines(plain.Stderr), Lines(shown.Stderr));
+        Assert.Contains("error PZ0104: ", plain.Stderr, StringComparison.Ordinal);
+        Assert.Contains(" --> pipelines/a.sql:1:", plain.Stderr, StringComparison.Ordinal);
     }
+
+    private static string StripMark(string line) => line.Replace(" (pz validate --fix applies it)", "", StringComparison.Ordinal);
 
     [Fact]
     public void Json_carries_the_range_and_the_edit()

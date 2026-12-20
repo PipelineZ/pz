@@ -20,3 +20,11 @@ raw:
 lake:
   connector: localfiles
   root: out
+  entities:
+    orders_log:
+      # Appends each run's new rows; `duplicates: accept` is the consent PZ0214 asks for (see
+      # pipelines/orders_log.sql).
+      write:
+        format: parquet
+        strategy: append
+        duplicates: accept

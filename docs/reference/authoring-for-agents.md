@@ -548,4 +548,6 @@ only when its edits are total. To apply one, call `pz_apply_fix` with the diagno
 `code`, `file` and `line`) and a `fix_index` (default 0): the project is checked again, all edits are applied to
 every file or none, and a diagnostic the files no longer produce is refused (PZ0614). Read the title before you
 apply it: "Accept at-least-once delivery" records a delivery decision, so pick it only when duplicates are acceptable.
-`pz validate --show-fixes` and `pz compile --show-fixes` list the titles in the console; the edits are in `--json`.
+The console shows each error's first fix under it; `pz validate --show-fixes` and `pz compile --show-fixes` list
+every title, and the edits are in `--json`. `pz validate --fix` applies every fix that needs no choice (the
+diagnostic has one fix, and that fix is one edit), then validates again.

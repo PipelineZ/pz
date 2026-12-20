@@ -112,7 +112,7 @@ public sealed class SharedInputHelpersTests
         var actual = CaptureStderr(() =>
             SharedInputHelpers.WriteWarnings([new PzWarning("PZ0900", "something to note", null, null, null)]));
 
-        Assert.Equal("warning: PZ0900 something to note" + Environment.NewLine, actual);
+        Assert.Equal("warning PZ0900: something to note" + Environment.NewLine, actual);
     }
 
     [Fact]
@@ -123,17 +123,36 @@ public sealed class SharedInputHelpersTests
         ]));
 
         Assert.Equal(
-            "warning: PZ0900 something to note (sinks/out.yml) — do the thing" + Environment.NewLine,
+            "warning PZ0900: something to note\n --> sinks/out.yml\n  = hint: do the thing" + Environment.NewLine,
+            actual);
+    }
+
+    /// <summary>Under --log-format json a machine reads stderr line by line: the warning keeps its one-line shape.</summary>
+    [Fact]
+    public void WriteWarnings_in_machine_mode_keeps_one_line_with_a_plain_hint_separator()
+    {
+        var actual = CaptureStderr(() =>
+        {
+            Pz.Cli.Rendering.DiagnosticConsole.Use(new(null, Compact: true));
+            SharedInputHelpers.WriteWarnings([new PzWarning("PZ0900", "something to note", "sinks/out.yml", null, "do the thing")]);
+        });
+
+        Assert.Equal(
+            "warning: PZ0900 something to note (sinks/out.yml), hint: do the thing" + Environment.NewLine,
             actual);
     }
 
     [Fact]
     public void WriteWarnings_writes_one_line_per_warning_in_order()
     {
-        var actual = CaptureStderr(() => SharedInputHelpers.WriteWarnings([
-            new PzWarning("PZ0900", "first", null, null, null),
-            new PzWarning("PZ0901", "second", "a.yml", null, null),
-        ]));
+        var actual = CaptureStderr(() =>
+        {
+            Pz.Cli.Rendering.DiagnosticConsole.Use(new(null, Compact: true));
+            SharedInputHelpers.WriteWarnings([
+                new PzWarning("PZ0900", "first", null, null, null),
+                new PzWarning("PZ0901", "second", "a.yml", null, null),
+            ]);
+        });
 
         var lines = actual.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(["warning: PZ0900 first", "warning: PZ0901 second (a.yml)"], lines);
@@ -155,6 +174,7 @@ public sealed class SharedInputHelpersTests
         finally
         {
             Console.SetError(original);
+            Pz.Cli.Rendering.DiagnosticConsole.Use(null);
         }
 
         return stderr.ToString();

@@ -42,6 +42,8 @@ internal static partial class StagingCommand
             query.Options.Add(option);
         }
 
+        PolicyArgs.AddTo(query);
+
         query.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Query(new StagingQueryArgs(
             parseResult.GetValue(runOption),
             parseResult.GetValue(runDirOption),
@@ -129,7 +131,7 @@ internal static partial class StagingCommand
         }
 
         // Always on stderr too: a person running --json still sees why it failed.
-        Console.Error.WriteLine($"error {error}");
+        SharedInputHelpers.WriteErrors([error]);
         return exit;
     }
 }

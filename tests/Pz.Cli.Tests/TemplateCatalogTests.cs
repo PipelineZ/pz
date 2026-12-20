@@ -103,6 +103,79 @@ public class TemplateCatalogTests
         Assert.Equal(onDisk, catalog);
     }
 
+    /// <summary>A template teaches the layout a project starts with, so it must already be in the layout
+    /// `pz fmt` keeps: a fresh scaffold that fails `pz fmt --check` tells a new user their first file is wrong.</summary>
+    [Fact]
+    public void Every_template_passes_fmt_check()
+    {
+        foreach (var source in Directory.GetDirectories(TemplatesDir()))
+        {
+            var copy = CopyTemplate(Path.GetFileName(source));
+            try
+            {
+                var result = new PzHost().Fmt(copy);
+                Assert.True(result.Ok, $"template '{Path.GetFileName(source)}' does not format: " +
+                    string.Join("; ", result.Errors.Select(e => e.Message)));
+                Assert.True(result.Value!.Clean, $"`pz fmt --check` fails on template '{Path.GetFileName(source)}': " +
+                    string.Join(", ", result.Value.Changes.Select(c => c.File)));
+            }
+            finally
+            {
+                Directory.Delete(copy, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>The empty starting point says what is missing instead of running "0 succeeded" in silence.</summary>
+    [Fact]
+    public async Task A_project_with_no_pipelines_says_how_to_add_one()
+    {
+        var copy = CopyTemplate("minimal");
+        try
+        {
+            var notices = new List<string>();
+            var opened = new PzHost().Open(copy, new OpenOptions(null, OnMessage: m =>
+            {
+                if (m.Kind == HostMessageKind.Notice)
+                {
+                    notices.Add(m.Text);
+                }
+            }));
+            Assert.True(opened.Ok);
+            await using (opened.Value!)
+            {
+                Assert.True(opened.Value!.Compile().Ok);
+            }
+
+            Assert.Contains("no pipelines yet: create pipelines/<name>.sql", notices);
+        }
+        finally
+        {
+            Directory.Delete(copy, recursive: true);
+        }
+    }
+
+    /// <summary>A throwaway copy of a template's source tree (no run state or output).</summary>
+    internal static string CopyTemplate(string id)
+    {
+        var source = Path.Combine(TemplatesDir(), id);
+        var copy = Path.Combine(Path.GetTempPath(), "pz-template-" + Guid.NewGuid().ToString("N"));
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(source, file);
+            if (relative.Split(Path.DirectorySeparatorChar)[0] is ".pz" or "out")
+            {
+                continue;
+            }
+
+            var target = Path.Combine(copy, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+
+        return copy;
+    }
+
     [Fact]
     public void Default_template_is_in_the_catalog() =>
         Assert.NotNull(TemplateCatalog.Find(TemplateCatalog.DefaultId));

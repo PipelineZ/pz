@@ -1,4 +1,4 @@
-INSERT INTO {{ sink('lake', 'orders_curated', strategy: 'replace', format: 'parquet') }}
+INSERT INTO {{ sink('lake', 'orders_curated') }}
 select
     o.id,
     o.amount,

@@ -29,6 +29,11 @@ mart:
   password: ${MART_DB_PASSWORD}
   trust_server_certificate: true
   user: ${MART_DB_USER}
+  entities:
+    mart.orders_current:
+      write:
+        strategy: merge
+        keys: [order_id]
 
 # pz's own state -- watermarks, run results, optionally the event stream -- can live in SQL Server
 # too, which makes `.pz` disposable: an ephemeral host can die between runs and the next run, on any

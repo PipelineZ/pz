@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Pz.Mcp.Tests" />
+    <InternalsVisibleTo Include="Pz.Cli" />
   </ItemGroup>
 
   <ItemGroup>

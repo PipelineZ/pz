@@ -425,7 +425,7 @@ public sealed class PcpClient : IAsyncDisposable
         var hint = detail.Hint.Length > 0 ? detail.Hint : null;
         if (hint is not null)
         {
-            message = $"{message} — hint: {hint}";
+            message = $"{message}, hint: {hint}";
         }
 
         var code = detail.Code.Length > 0 ? detail.Code : null;

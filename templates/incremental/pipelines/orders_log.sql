@@ -7,10 +7,10 @@
 -- bound into the query it sends.
 --
 -- Paired with an append sink this is at-least-once, not effectively-once: pz refuses that pairing
--- at compile time (PZ0214) unless you consent with `duplicates: 'accept'`, which a delta log
--- deliberately does. Effectively-once needs a sink that can merge, which no file-based connector
+-- at compile time (PZ0214) unless you consent with `duplicates: accept` (on orders_log's write:
+-- in connections.yml), which a delta log deliberately does. Effectively-once needs a sink that can merge, which no file-based connector
 -- can -- see the sqlserver template for that half.
-INSERT INTO {{ sink('lake', 'orders_log', format: 'parquet', strategy: 'append', duplicates: 'accept') }}
+INSERT INTO {{ sink('lake', 'orders_log') }}
 select
     order_id,
     customer_id,

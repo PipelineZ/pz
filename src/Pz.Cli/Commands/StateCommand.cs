@@ -283,6 +283,7 @@ internal static class StateCommand
         command.Options.Add(yes);
         command.Options.Add(PolicyArgs.ApprovedPlan);
         command.Arguments.Add(keyArgument);
+        PolicyArgs.AddTo(command);
         command.SetAction(parseResult => PolicyArgs.With(parseResult, () => Write(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             StateEditAction.Rollback,
@@ -330,6 +331,7 @@ internal static class StateCommand
         command.Options.Add(yes);
         command.Options.Add(PolicyArgs.ApprovedPlan);
         command.Arguments.Add(keyArgument);
+        PolicyArgs.AddTo(command);
         command.SetAction(parseResult => PolicyArgs.With(parseResult, () => Write(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             StateEditAction.Set,
@@ -363,6 +365,7 @@ internal static class StateCommand
         command.Options.Add(yes);
         command.Options.Add(PolicyArgs.ApprovedPlan);
         command.Arguments.Add(keyArgument);
+        PolicyArgs.AddTo(command);
         command.SetAction(parseResult => PolicyArgs.With(parseResult, () => Write(
             parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
             StateEditAction.Clear,

@@ -4,8 +4,8 @@ using Pz.Host.Policy;
 
 namespace Pz.Cli.Commands;
 
-/// <summary>The policy options every verb understands: <c>--env</c> and <c>--actor</c> (recursive, on the root) and
-/// <c>--approved-plan</c> (on the verbs that execute). They reach the verb's own code through an
+/// <summary>The policy options: <c>--env</c> and <c>--actor</c> on the verbs that evaluate policy.yml (and only
+/// there, so a verb's help never lists a flag it ignores) and <c>--approved-plan</c> on the verbs that execute. They reach the verb's own code through an
 /// <see cref="AsyncLocal{T}"/> set around the action, so a verb's <c>Execute</c> signature and its direct callers
 /// (tests) are untouched; outside an action every value is null, which is "no option given".</summary>
 internal static class PolicyArgs
@@ -13,14 +13,12 @@ internal static class PolicyArgs
     public static Option<string?> Env { get; } = new("--env")
     {
         Description = "The policy environment (rules of policy.yml); falls back to PZ_ENV, then 'default'",
-        Recursive = true,
     };
 
     public static Option<string?> Actor { get; } = new("--actor")
     {
         Description = "Who is acting for policy.yml: human (default) or agent; falls back to PZ_ACTOR. " +
             "Locally this is advisory: whoever holds the shell can change it",
-        Recursive = true,
     };
 
     public static Option<string?> ApprovedPlan { get; } = new("--approved-plan")
@@ -39,11 +37,11 @@ internal static class PolicyArgs
 
     public static string? ApprovedPlanValue => Current.Value?.ApprovedPlan;
 
-    /// <summary>Registers the options that belong to the root.</summary>
-    public static void AddGlobal(RootCommand root)
+    /// <summary>Registers <c>--env</c> and <c>--actor</c> on a verb that evaluates policy.</summary>
+    public static void AddTo(Command command)
     {
-        root.Options.Add(Env);
-        root.Options.Add(Actor);
+        command.Options.Add(Env);
+        command.Options.Add(Actor);
     }
 
     /// <summary>Runs <paramref name="action"/> with this parse's policy options in scope.</summary>
@@ -74,7 +72,12 @@ internal static class PolicyArgs
         }
     }
 
-    private static Values Read(ParseResult parse) => new(
-        parse.GetValue(Env), parse.GetValue(Actor),
-        parse.CommandResult.Command.Options.Contains(ApprovedPlan) ? parse.GetValue(ApprovedPlan) : null);
+    private static Values Read(ParseResult parse)
+    {
+        var options = parse.CommandResult.Command.Options;
+        return new(
+            options.Contains(Env) ? parse.GetValue(Env) : null,
+            options.Contains(Actor) ? parse.GetValue(Actor) : null,
+            options.Contains(ApprovedPlan) ? parse.GetValue(ApprovedPlan) : null);
+    }
 }

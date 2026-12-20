@@ -33,14 +33,11 @@ Project layout:
 - `pipelines/*.sql` (+ `pipelines/configs/*.yml` sidecars) — one file per transformation
 - `data/` — the sample CSVs this template ships with; swap in your own and adjust the reads
 
-Reads and writes have two interchangeable spellings, and this template ships one of each so you
-can pick per entity:
-
-- in YAML, under `entities: <name>: read:` in `connections.yml` (`customers`, `orders`)
-- at the call site, as keyword arguments on the `source()` that reads it (`products`, in
-  `pipelines/product_catalog.sql`) or the `sink()` that writes it (every write here)
-
-Declaring the same entity-side in both places is an error (`PZ0341`) rather than a precedence
-puzzle: there is no merging, so whichever file you open tells you the whole story.
+Every read and write option lives in `connections.yml`, under `entities: <name>: read:` or
+`write:`, so the pipeline SQL only says `source('raw', 'orders')` or `sink('lake', 'order_totals')`.
+This is the layout `pz fmt` keeps, and `pz fmt --check` passes on this project as scaffolded. A
+`source()`/`sink()` keyword argument is the other spelling of the same option; declaring one entity
+in both places is an error (`PZ0341`), and `pz fmt` moves constant keyword arguments into
+`connections.yml`.
 
 See `https://pipelinez.dev/quickstart/` for a full walkthrough of every verb.

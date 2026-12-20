@@ -37,7 +37,7 @@ public sealed record PzError(string Code, string Message, string? File, int? Lin
 
         if (Hint is not null)
         {
-            sb.Append(" — hint: ").Append(Hint);
+            sb.Append(", hint: ").Append(Hint);
         }
 
         return sb.ToString();

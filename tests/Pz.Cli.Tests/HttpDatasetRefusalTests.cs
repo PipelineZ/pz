@@ -64,7 +64,7 @@ public sealed class HttpDatasetRefusalTests : IDisposable
         Assert.Equal(ExitCodes.ConfigError, exit);
         var line = Assert.Single(stderr.Split('\n'), l => l.Contains(expected, StringComparison.Ordinal));
         Assert.StartsWith("error PZ0301: connection 'api' dataset 'items': ", line);
-        Assert.Contains("(connections.yml)", line);
+        Assert.Contains("\n --> connections.yml", stderr);
         Assert.DoesNotContain("PZ0500", stderr);
     }
 
@@ -96,10 +96,10 @@ public sealed class HttpDatasetRefusalTests : IDisposable
         var line = Assert.Single(stderr.Split('\n'), l => l.Contains(expected, StringComparison.Ordinal));
         Assert.StartsWith("error PZ0301: connection 'api' dataset 'items': ", line);
         Assert.DoesNotContain("'api.items'", line);
-        Assert.Contains("hint: fix the options the connector names", line);
+        Assert.Contains("= hint: fix the options the connector names", stderr);
         // The next step is said once, by the hint.
-        Assert.DoesNotContain("fix the dataset options", line);
-        Assert.DoesNotContain("pz validate", line);
+        Assert.DoesNotContain("fix the dataset options", stderr);
+        Assert.DoesNotContain("pz validate", stderr);
     }
 
     // A connection the connector refuses is one error, attributed to the connection, at validate and at plan alike,

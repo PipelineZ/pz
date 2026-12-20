@@ -61,6 +61,8 @@ internal static partial class PreviewCommand
             command.Options.Add(option);
         }
 
+        PolicyArgs.AddTo(command);
+
         command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(new PreviewArgs(
             parseResult.GetValue(nodeArgument)!,
             parseResult.GetValue(runOption),
@@ -168,7 +170,7 @@ internal static partial class PreviewCommand
         }
 
         // Always on stderr too: a person running --json still sees why it failed.
-        Console.Error.WriteLine($"error {error}");
+        SharedInputHelpers.WriteErrors([error]);
         return exit;
     }
 }

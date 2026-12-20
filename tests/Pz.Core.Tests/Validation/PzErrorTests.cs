@@ -23,7 +23,7 @@ public class PzErrorTests
     public void Error_renders_code_file_line_hint()
     {
         var full = new PzError("PZ0101", "missing 'name'", "project.yml", 1, "add name:");
-        Assert.Equal("PZ0101: missing 'name' (project.yml:1) — hint: add name:", full.ToString());
+        Assert.Equal("PZ0101: missing 'name' (project.yml:1), hint: add name:", full.ToString());
         var bare = new PzError("PZ0202", "cycle detected", null, null, null);
         Assert.Equal("PZ0202: cycle detected", bare.ToString());
         var fileOnly = new PzError("PZ0110", "duplicate pipeline 'x'", "pipelines/x.sql", null, null);

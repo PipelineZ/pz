@@ -7,6 +7,49 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Breaking
+
+- **A wrong command line is `PZ0618` on every verb.** An unrecognized option, an unknown command, a missing or extra
+  argument and an option without its value print `error PZ0618: <what>` with a hint naming the verb's `--help`, and
+  exit 2 as before, without System.CommandLine's help dump; a flag that needs another flag (`--compare` without
+  `--sandbox`) and an option value out of range are `PZ0618` too. `PZ0210` now means only "a selector matched no node": `pz run --bogus` was `PZ0210`, and
+  `pz run --all --no-color` was `PZ0216`. Migration: a script that matched `PZ0210` for a mistyped option matches
+  `PZ0618`.
+- **`--env` and `--actor` exist only on the verbs that evaluate policy** (`run`, `plan`, `test`, `retry`, `preview`,
+  `staging query`, `approve`, `state rollback`/`set`/`clear`, `cdc drop`, `mcp`, `serve`). They were global and
+  ignored elsewhere; passing one to another verb (`pz docs --env prod`) is now `PZ0618`. Migration: drop the flag
+  there, or set `PZ_ENV`/`PZ_ACTOR`, which every verb still reads where it applies.
+
+### Added
+
+- **Errors and warnings read like a compiler's in a terminal.** Each prints `error PZ####: <message>`, then
+  `--> file:line:col`, the line with a caret under the range, `= hint: ...` and the error's first fix
+  (`= fix: rename `thread` to `threads` (pz validate --fix applies it)`). The location falls back to `file:line` or
+  `file`, and the frame is left out when the file cannot be read; from a credential-named key on (`password: ...`,
+  `PWD=...`, `SECRET '...'`, the classifier `pz mcp` uses) the line prints as `***`, and so does a URL's userinfo.
+  `--show-fixes` lists every fix. Under `--log-format json`, where a program reads stderr line by line, every diagnostic stays one line: `error PZ####: <message> (<file>:<line>), hint: ...`.
+- **`pz validate --fix`** applies every fix that needs no choice (the diagnostic offers one fix, and it is one edit),
+  validates again until no such fix is left (at most five rounds, since fixing one tier can reveal the next; an edit is
+  applied once), prints
+  `fixed <file>:<line>:<col>: <title> (<code>)` per fix, then reports what remains. Edits of a round are written
+  together, to every file or none.
+- **`pz --help` groups the verbs** under Start, Author, Run, Inspect, State and CDC, Connectors, and Agents and
+  editors, one line each; a bare `pz` prints the same page (exit 2). `pz <verb> --help` is unchanged.
+- **A project with no pipelines says so**: every verb that compiles prints
+  `note: no pipelines yet: create pipelines/<name>.sql`, where `pz run` used to end at "0 succeeded" in silence. The
+  `minimal` template scaffolds `pipelines/README.md` with a commented example.
+
+### Changed
+
+- **Every template passes `pz fmt --check` as scaffolded.** `sample`, `incremental`, `http` and `sqlserver` declared
+  options as `source()`/`sink()` keyword arguments, which `pz fmt` moves into `connections.yml`; they now declare
+  them there, under the entity, and `TemplateCatalogTests` fails a template that `pz fmt` would change. The
+  call-site spelling stays valid.
+- **The hint separator is `, hint: `** in every diagnostic's one-line text (`PzError.ToString`,
+  `DiagnosticText.Format`, the `message` of a `pz preview --json` error, connector-test and PCP errors), where it was
+  an em dash; a warning line's hint gains the `hint:` label. A consumer that splits on the old separator splits on
+  `, hint: `.
+
 ## [0.28.0] - 2026-12-19
 
 ### Added
