@@ -38,7 +38,7 @@ public sealed class CliSurfaceTests
     [InlineData("pz state needs a command: show, rollback, set, clear.", "state")]
     [InlineData("--vars needs a value.", "run", "--vars")]
     [InlineData("--project needs a value.", "validate", "--project")]
-    [InlineData("--project needs a value.", "validate", "--project", "--json")]
+    [InlineData("--log-format needs a value.", "run", "--log-format")]
     [InlineData("unrecognized option '--bogus' for pz run.", "run", "--bogus", "--", "x")]
     public void Every_usage_error_has_one_code_and_one_format(string message, params string[] args)
     {

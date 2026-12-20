@@ -205,8 +205,7 @@ internal static partial class DiagnosticConsole
         foreach (Match pair in KeyBeforeValue().Matches(masked))
         {
             var valueAt = pair.Index + pair.Length;
-            if (Pz.Mcp.Handlers.CredentialGuard.IsSecretKey(pair.Groups["key"].Value, "headers") &&
-                !OneReference().IsMatch(masked[valueAt..]))
+            if (IsSecretKey(pair.Groups["key"].Value) && !OneReference().IsMatch(masked[valueAt..]))
             {
                 return masked[..valueAt] + "***";
             }
@@ -214,6 +213,19 @@ internal static partial class DiagnosticConsole
 
         return masked;
     }
+
+    /// <summary>A key that names a credential: the MCP credential guard's classifier (header words included), or, as
+    /// a fallback that leans to masking, a key that merely contains a strong credential word (<c>dbpassword</c>,
+    /// <c>sas</c>, <c>mytoken</c>).</summary>
+    private static bool IsSecretKey(string key) =>
+        Pz.Mcp.Handlers.CredentialGuard.IsSecretKey(key, "headers") ||
+        StrongSecretWords.Any(w => key.Replace("-", "_", StringComparison.Ordinal).Contains(w, StringComparison.OrdinalIgnoreCase));
+
+    private static readonly string[] StrongSecretWords =
+    [
+        "password", "passwd", "pwd", "secret", "token", "credential", "sas", "apikey", "api_key", "access_key",
+        "account_key", "accountkey", "private_key", "privatekey", "connectionstring", "connection_string",
+    ];
 
     /// <summary>A URL's userinfo, up to the last <c>@</c> before whitespace or a quote, so a password holding
     /// <c>/</c> or <c>@</c> is masked whole.</summary>
@@ -225,8 +237,9 @@ internal static partial class DiagnosticConsole
     [GeneratedRegex(@"(?<key>[A-Za-z_][A-Za-z0-9_-]*)[""']?[ \t]*(?:[:=][ \t]*|[ \t]+(?=['""]))(?=\S)")]
     private static partial Regex KeyBeforeValue();
 
-    /// <summary>A value that is one <c>${VAR}</c> reference and nothing more (quotes and a following separator
-    /// allowed): <c>${DB_PASSWORD}</c> is safe to show, <c>${PREFIX}literal</c> is not.</summary>
-    [GeneratedRegex(@"^[""']?\$\{[A-Za-z0-9_.:-]*\}[""']?[ \t]*(?:$|[,}\]#])")]
+    /// <summary>A value that is one <c>${VAR}</c> reference and nothing more: optional quotes, then the end of the
+    /// line or a whitespace-separated <c># comment</c>. <c>${DB_PASSWORD}</c> is safe to show; <c>${PREFIX}literal</c>,
+    /// <c>${X},secret</c> and <c>${X}}secret</c> are not.</summary>
+    [GeneratedRegex(@"^[""']?\$\{[A-Za-z0-9_.:-]*\}[""']?[ \t]*(?:$|(?<=[ \t])#.*$)")]
     private static partial Regex OneReference();
 }
