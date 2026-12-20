@@ -698,6 +698,9 @@ public static partial class DagCompiler
                 dependsOn, pipelineSql[pipeline.Name], pipeline)
             {
                 WatermarkSubstitutions = watermarkSubstitutions.TryGetValue(pipeline.Name, out var subs) ? subs : [],
+                // The text that runs is the author's own render (only trimmed), not a watermark rewrite or an
+                // ephemeral-CTE assembly, both of which DuckDB re-serializes onto new lines.
+                SqlIsVerbatimRender = pipelineSql[pipeline.Name] == NormalizeSql(rendered[pipeline.Name].Sql),
             });
         }
 

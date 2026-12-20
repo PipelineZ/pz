@@ -11,6 +11,7 @@ namespace Pz.Contracts;
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(RunResults))]
+[JsonSerializable(typeof(RunDiagnostic))]
 [JsonSerializable(typeof(NodeProfile))]
 [JsonSerializable(typeof(Manifest))]
 [JsonSerializable(typeof(StateView))]
@@ -75,8 +76,17 @@ public static class RunResultsJson
         }
 
         json.WriteEndArray();
+        if (results.FailedNode is { } failedNode) { json.WriteString("failedNode", failedNode); }
+        if (results.FirstError is { } firstError) { WriteDiagnostic(json, "firstError", firstError); }
         WriteExtra(json, results.Extra);
         json.WriteEndObject();
+    }
+
+    /// <summary>A run diagnostic through the one diagnostic writer, with the members a newer writer added kept.</summary>
+    private static void WriteDiagnostic(Utf8JsonWriter json, string name, RunDiagnostic diagnostic)
+    {
+        json.WritePropertyName(name);
+        DiagnosticsJson.WriteError(json, diagnostic.ToDiagnostic(), diagnostic.Extra);
     }
 
     private static void WritePhases(Utf8JsonWriter json, RunPhases p)
@@ -110,6 +120,7 @@ public static class RunResultsJson
             json.WriteString("message", error.Message);
             if (error.Class is { } errorClass) { json.WriteString("class", errorClass); }
             if (error.Fingerprint is { } fingerprint) { json.WriteString("fingerprint", fingerprint); }
+            if (error.Diagnostic is { } diagnostic) { WriteDiagnostic(json, "diagnostic", diagnostic); }
             WriteExtra(json, error.Extra);
             json.WriteEndObject();
         }

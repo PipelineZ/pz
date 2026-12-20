@@ -284,7 +284,8 @@ public sealed class RunOrchestrator(INodeExecutor executor, RunContext ctx)
                                     ErrorClass: FailureClass.Classify(ex));
                             }
 
-                            result = FailureClass.Stamp(node, NodeFailureGuidance.FoldHint(result));
+                            result = NodeDiagnostics.MaskSecrets(
+                                FailureClass.Stamp(node, NodeFailureGuidance.FoldHint(result)), ctx.Secrets);
                             nodeActivity?.SetTag("pz.node.status", NodeResultJson.StatusName(result.Status));
                             NodeSpanTags.Apply(nodeActivity, result);
                             RemoteMetrics.Record(node, result);
@@ -389,14 +390,17 @@ public sealed class RunOrchestrator(INodeExecutor executor, RunContext ctx)
                 : RunStatus.Success;
 
             int succeeded, failed, skipped;
+            NodeResult? firstFailure;
             lock (gate)
             {
                 succeeded = resultsOrdered.Count(r => r.Status == NodeStatus.Success);
                 failed = resultsOrdered.Count(r => r.Status == NodeStatus.Failed);
                 skipped = resultsOrdered.Count(r => r.Status == NodeStatus.Skipped);
+                firstFailure = NodeDiagnostics.FirstFailure(resultsOrdered);
             }
 
-            ctx.Events.SafeRunCompleted(ctx.Paths.RunId, status, succeeded, failed, skipped, runStopwatch.Elapsed);
+            ctx.Events.SafeRunCompleted(ctx.Paths.RunId, status, succeeded, failed, skipped, runStopwatch.Elapsed,
+                firstFailure);
 
             // Happy path only: by the time idle.Task has completed, every dispatched RunNodeAsync has
             // released its semaphore permit(s) and returned (the outstanding-latch guarantees this), so
@@ -429,7 +433,7 @@ public sealed class RunOrchestrator(INodeExecutor executor, RunContext ctx)
             var partialFailed = partial.Count(r => r.Status == NodeStatus.Failed);
             var partialSkipped = partial.Count(r => r.Status == NodeStatus.Skipped);
             ctx.Events.SafeRunCompleted(ctx.Paths.RunId, RunStatus.Fatal, partialSucceeded, partialFailed,
-                partialSkipped, runStopwatch.Elapsed);
+                partialSkipped, runStopwatch.Elapsed, NodeDiagnostics.FirstFailure(partial));
 
             return new RunResult(ctx.Paths.RunId, partial, RunStatus.Fatal);
         }

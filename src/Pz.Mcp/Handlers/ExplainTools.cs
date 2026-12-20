@@ -52,6 +52,9 @@ internal static class ExplainTools
 
     private static void WriteFields(Utf8JsonWriter json, PzErrorCatalogEntry entry)
     {
-        new ExplainEntry(entry.Code, entry.Name, entry.Area, entry.Description).WriteFields(json);
+        new ExplainEntry(entry.Code, entry.Name, entry.Area, entry.Description)
+        {
+            Fix = entry.Fix, Retryable = entry.Retryable, DocsUrl = entry.DocsUrl,
+        }.WriteFields(json);
     }
 }

@@ -113,6 +113,20 @@ public sealed class ConsoleRenderer(TextWriter? writer = null) : IEventRenderer
         {
             Writer.WriteLine($"  {lines[i].TrimEnd('\r')}");
         }
+
+        // Where it broke and where to read about it, from the structured diagnostic.
+        if (e.Diagnostic is { } diagnostic)
+        {
+            foreach (var line in DiagnosticConsole.Location(diagnostic, DiagnosticConsole.Active))
+            {
+                Writer.WriteLine($"  {line}");
+            }
+
+            if (diagnostic.DocsUrl is { } docs)
+            {
+                Writer.WriteLine($"  docs: {docs}");
+            }
+        }
     }
 
     private static string Marker(string status) => status switch

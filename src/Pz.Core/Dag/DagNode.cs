@@ -16,6 +16,12 @@ public sealed record DagNode(NodeId Id, NodeKind Kind, string Name, IReadOnlyLis
     string? RenderedSql, object Definition)
 {
     public IReadOnlyList<WatermarkSubstitution> WatermarkSubstitutions { get; init; } = [];
+
+    /// <summary>For a Pipeline node: its <see cref="RenderedSql"/> is the pipeline's own render, line for line (the
+    /// leading <c>INSERT INTO {{ sink() }}</c> stripped and the end trimmed), so a line DuckDB reports maps back onto
+    /// the file. False when pz rewrote it (a <c>watermark()</c> comparison, inlined ephemerals). Not part of the
+    /// NodeId.</summary>
+    public bool SqlIsVerbatimRender { get; init; }
 }
 
 /// <summary>Definition for SourceLoad. <see cref="Hints"/> is what the dataset's single reading

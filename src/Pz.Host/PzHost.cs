@@ -97,11 +97,12 @@ public sealed partial class PzHost
         var phases = options?.RecordPhases == true ? new RunPhaseClock(TimeProvider.System) : null;
         try
         {
-            Dictionary<string, string> env;
+            // Recording, so a run knows which environment values the project took (its secrets).
+            RecordingEnvironment env;
             PzProject project;
             using (phases?.Begin(RunPhaseClock.Load))
             {
-                env = ProjectSession.SnapshotEnvironment();
+                env = new RecordingEnvironment(ProjectSession.SnapshotEnvironment());
                 project = ProjectLoader.Load(projectDir, env, options?.VarOverrides);
                 if (!StateUrlOverride.TryApply(project, options?.StateUrl, env, out project, out var stateUrlError))
                 {
@@ -111,7 +112,7 @@ public sealed partial class PzHost
 
             var policyErrors = new List<PzError>();
             var policy = PolicyScopes.Resolve(
-                projectDir, options?.Environment ?? _environment, options?.Actor, env, policyErrors, out var policyNotice);
+                projectDir, options?.Environment ?? _environment, options?.Actor, env.Unrecorded, policyErrors, out var policyNotice);
             if (policyErrors.Count > 0)
             {
                 return new HostResult<ProjectSession>(null, DiagnosticMapper.From(policyErrors), []);

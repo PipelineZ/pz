@@ -17,7 +17,7 @@ internal static class ExplainCommand
             Arity = ArgumentArity.ZeroOrOne,
         };
         var allOption = new Option<bool>("--all") { Description = "List every error code" };
-        var command = new Command("explain", "Explain an error code: its name, area, cause and fix (offline)");
+        var command = new Command("explain", "Explain an error code: its cause, fix, whether a retry helps, and its docs page (offline)");
         command.Arguments.Add(codeArgument);
         command.Options.Add(allOption);
         command.Options.Add(SharedOptions.Json);
@@ -73,6 +73,18 @@ internal static class ExplainCommand
         Console.WriteLine($"{found.Code}  {found.Name}  ({found.Area})");
         Console.WriteLine();
         Console.WriteLine(found.Description);
+        Console.WriteLine();
+        Console.WriteLine($"fix: {found.Fix}");
+        Console.WriteLine($"retryable: {RetryableText(found.Retryable)}");
+        Console.WriteLine($"docs: {found.DocsUrl}");
         return ExitCodes.Ok;
     }
+
+    /// <summary>The retryable verdict in words.</summary>
+    internal static string RetryableText(string retryable) => retryable switch
+    {
+        "yes" => "yes (running again with no change can succeed)",
+        "depends" => "depends (a failed run's diagnostic says whether this failure is transient)",
+        _ => "no (change something first)",
+    };
 }

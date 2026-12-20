@@ -386,12 +386,14 @@ public static class PzMcpServer
         {
             tools.Add(McpServerTool.Create(
                 (CancellationToken ct, bool full_refresh = false, string? approved_plan = null,
-                        IProgress<ModelContextProtocol.ProgressNotificationValue>? progress = null) =>
-                    ExecutionTools.RetryAsync(projectDir, full_refresh, pz, ct, approved_plan, progress),
+                        IProgress<ModelContextProtocol.ProgressNotificationValue>? progress = null,
+                        string? run_id = null) =>
+                    ExecutionTools.RetryAsync(projectDir, full_refresh, pz, ct, approved_plan, progress, run_id),
                 new McpServerToolCreateOptions
                 {
                     Name = "pz_retry",
-                    Description = "Re-run the last failed run, reusing staged data where safe. approved_plan: as for pz_run.",
+                    Description = "Re-run the last failed run (or the run run_id names), reusing staged data where " +
+                        "safe. approved_plan: as for pz_run.",
                 }));
             tools.Add(McpServerTool.Create(
                 (string? run_id = null) => ExecutionTools.RunResults(projectDir, run_id, pz),

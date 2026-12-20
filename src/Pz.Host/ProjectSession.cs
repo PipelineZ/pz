@@ -1,3 +1,4 @@
+using Pz.Engine.Execution;
 using System.Collections;
 using Pz.Contracts;
 using Pz.Core.Artifacts;
@@ -92,6 +93,9 @@ public sealed class ProjectSession : IAsyncDisposable
 {
     private readonly PzHost _host;
     private readonly IReadOnlyDictionary<string, string> _env;
+
+    /// <summary>The values a run's failure diagnostics mask (<see cref="RunSecretSet"/>).</summary>
+    internal RunSecrets? Secrets(PzProject project, Pz.Core.Dag.CompiledDag dag) => RunSecretSet.Build(_env, project, dag);
     private readonly Action<HostMessage>? _onMessage;
     private readonly Dictionary<bool, (CompiledProject Compiled, IReadOnlyList<HostMessage> Messages)> _compiled = [];
 
@@ -415,7 +419,7 @@ public sealed class ProjectSession : IAsyncDisposable
             }
 
             var (result, refusal) = RetryPlanner.Build(
-                _host, compiled.Project, compiled.Dag, ProjectDir, options.FullRefresh);
+                _host, compiled.Project, compiled.Dag, ProjectDir, options.FullRefresh, options.RunId);
             return refusal is not null
                 ? Failed<RetryPlanResult>([refusal], [])
                 : new HostResult<RetryPlanResult>(result, [], []);

@@ -127,9 +127,10 @@ public sealed record RunOutcome(
 }
 
 /// <summary>`pz retry`'s input. <see cref="FullRefresh"/> ignores stored watermarks and sync state, so staged data
-/// is not reused either.</summary>
+/// is not reused either. <see cref="RunId"/> names the run to retry; null retries the newest run that is not a
+/// `pz test`.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
-public sealed record RetryOptions(bool FullRefresh);
+public sealed record RetryOptions(bool FullRefresh, string? RunId = null);
 
 /// <summary>A retry that has something to run: the prior run, the nodes to execute, the staged data to reuse and
 /// the sink writes to carry forward. Hand it to <see cref="RunRequest.Retry"/>.</summary>

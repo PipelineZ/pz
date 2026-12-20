@@ -71,6 +71,79 @@ public static partial class NativeStatementRedactor
         });
     }
 
+    /// <summary>The message a run failure's structured diagnostic carries. It drops the <c>LINE</c> echo block like
+    /// <see cref="SanitizeEngineMessage"/>, then masks only what is secret: every occurrence of a credential in
+    /// <paramref name="secrets"/>, every whole-token occurrence of a configured value (either one shorter than
+    /// <see cref="RunSecrets.MinSubstringLength"/> only where it is a whole quoted literal), URL userinfo and query strings, credential-named <c>key=value</c> pairs and
+    /// authorization values anywhere in the text. Other literals stay, which is what lets
+    /// <c>Could not convert string 'x' to INT32</c> say which value failed. When <paramref name="secrets"/> asks for
+    /// <see cref="RunSecrets.MaskAllLiterals"/>, this is <see cref="SanitizeEngineMessage"/>.</summary>
+    public static string SanitizeForDiagnostic(string message, RunSecrets secrets)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(secrets);
+        if (secrets.MaskAllLiterals)
+        {
+            return SanitizeEngineMessage(message);
+        }
+
+        var text = MaskSecrets(SplitSummary(message), secrets);
+        text = EmbeddedUrl().Replace(text, m => ScrubUrl(m.Value));
+        return MaskCredentials(text);
+    }
+
+    /// <summary>Masks the values of <paramref name="secrets"/> in <paramref name="text"/>: every occurrence of a
+    /// credential, every whole-token occurrence of a configured value (either one shorter than
+    /// <see cref="RunSecrets.MinSubstringLength"/> only where it is a whole quoted literal). Applied on top of any other
+    /// rule, so a value the literal masking misses (a double-quoted path) is still hidden.</summary>
+    public static string MaskSecrets(string text, RunSecrets secrets)
+    {
+        foreach (var secret in secrets.Values)
+        {
+            text = secret.Length >= RunSecrets.MinSubstringLength
+                ? text.Replace(secret, "***", StringComparison.Ordinal)
+                : text.Replace($"'{secret}'", "'***'", StringComparison.Ordinal);
+        }
+
+        foreach (var value in secrets.ConfigValues)
+        {
+            text = value.Length >= RunSecrets.MinSubstringLength
+                ? MaskWholeToken(text, value)
+                : text.Replace($"'{value}'", "'***'", StringComparison.Ordinal);
+        }
+
+        return text;
+    }
+
+    /// <summary>Masks <paramref name="value"/> where it is not part of a longer word: the characters on either side,
+    /// when there are any, are not letters or digits.</summary>
+    private static string MaskWholeToken(string text, string value)
+    {
+        var at = text.IndexOf(value, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return text;
+        }
+
+        var sb = new System.Text.StringBuilder(text.Length);
+        var from = 0;
+        while (at >= 0)
+        {
+            var end = at + value.Length;
+            var bounded = (at == 0 || !char.IsLetterOrDigit(text[at - 1]) || !char.IsLetterOrDigit(value[0])) &&
+                (end == text.Length || !char.IsLetterOrDigit(text[end]) || !char.IsLetterOrDigit(value[^1]));
+            if (bounded)
+            {
+                sb.Append(text, from, at - from).Append("***");
+                from = end;
+            }
+
+            at = text.IndexOf(value, bounded ? end : at + 1, StringComparison.Ordinal);
+        }
+
+        return sb.Append(text, from, text.Length - from).ToString();
+    }
+
     private static bool IsUrl(string text) => UrlLiteral().IsMatch(text);
 
     /// <summary>Keeps scheme, host and path; masks everything up to the LAST <c>@</c> (userinfo, including a

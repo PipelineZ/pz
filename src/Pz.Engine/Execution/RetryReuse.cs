@@ -59,10 +59,15 @@ public sealed class ReuseManifest(
 /// degrades to empty (re-extract), never an error.</summary>
 public static class RetryReusePlanner
 {
+    /// <param name="reuseStaging">False re-reads every source instead of copying the prior run's staged tables (a
+    /// retry of a run a newer run followed: its staging may be older than what the targets now hold). The result is
+    /// the one a prior run whose staging is gone gets: nothing reused, nothing carried forward. Watermarks are
+    /// untouched, unlike <paramref name="fullRefresh"/>.</param>
     public static (ReuseManifest Manifest, IReadOnlyList<NodeResult> CarriedForward) Plan(
-        CompiledDag dag, PriorRun prior, IReadOnlySet<NodeId> selection, string projectDir, bool fullRefresh)
+        CompiledDag dag, PriorRun prior, IReadOnlySet<NodeId> selection, string projectDir, bool fullRefresh,
+        bool reuseStaging = true)
     {
-        if (fullRefresh)
+        if (fullRefresh || !reuseStaging)
         {
             return (ReuseManifest.Empty, []);
         }

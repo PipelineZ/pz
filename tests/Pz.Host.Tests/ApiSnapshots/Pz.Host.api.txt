@@ -463,9 +463,10 @@ sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy
   virtual System.String ToString()
 [Experimental] sealed class Pz.Host.RetryOptions : System.IEquatable<Pz.Host.RetryOptions>
   System.Boolean Equals(Pz.Host.RetryOptions other)
-  System.Void Deconstruct(ref System.Boolean FullRefresh)
-  ctor(System.Boolean FullRefresh)
+  System.Void Deconstruct(ref System.Boolean FullRefresh, ref System.String RunId)
+  ctor(System.Boolean FullRefresh, System.String RunId = null)
   property System.Boolean FullRefresh { get; init; }
+  property System.String RunId { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()

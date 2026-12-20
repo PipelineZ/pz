@@ -96,11 +96,15 @@ public sealed class CompositeRunEvents(params IRunEvents[] targets) : IRunEvents
         }
     }
 
-    public void RunCompleted(string runId, RunStatus status, int succeeded, int failed, int skipped, TimeSpan duration)
+    public void RunCompleted(string runId, RunStatus status, int succeeded, int failed, int skipped, TimeSpan duration) =>
+        RunCompleted(runId, status, succeeded, failed, skipped, duration, firstFailure: null);
+
+    public void RunCompleted(string runId, RunStatus status, int succeeded, int failed, int skipped, TimeSpan duration,
+        NodeResult? firstFailure)
     {
         foreach (var target in targets)
         {
-            target.SafeRunCompleted(runId, status, succeeded, failed, skipped, duration);
+            target.SafeRunCompleted(runId, status, succeeded, failed, skipped, duration, firstFailure);
         }
     }
 

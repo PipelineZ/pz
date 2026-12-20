@@ -210,6 +210,12 @@ public static class RunEventFields
                     json.WriteEndObject();
                 }
 
+                // Additive-optional, failed nodes only: the failure in the published diagnostic shape.
+                if (e.Diagnostic is { } diagnostic)
+                {
+                    Pz.Contracts.DiagnosticsJson.WriteError(json, "diagnostic", diagnostic);
+                }
+
                 break;
 
             case RunCompletedEvent e:
@@ -229,6 +235,17 @@ public static class RunEventFields
                     WriteOptionalNumber(json, "executeMs", phases.ExecuteMs);
                     WriteOptionalNumber(json, "finalizeMs", phases.FinalizeMs);
                     json.WriteEndObject();
+                }
+
+                // Additive-optional: present only when a node failed.
+                if (e.FailedNode is { } failedNode)
+                {
+                    json.WriteString("failedNode", failedNode);
+                }
+
+                if (e.FirstError is { } firstError)
+                {
+                    Pz.Contracts.DiagnosticsJson.WriteError(json, "firstError", firstError);
                 }
 
                 break;

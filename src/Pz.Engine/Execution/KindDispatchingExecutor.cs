@@ -346,14 +346,34 @@ public sealed class KindDispatchingExecutor(
         // Guidance is derived from the REDACTED message, never the raw
         // exception -- this wrap is exactly the trust boundary described above, and the appended strings
         // are developer-authored constants, so nothing unsanitized can re-enter through them.
-        var message = NodeFailureGuidance.Annotate(MessageRedaction.Redact(ex));
+        var redacted = MessageRedaction.Redact(ex);
+        var message = NodeFailureGuidance.Annotate(redacted);
+        var hint = NodeFailureGuidance.NextStepFor(redacted);
         if (node.Kind == NodeKind.SourceLoad && CursorTypeGuard.HandSetNote(node, ctx) is { } note)
         {
             message += $"\n\npz: {note}";
+            hint = hint is null ? note : $"{hint}; {note}";
         }
 
+        // The legacy message keeps every byte it had; the diagnostic keeps the parts apart, with the pipeline line
+        // DuckDB pointed at when PipelineExecutor could map it back.
+        PzSpan? range = ctx.FailureLocations.TryRemove(node.Id, out var span) ? span : null;
+        // Every node's diagnostic masks the run's secret set. Only a node whose failure comes from SQL DuckDB ran over
+        // staged data (a pipeline, a check) also keeps its other literals: everything secret that text can hold came
+        // from the project, and the set holds all of it. A read or a write can echo a credential a connector minted
+        // at run time (an OAuth token, a SAS) that no project value names, so it keeps every literal masked too.
+        var keepLiterals = node.Kind is NodeKind.Pipeline or NodeKind.Check;
+        var diagnostic = new NodeDiagnostic(MessageRedaction.ForDiagnostic(ex, ctx.Secrets, keepLiterals), hint,
+            FailureRetryability.FileOf(node), range?.Start.Line, range)
+        {
+            Retryable = FailureRetryability.SaysTransient(ex) ? true : null,
+        };
         var error = new PzError(PzErrorCode.NodeFailed, message, null, null, null);
-        return NodeResult.Failed(node, error, stopwatch.Elapsed, delivery) with { ErrorClass = FailureClass.Classify(ex) };
+        return NodeResult.Failed(node, error, stopwatch.Elapsed, delivery) with
+        {
+            ErrorClass = FailureClass.Classify(ex),
+            Diagnostic = diagnostic,
+        };
     }
 
     /// <summary>The bounded give-up path (PZ0506): the breaker for <paramref name="node"/>'s owning

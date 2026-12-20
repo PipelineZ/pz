@@ -163,12 +163,26 @@ public static class StateJson
 /// <summary>One entry of the error catalog, as <c>pz explain</c> and the MCP <c>pz_explain</c> tool report it.</summary>
 public sealed record ExplainEntry(string Code, string Name, string Area, string Description)
 {
-    /// <summary>Writes the four fields into the open object.</summary>
+    /// <summary>What to do about it, for the person who hit it.</summary>
+    public string? Fix { get; init; }
+
+    /// <summary><c>yes</c> (running again with no change can succeed), <c>no</c> (change something first) or
+    /// <c>depends</c> (the code covers both; a run failure's own <c>retryable</c> says which).</summary>
+    public string? Retryable { get; init; }
+
+    /// <summary>The code's page on the docs site.</summary>
+    public string? DocsUrl { get; init; }
+
+    /// <summary>Writes the fields into the open object: the four original ones, then <c>fix</c>, <c>retryable</c> and
+    /// <c>docsUrl</c> when set.</summary>
     public void WriteFields(Utf8JsonWriter json)
     {
         json.WriteString("code", Code);
         json.WriteString("name", Name);
         json.WriteString("area", Area);
         json.WriteString("description", Description);
+        if (Fix is { } fix) { json.WriteString("fix", fix); }
+        if (Retryable is { } retryable) { json.WriteString("retryable", retryable); }
+        if (DocsUrl is { } docsUrl) { json.WriteString("docsUrl", docsUrl); }
     }
 }

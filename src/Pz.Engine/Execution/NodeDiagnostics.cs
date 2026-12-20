@@ -1,0 +1,60 @@
+using Pz.Contracts;
+using Pz.Core.Validation;
+
+namespace Pz.Engine.Execution;
+
+/// <summary>A failed node's <see cref="NodeDiagnostic"/> in the published diagnostic shape, the one object the run
+/// events (<c>node_completed.diagnostic</c>, <c>run_completed.firstError</c>) and run_results.json
+/// (<c>nodes[].error.diagnostic</c>, <c>first_error</c>) carry.</summary>
+public static class NodeDiagnostics
+{
+    /// <summary>The first failed node, in <paramref name="results"/> order, that has a diagnostic (a code): what
+    /// run_completed and run_results.json name as the run's first failure.</summary>
+    public static NodeResult? FirstFailure(IEnumerable<NodeResult> results) =>
+        results.FirstOrDefault(r => r is { Status: NodeStatus.Failed, Error: not null });
+
+    /// <summary>Every failure, whatever path built it (a check's offending values, a timeout, a breaker), passes
+    /// through the run's secret set before it leaves the engine: the diagnostic's message and hint, and the legacy
+    /// message too, which is otherwise left as it was (a message with no secret value in it is unchanged).</summary>
+    public static NodeResult MaskSecrets(NodeResult result, RunSecrets? secrets)
+    {
+        if (secrets is null || result.Error is not { } error)
+        {
+            return result;
+        }
+
+        var masked = NativeStatementRedactor.MaskSecrets(error.Message, secrets);
+        return result with
+        {
+            Error = masked == error.Message ? error : error with { Message = masked },
+            Diagnostic = result.Diagnostic is not { } d ? null : d with
+            {
+                Message = NativeStatementRedactor.MaskSecrets(d.Message, secrets),
+                Hint = d.Hint is null ? null : NativeStatementRedactor.MaskSecrets(d.Hint, secrets),
+            },
+        };
+    }
+
+    /// <summary>Null for a node that did not fail.</summary>
+    public static Diagnostic? ToContract(NodeResult? result)
+    {
+        if (result is not { Status: NodeStatus.Failed, Error: { } error })
+        {
+            return null;
+        }
+
+        var d = result.Diagnostic ?? new NodeDiagnostic(error.Message, error.Hint, error.File, error.Line, error.Range);
+        return new Diagnostic(error.Code, d.Message, d.File, d.Line, d.Hint)
+        {
+            Location = d.File is { } file && d.Range is not null ? new DiagnosticLocation(file, ToRange(d.Range)) : null,
+            NodeId = result.Id.Value,
+            Fingerprint = result.ErrorFingerprint,
+            Retryable = d.Retryable ?? FailureRetryability.For(error.Code, result.ErrorClass),
+            DocsUrl = ErrorDocs.UrlFor(error.Code),
+        };
+    }
+
+    private static DiagnosticRange? ToRange(PzSpan? span) => span is { } s
+        ? new DiagnosticRange(new DiagnosticPosition(s.Start.Line, s.Start.Col), new DiagnosticPosition(s.End.Line, s.End.Col))
+        : null;
+}

@@ -191,7 +191,8 @@ public class FailureClassTests
 
             var text = File.ReadAllText(paths.RunResultsPath);
             var compact = text.ReplaceLineEndings("").Replace(" ", "");
-            Assert.Contains($"\"error\":{{\"code\":\"PZ0501\",\"message\":\"boom\",\"class\":\"io\",\"fingerprint\":\"{failed.ErrorFingerprint}\"}}",
+            // The structured diagnostic follows the fingerprint (additive).
+            Assert.Contains($"\"error\":{{\"code\":\"PZ0501\",\"message\":\"boom\",\"class\":\"io\",\"fingerprint\":\"{failed.ErrorFingerprint}\",\"diagnostic\":{{\"code\":\"PZ0501\",\"message\":\"boom\"",
                 compact, StringComparison.Ordinal);
             Assert.Contains("\"error\":null", compact, StringComparison.Ordinal);
 
