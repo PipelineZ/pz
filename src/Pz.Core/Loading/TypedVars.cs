@@ -123,9 +123,8 @@ public static class TypedVars
             var decl = decls[index];
             if (!TryCoerce(raw, type, out var value))
             {
-                errors.Add(new PzError(PzErrorCode.VarTypeInvalid, Shown(decl, name)
-                        ? $"--vars: '{name}' must be a {type} (got '{raw}')."
-                        : $"--vars: '{name}' must be a {type}.",
+                // The value passed is never echoed: a platform may pass secrets through --vars.
+                errors.Add(new PzError(PzErrorCode.VarTypeInvalid, $"--vars: '{name}' must be a {type}.",
                     null, null, $"pass {name} as a {type}, e.g. {{\"{name}\": {Example(type)}}}"));
                 continue;
             }
@@ -133,7 +132,7 @@ public static class TypedVars
             if (decl.Options.Count > 0 && !decl.Options.Contains(value))
             {
                 errors.Add(new PzError(PzErrorCode.VarTypeInvalid, Shown(decl, name)
-                        ? $"--vars: '{name}' must be one of {string.Join(", ", decl.Options)} (got '{raw}')."
+                        ? $"--vars: '{name}' must be one of {string.Join(", ", decl.Options)}."
                         : $"--vars: '{name}' must be one of its declared options.", null, null,
                     $"pick one of the options declared for {name} in project.yml"));
                 continue;
