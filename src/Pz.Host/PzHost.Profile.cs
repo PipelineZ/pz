@@ -22,10 +22,11 @@ public sealed record ProfileQuery(string Run, string Node, string? Column = null
     /// <summary>Removes every cell value: the caller could not work out which columns to withhold.</summary>
     public bool CountsOnly { get; init; }
 
-    /// <summary>For an AI actor: also withhold the columns the node marked when the run recorded the profile
-    /// (<see cref="NodeProfile.Marked"/>); a profile that recorded none (written before pz 0.30.0) or a recomputed
-    /// one is answered with counts only.</summary>
-    public bool WithholdRecordedMarks { get; init; }
+    /// <summary>Also withhold what the project marked when the run recorded the profile, for this actor:
+    /// <see cref="NodeProfile.Marked"/> for an AI actor, <see cref="NodeProfile.MarkedRedacted"/> for a human. A
+    /// profile that recorded none (written before pz 0.30.0) or a recomputed one is answered with counts only. Null
+    /// skips this.</summary>
+    public Pz.Engine.Preview.ActorKind? RecordedMarksFor { get; init; }
 
     /// <summary>The nodes (names and labels) of the project as it compiles now, or null to skip the check. A node the
     /// run recorded that is no longer in it is answered with counts only: its current marks are unknown.</summary>
@@ -78,8 +79,11 @@ public sealed partial class PzHost
             }
 
             // Stored data is masked by the union of what was marked then and what is marked now; unknown is counts only.
-            var recorded = query.WithholdRecordedMarks && !recomputed ? profile.Marked : null;
-            var unknown = (query.WithholdRecordedMarks && recorded is null)
+            var recorded = recomputed ? null
+                : query.RecordedMarksFor == Pz.Engine.Preview.ActorKind.Ai ? profile.Marked
+                : query.RecordedMarksFor == Pz.Engine.Preview.ActorKind.Human ? profile.MarkedRedacted
+                : null;
+            var unknown = (query.RecordedMarksFor is not null && recorded is null)
                 || (query.CurrentNodes is { } current
                     && !current.Contains(node.Name, StringComparer.Ordinal)
                     && !(node.Label is { } recordedLabel && current.Contains(recordedLabel, StringComparer.Ordinal)));
@@ -171,7 +175,7 @@ public sealed partial class PzHost
                 }
 
                 return (
-                    [.. project.Dag.Nodes.SelectMany(n => Pz.Engine.Preview.PreviewTarget.MarksOf(n, actor))],
+                    Pz.Engine.Preview.ProjectMarks.Of(project.Project, project.Dag).For(actor),
                     [.. project.Dag.Nodes.SelectMany(n => n.Label is { } label ? new[] { n.Name, label } : [n.Name])]);
             }
         }

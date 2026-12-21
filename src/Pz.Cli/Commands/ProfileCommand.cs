@@ -95,6 +95,7 @@ internal static class ProfileCommand
                 Withhold = marks,
                 CountsOnly = marks is null,
                 CurrentNodes = nodes,
+                RecordedMarksFor = Pz.Engine.Preview.ActorKind.Human,
             },
             ct);
         if (result.Value is not { } report)

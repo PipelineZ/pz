@@ -235,7 +235,7 @@ internal static partial class DataTools
                     Policy = AgentPolicy(projectDir, pz),
                     Withhold = withhold,
                     CountsOnly = pii is null,
-                    WithholdRecordedMarks = true,
+                    RecordedMarksFor = Pz.Engine.Preview.ActorKind.Ai,
                     CurrentNodes = currentNodes,
                 }, ct)
                 .ConfigureAwait(false);
@@ -354,7 +354,7 @@ internal static partial class DataTools
             var session = ProjectPhases.Open(pz, projectDir);
             var (compiled, _) = ProjectPhases.Compile(session, anchor: false);
             return (
-                [.. compiled.Dag.Nodes.SelectMany(n => Pz.Engine.Preview.PreviewTarget.MarksOf(n, Pz.Engine.Preview.ActorKind.Ai))],
+                [.. Pz.Engine.Preview.ProjectMarks.Of(compiled.Project, compiled.Dag).All],
                 [.. compiled.Dag.Nodes.SelectMany(n => n.Label is { } label ? new[] { n.Name, label } : [n.Name])]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)

@@ -55,17 +55,6 @@ internal static partial class RunSecretSet
 
     /// <summary>Any column marked <c>redact</c> or <c>pii</c>: on a read (YAML or a <c>source(..., columns:)</c>
     /// call, both on the DAG's SourceLoad nodes), on an entity, or on a pipeline (ephemeral ones have no node).</summary>
-    /// <summary>Every column name marked <c>redact</c> or <c>pii</c> anywhere in the project: on any DAG node, any
-    /// pipeline (ephemeral ones included, which have no node), any entity or read. Masking keys on the name across the
-    /// whole project, since a marked column can pass through a pipeline that does not mark it again.</summary>
-    internal static List<string> MarkedNames(PzProject project, CompiledDag dag) =>
-    [
-        .. dag.Nodes.SelectMany(n => Pz.Engine.Preview.PreviewTarget.MarksOf(n, Pz.Engine.Preview.ActorKind.Ai)),
-        .. project.Pipelines.SelectMany(p => p.RedactedColumns.Concat(p.ColumnIntents.Where(c => c.Pii).Select(c => c.Name))),
-        .. project.Connections.SelectMany(c => c.EntityIntents.Values.SelectMany(e => e.Columns.Where(col => col.Pii).Select(col => col.Name))),
-        .. project.Connections.SelectMany(c => c.Datasets.SelectMany(d => d.RedactedColumns.Concat(IntentRules.PiiColumns(c, d)))),
-    ];
-
     internal static bool MarksSensitiveColumns(PzProject project, CompiledDag dag) =>
         project.Pipelines.Any(p => p.RedactedColumns.Count > 0 || p.ColumnIntents.Any(c => c.Pii)) ||
         project.Connections.Any(c =>

@@ -33,6 +33,9 @@ public sealed record NodeProfile
     /// withholds what was marked then as well as what is marked now. Null in a profile written before pz 0.30.0: a
     /// reader that needs it then shows counts only.</summary>
     [JsonPropertyName("marked")] public IReadOnlyList<string>? Marked { get; init; }
+    /// <summary>The part of <see cref="Marked"/> marked <c>redact: true</c>: what a human reader withholds. Null in a
+    /// profile written before pz 0.30.0.</summary>
+    [JsonPropertyName("markedRedacted")] public IReadOnlyList<string>? MarkedRedacted { get; init; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
 
     /// <summary>This profile with every cell value removed (min, max, median, mean, frequent values): counts, null counts
@@ -226,6 +229,17 @@ public static class NodeProfileJson
         {
             json.WriteStartArray("marked");
             foreach (var name in marked)
+            {
+                json.WriteStringValue(name);
+            }
+
+            json.WriteEndArray();
+        }
+
+        if (profile.MarkedRedacted is { } markedRedacted)
+        {
+            json.WriteStartArray("markedRedacted");
+            foreach (var name in markedRedacted)
             {
                 json.WriteStringValue(name);
             }

@@ -118,6 +118,28 @@ public class ProfileToolTests
     }
 
     [Fact]
+    public async Task A_column_redacted_only_on_an_ephemeral_upstream_is_never_recorded_with_its_values()
+    {
+        using var p = new TempProject();
+        p.WritePipeline("base", "select id, amount from {{ source('raw', 'orders') }}\n");
+        Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
+        File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "base.yml"),
+            "pipeline: base\nmaterialization: ephemeral\ncolumns:\n  - name: amount\n    redact: true\n");
+        p.WritePipeline("stg_orders", "select id, amount from {{ ref('base') }}\n");
+        Sidecar(p, "profile: full\n");
+        await RunProjectAsync(p);
+
+        var recorded = Directory.EnumerateFiles(Path.Combine(p.Dir, ".pz"), "run_results.json", SearchOption.AllDirectories)
+            .Select(File.ReadAllText).Single();
+        var node = JsonDocument.Parse(recorded).RootElement.GetProperty("nodes").EnumerateArray()
+            .Single(n => n.GetProperty("name").GetString() == "stg_orders");
+        var amount = node.GetProperty("profile").GetProperty("columns").EnumerateArray()
+            .Single(c => c.GetProperty("name").GetString() == "amount");
+        Assert.False(amount.TryGetProperty("min", out _));
+        Assert.Equal("redacted", amount.GetProperty("withheld").GetString());
+    }
+
+    [Fact]
     public async Task A_profile_that_recorded_no_marks_is_answered_with_counts_only()
     {
         using var p = new TempProject();

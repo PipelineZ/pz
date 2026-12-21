@@ -60,6 +60,11 @@
         "observed_schema": {
           "type": "object",
           "properties": {
+            "markedRedacted": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "The part of marked that is redact: true (pz 0.30.0): what a human reader withholds. A profile without it is shown with counts only."
+            },
             "columns": { "type": "array", "items": { "type": "object", "required": ["name", "type"], "properties": { "name": { "type": "string" }, "type": { "type": "string" } } } },
             "hintsHash": { "type": "string" }
           }
