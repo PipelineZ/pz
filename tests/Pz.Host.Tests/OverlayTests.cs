@@ -180,7 +180,7 @@ public sealed class OverlayTests : IDisposable
 
         var run = await session.RunAsync(new RunRequest { All = true }, null, CancellationToken.None);
         Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(run.Errors).Code);
-        var retry = await session.PlanRetryAsync(new RetryOptions(), CancellationToken.None);
+        var retry = await session.PlanRetryAsync(new RetryOptions(FullRefresh: false), CancellationToken.None);
         Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(retry.Errors).Code);
         var connect = await session.ValidateAsync(new ValidateOptions(Connect: true), CancellationToken.None);
         Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(connect.Errors).Code);
