@@ -1,10 +1,12 @@
 [Experimental] sealed class Pz.Host.AnalyzeOptions : System.IEquatable<Pz.Host.AnalyzeOptions>
   System.Boolean Equals(Pz.Host.AnalyzeOptions other)
-  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment, ref Pz.Host.EnvPolicy Env, ref System.String RunId, ref System.DateTimeOffset? RenderTime, ref System.Boolean BindSchemas, ref System.Boolean PartialOnCompileError)
-  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment = null, Pz.Host.EnvPolicy Env = Strict, System.String RunId = "analysis", System.DateTimeOffset? RenderTime = null, System.Boolean BindSchemas = false, System.Boolean PartialOnCompileError = false)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment, ref Pz.Host.EnvPolicy Env, ref System.String RunId, ref System.DateTimeOffset? RenderTime, ref System.Boolean BindSchemas, ref System.Boolean PartialOnCompileError, ref Pz.Host.ProjectOverlay Overlay, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides)
+  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment = null, Pz.Host.EnvPolicy Env = Strict, System.String RunId = "analysis", System.DateTimeOffset? RenderTime = null, System.Boolean BindSchemas = false, System.Boolean PartialOnCompileError = false, Pz.Host.ProjectOverlay Overlay = null, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides = null)
   property Pz.Host.EnvPolicy Env { get; init; }
+  property Pz.Host.ProjectOverlay Overlay { get; init; }
   property System.Boolean BindSchemas { get; init; }
   property System.Boolean PartialOnCompileError { get; init; }
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides { get; init; }
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment { get; init; }
   property System.DateTimeOffset? RenderTime { get; init; }
   property System.String RunId { get; init; }
@@ -21,6 +23,31 @@
   System.Void Deconstruct(ref System.Boolean Anchor)
   ctor(System.Boolean Anchor = false)
   property System.Boolean Anchor { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.CompileSqlOptions : System.IEquatable<Pz.Host.CompileSqlOptions>
+  System.Boolean Equals(Pz.Host.CompileSqlOptions other)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<System.String> Nodes, ref Pz.Host.ProjectOverlay Overlay, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides)
+  ctor(System.Collections.Generic.IReadOnlyList<System.String> Nodes = null, Pz.Host.ProjectOverlay Overlay = null, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides = null)
+  property Pz.Host.ProjectOverlay Overlay { get; init; }
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Nodes { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.CompiledNodeSql : System.IEquatable<Pz.Host.CompiledNodeSql>
+  System.Boolean Equals(Pz.Host.CompiledNodeSql other)
+  System.Void Deconstruct(ref System.String Id, ref System.String Name, ref System.String Label, ref System.String Kind, ref System.String File, ref System.String Sql, ref System.Boolean Verbatim, ref System.String Note)
+  ctor(System.String Id, System.String Name, System.String Label, System.String Kind, System.String File, System.String Sql, System.Boolean Verbatim, System.String Note)
+  property System.Boolean Verbatim { get; init; }
+  property System.String File { get; init; }
+  property System.String Id { get; init; }
+  property System.String Kind { get; init; }
+  property System.String Label { get; init; }
+  property System.String Name { get; init; }
+  property System.String Note { get; init; }
+  property System.String Sql { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
@@ -212,15 +239,25 @@ sealed class Pz.Host.LineageBuilder.Built : System.IEquatable<Pz.Host.LineageBui
   virtual System.String ToString()
 [Experimental] sealed class Pz.Host.OpenOptions : System.IEquatable<Pz.Host.OpenOptions>
   System.Boolean Equals(Pz.Host.OpenOptions other)
-  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides, ref System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError, ref System.Action<Pz.Host.HostMessage> OnMessage, ref System.String StateUrl, ref System.Boolean RecordPhases, ref System.String Environment, ref Pz.Core.Policy.PolicyActor? Actor)
-  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides = null, System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError = null, System.Action<Pz.Host.HostMessage> OnMessage = null, System.String StateUrl = null, System.Boolean RecordPhases = false, System.String Environment = null, Pz.Core.Policy.PolicyActor? Actor = null)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides, ref System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError, ref System.Action<Pz.Host.HostMessage> OnMessage, ref System.String StateUrl, ref System.Boolean RecordPhases, ref System.String Environment, ref Pz.Core.Policy.PolicyActor? Actor, ref Pz.Host.ProjectOverlay Overlay)
+  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides = null, System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError = null, System.Action<Pz.Host.HostMessage> OnMessage = null, System.String StateUrl = null, System.Boolean RecordPhases = false, System.String Environment = null, Pz.Core.Policy.PolicyActor? Actor = null, Pz.Host.ProjectOverlay Overlay = null)
   property Pz.Core.Policy.PolicyActor? Actor { get; init; }
+  property Pz.Host.ProjectOverlay Overlay { get; init; }
   property System.Action<Pz.Host.HostMessage> OnMessage { get; init; }
   property System.Boolean RecordPhases { get; init; }
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> VarOverrides { get; init; }
   property System.Func<Pz.Core.Validation.PzError, Pz.Core.Validation.PzError> RewriteLoadError { get; init; }
   property System.String Environment { get; init; }
   property System.String StateUrl { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+[Experimental] sealed class Pz.Host.OverlayFile : System.IEquatable<Pz.Host.OverlayFile>
+  System.Boolean Equals(Pz.Host.OverlayFile other)
+  System.Void Deconstruct(ref System.String Path, ref System.String Content)
+  ctor(System.String Path, System.String Content)
+  property System.String Content { get; init; }
+  property System.String Path { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
@@ -375,6 +412,20 @@ sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+[Experimental] sealed class Pz.Host.ProjectOverlay : System.IEquatable<Pz.Host.ProjectOverlay>
+  Pz.Core.Validation.PzError Validate()
+  System.Boolean Equals(Pz.Host.ProjectOverlay other)
+  System.IDisposable Enter(System.String projectDir)
+  System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Pz.Host.OverlayFile> Files)
+  ctor(System.Collections.Generic.IReadOnlyList<Pz.Host.OverlayFile> Files)
+  property System.Collections.Generic.IReadOnlyList<Pz.Host.OverlayFile> Files { get; init; }
+  static Pz.Host.HostResult<Pz.Host.ProjectOverlay> Parse(System.String json)
+  static field System.Int32 MaxFileBytes
+  static field System.Int32 MaxFiles
+  static field System.Int64 MaxTotalBytes
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 [Experimental] sealed class Pz.Host.ProjectSession : System.IAsyncDisposable
   Pz.Core.Model.PzProject Anchored(Pz.Core.Model.PzProject project)
   Pz.Host.HostResult<Pz.Host.CompiledProject> Compile(Pz.Host.CompileOptions options = null)
@@ -387,6 +438,7 @@ sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy
   System.Void WritePlan(Pz.Host.PlanReport report)
   property Pz.Core.Model.PzProject Project { get; }
   property Pz.Host.Policy.PolicyScope Policy { get; }
+  property System.Boolean IsOverlay { get; }
   property System.String ProjectDir { get; }
   static Pz.Core.Model.PzProject AnchorTo(Pz.Core.Model.PzProject project, System.String projectDir)
   static System.Collections.Generic.Dictionary<System.String, System.String> SnapshotEnvironment()
@@ -400,7 +452,9 @@ sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy
   Pz.Host.HostResult<Pz.Host.ProjectSession> Open(System.String projectDir, Pz.Host.OpenOptions options = null)
   Pz.Host.HostResult<Pz.Host.ScaffoldOutcome> Scaffold(System.String name, System.String workingDir, System.String templateId)
   Pz.Host.HostResult<System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>> PipelineSql(System.String projectDir)
+  Pz.Host.HostResult<System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>> PipelineSql(System.String projectDir, Pz.Host.ProjectOverlay overlay)
   Pz.Host.HostResult<System.Collections.Generic.IReadOnlyList<Pz.Contracts.RunSummary>> ListRuns(Pz.Engine.Artifacts.IRunArtifactStore store, System.Int32? limit)
+  Pz.Host.HostResult<System.Collections.Generic.IReadOnlyList<Pz.Host.CompiledNodeSql>> CompileSql(System.String projectDir, Pz.Host.CompileSqlOptions options = null)
   Pz.Host.StateStores OpenReadyState(Pz.Core.Model.PzProject project, System.String projectDir)
   Pz.Host.StateStores OpenState(Pz.Core.Model.PzProject project, System.String projectDir, System.String runId = null, System.Threading.CancellationToken ct = null)
   Pz.Host.StateStores OpenState(Pz.Core.Model.StateConfig state, System.String projectName, System.Collections.Generic.IReadOnlyList<Pz.Core.Model.ConnectionDef> connections, System.String projectDir, System.String runId = null, System.Threading.CancellationToken ct = null)
