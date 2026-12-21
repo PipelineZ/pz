@@ -122,6 +122,8 @@ public sealed class KindDispatchingExecutor(
             return result;
         }
 
+        // Profile cells are row values, like a check's samples: a run secret among them is masked.
+        profile = NodeDiagnostics.MaskSecrets(profile, ctx.Secrets);
         ctx.Events.SafeProfileComputed(node, profile);
         return result with { Profile = profile };
     }
@@ -220,6 +222,10 @@ public sealed class KindDispatchingExecutor(
                 // native-path usage). RetryScheduled's `reason` reaches NDJSON/console verbatim, so it
                 // must never carry an unsanitized message through to those sinks.
                 var reason = NativeStatementRedactor.SanitizeEngineMessage(ex.Message);
+                if (ctx.Secrets is { } secrets)
+                {
+                    reason = NativeStatementRedactor.MaskSecrets(reason, secrets);
+                }
                 ctx.Events.SafeRetryScheduled(node, attempt, policy.MaxAttempts, delayDuration, reason);
                 nodeSpan?.AddEvent(new ActivityEvent("retry_scheduled", tags: new ActivityTagsCollection
                 {

@@ -42,7 +42,7 @@ public sealed class AnalyzeTests : IDisposable
             "vars:\n  region:\n    type: string\n    default: eu\n    description: Sales region\n    options: [eu, us]\n" +
             "  batch:\n    type: integer\n    default: ${BATCH}\n  api_token: tok-literal-value\n  plain: 3\n");
 
-        var result = new PzHost().Analyze(dir, new AnalyzeOptions(Environment: new Dictionary<string, string> { ["BATCH"] = "500" }));
+        var result = new PzHost().Analyze(dir, new AnalyzeOptions(Environment: new Dictionary<string, string> { ["BATCH"] = "48213" }));
 
         Assert.True(result.Ok, string.Join("; ", result.Errors.Select(e => e.Message)));
         var vars = result.Value!.Vars!.ToDictionary(v => v.Name);
@@ -55,7 +55,7 @@ public sealed class AnalyzeTests : IDisposable
         Assert.Null(vars["api_token"].Default);
         Assert.Equal("3", vars["plain"].Default!.ToJsonString());
         var json = System.Text.Json.JsonSerializer.Serialize(result.Value);
-        Assert.DoesNotContain("500", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("48213", json, StringComparison.Ordinal);
         Assert.DoesNotContain("tok-literal-value", json, StringComparison.Ordinal);
     }
 

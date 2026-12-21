@@ -39,6 +39,28 @@ public static class NodeDiagnostics
         };
     }
 
+    /// <summary>A profile's cell values (min, max, median, frequent values) with every run secret masked: they are row
+    /// values, and reach run_results.json and the profile_computed event.</summary>
+    public static Pz.Contracts.NodeProfile MaskSecrets(Pz.Contracts.NodeProfile profile, RunSecrets? secrets)
+    {
+        if (secrets is null)
+        {
+            return profile;
+        }
+
+        string? Mask(string? text) => text is null ? null : NativeStatementRedactor.MaskSecrets(text, secrets);
+        return profile with
+        {
+            Columns = [.. profile.Columns.Select(c => c with
+            {
+                Min = Mask(c.Min),
+                Max = Mask(c.Max),
+                P50 = Mask(c.P50),
+                TopK = c.TopK is null ? null : [.. c.TopK.Select(t => t with { Value = Mask(t.Value)! })],
+            })],
+        };
+    }
+
     /// <summary>Null for a node that did not fail.</summary>
     public static Diagnostic? ToContract(NodeResult? result)
     {
