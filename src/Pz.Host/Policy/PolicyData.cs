@@ -13,8 +13,8 @@ internal static class PolicyData
     internal static IReadOnlyList<string>? Hidden(PolicyScope? policy) =>
         policy?.Rules is { HideColumns.Count: > 0 } rules ? rules.HideColumns : null;
 
-    /// <summary>The <c>hide_columns</c> globs of the scope's environment for both actors together, for what a run
-    /// records once and anyone may read later (a failing check's sample).</summary>
+    /// <summary>The <c>hide_columns</c> globs of every environment for both actors together, for what a run records once
+    /// and anyone may read later (a failing check's sample).</summary>
     internal static IReadOnlyList<string> HiddenForAnyActor(PolicyScope? policy)
     {
         var globs = new List<string>();
@@ -23,7 +23,9 @@ internal static class PolicyData
             globs.AddRange(own.HideColumns);
         }
 
-        if (policy?.File?.Environments.TryGetValue(policy.Environment, out var environment) == true)
+        // Every environment's rules, not only the one this run resolved: a name policy.yml does not list falls back to
+        // `default`, and a sample recorded now may be read later under another environment.
+        foreach (var environment in policy?.File?.Environments.Values ?? [])
         {
             globs.AddRange(environment.Human?.HideColumns ?? []);
             globs.AddRange(environment.Agent?.HideColumns ?? []);

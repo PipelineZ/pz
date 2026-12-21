@@ -164,7 +164,7 @@ public sealed class OverlayTests : IDisposable
     }
 
     [Fact]
-    public async Task An_overlay_session_compiles_and_plans_but_refuses_to_run_write_or_connect()
+    public async Task An_overlay_session_compiles_and_validates_but_refuses_to_plan_run_write_or_connect()
     {
         var dir = Sample();
         var before = Tree(dir);
@@ -184,6 +184,12 @@ public sealed class OverlayTests : IDisposable
         Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(retry.Errors).Code);
         var connect = await session.ValidateAsync(new ValidateOptions(Connect: true), CancellationToken.None);
         Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(connect.Errors).Code);
+        var plan = await session.PlanAsync(new PlanOptions(All: true), CancellationToken.None);
+        Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(plan.Errors).Code);
+        var validated = await session.ValidateAsync(new ValidateOptions(), CancellationToken.None);
+        Assert.True(validated.Ok, string.Join("; ", validated.Errors));
+        Assert.Contains(validated.Messages, m => m.Text == ProjectSession.OverlayConnectorNotice);
+        Assert.Equal(0, validated.Value!.ConnectionsChecked);
         Assert.Throws<InvalidOperationException>(() => session.WriteManifest(compiled.Value, compiled.Value.Dag.Nodes));
 
         Assert.Equal(before, Tree(dir));

@@ -114,7 +114,7 @@ internal static class PreviewFresh
             // deleted, rather than under <project>/.pz/runs/<id>, which would leave a trace.
             var (registry, host) = await new PzHost().OpenRegistryAsync(
                 project, projectDir, new RegistryOptions(
-                    ConnectorLog: (_, _, message) => notice(secrets is null ? message : NativeStatementRedactor.MaskSecrets(message, secrets)),
+                    ConnectorLog: (_, _, message) => notice(secrets is null ? ConnectorLogRelay.WithheldLine : NativeStatementRedactor.MaskSecrets(message, secrets)),
                     OnMessage: onMessage), ct);
             await using var connectorHost = host;
 

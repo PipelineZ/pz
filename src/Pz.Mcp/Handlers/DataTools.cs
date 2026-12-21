@@ -219,17 +219,22 @@ internal static partial class DataTools
         {
             var project = ProjectPhases.Load(projectDir);
             var store = pz.OpenReadyState(project, projectDir).Artifacts;
-            // An AI actor is shown no cell value of a pii column (any node's: the safe side) or a hidden one.
-            IReadOnlyCollection<string> pii =
+            // An AI actor is shown no cell value of a pii column (any node's: the safe side) or a hidden one. pii can be
+            // declared at a source() call site, which only the compiled DAG carries; a project that does not compile
+            // right now shows counts only.
+            var pii = CompiledMarks(pz, projectDir);
+            IReadOnlyCollection<string> withhold =
             [
                 .. project.Pipelines.SelectMany(p => p.ColumnIntents.Where(c => c.Pii).Select(c => c.Name)),
                 .. project.Connections.SelectMany(c => c.Datasets.SelectMany(d => Pz.Core.Model.IntentRules.PiiColumns(c, d))),
+                .. pii ?? [],
             ];
             var report = await pz.ReadProfileAsync(store,
                 new ProfileQuery(runId ?? "latest", node, column, history ?? 0, CountsOnlyWhenRedacted: true)
                 {
                     Policy = AgentPolicy(projectDir, pz),
-                    Withhold = pii,
+                    Withhold = withhold,
+                    CountsOnly = pii is null,
                 }, ct)
                 .ConfigureAwait(false);
             if (report.Value is not { } value)
@@ -336,4 +341,20 @@ internal static partial class DataTools
     private static PzError StagingOptions(string rule) =>
         new(PzErrorCode.StagingQueryOptionsInvalid, $"pz_staging_query: {rule}.", null, null,
             "pass one SELECT over the run's tables, named staging.<name>; `select * from duckdb_tables()` lists them");
+
+    /// <summary>Every column any compiled node marks redacted or pii, or null when the project does not compile.</summary>
+    private static List<string>? CompiledMarks(PzHost pz, string projectDir)
+    {
+        try
+        {
+            // Not disposed, as PolicyTools does not: under `pz serve` the session belongs to the cache.
+            var session = ProjectPhases.Open(pz, projectDir);
+            var (compiled, _) = ProjectPhases.Compile(session, anchor: false);
+            return [.. compiled.Dag.Nodes.SelectMany(n => Pz.Engine.Preview.PreviewTarget.MarksOf(n, Pz.Engine.Preview.ActorKind.Ai))];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
 }

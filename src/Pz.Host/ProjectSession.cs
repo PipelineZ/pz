@@ -278,21 +278,29 @@ public sealed class ProjectSession : IAsyncDisposable
             // it -- silently, which is exactly how drift detection would be lost on a call-site contract.
             var project = compiled.Project with { Connections = dag.Connections };
 
-            await using var lease = await _host.OpenRegistryAsync(
+            // Unsaved buffers never reach connector code: under an overlay no connector is opened, so tier 3 (the
+            // connectors' own config checks) is skipped and only the saved project gets it.
+            await using var lease = IsOverlay ? null : await _host.OpenRegistryAsync(
                 project, ProjectDir,
                 new RegistryOptions(NoLockCheck: options.NoLockCheck, OnMessage: m => Deliver(messages, m)), ct)
                 .ConfigureAwait(false);
-            var registry = lease.Registry;
 
             // Tier 3: connector connection/dataset config schemas + cross-field ValidateAsync, as the user
             // wrote them (pre-base_dir-injection).
-            var tier3Warnings = new List<PzWarning>();
-            var tier3Errors = await ConnectorConfigValidator.ValidateAsync(
-                project, registry, ct, tier3Warnings, Anchored(project)).ConfigureAwait(false);
-            DeliverWarnings(messages, tier3Warnings);
-            if (tier3Errors.Count > 0)
+            if (lease is not null)
             {
-                return Failed<ValidationReport>(tier3Errors, messages);
+                var tier3Warnings = new List<PzWarning>();
+                var tier3Errors = await ConnectorConfigValidator.ValidateAsync(
+                    project, lease.Registry, ct, tier3Warnings, Anchored(project)).ConfigureAwait(false);
+                DeliverWarnings(messages, tier3Warnings);
+                if (tier3Errors.Count > 0)
+                {
+                    return Failed<ValidationReport>(tier3Errors, messages);
+                }
+            }
+            else
+            {
+                Deliver(messages, new HostMessage(HostMessageKind.Notice, OverlayConnectorNotice));
             }
 
             // Tier 4: SQL dry-compile against contract-derived empty tables (throwaway DuckDB session).
@@ -313,7 +321,7 @@ public sealed class ProjectSession : IAsyncDisposable
 
             if (options.Connect)
             {
-                var connectivity = await ConnectivityValidator.RunAsync(Anchored(project), registry, ct)
+                var connectivity = await ConnectivityValidator.RunAsync(Anchored(project), lease!.Registry, ct)
                     .ConfigureAwait(false);
                 if (options.WriteSchemaCache)
                 {
@@ -333,7 +341,7 @@ public sealed class ProjectSession : IAsyncDisposable
 
             // One count per CONNECTION, not per direction: a connector that reads and writes (postgres,
             // localfiles) would otherwise report every connection twice.
-            var connectionsChecked = project.Connections.Count(
+            var connectionsChecked = lease is not { Registry: var registry } ? 0 : project.Connections.Count(
                 c => registry.TryGetSource(c.Connector, out _) || registry.TryGetSink(c.Connector, out _));
             return new HostResult<ValidationReport>(
                 new ValidationReport(project.Pipelines.Count, connectionsChecked, dry.UndeclaredDatasets), [], messages);
@@ -347,9 +355,19 @@ public sealed class ProjectSession : IAsyncDisposable
     /// <summary>What `pz plan` shows: the per-node edge strategy the engine would use, planned over the
     /// anchored project and the same effective set `pz run` with this selection would execute. Writes
     /// nothing; <see cref="WritePlan"/> persists it.</summary>
+    /// <summary>The notice an overlay validation gives in place of the connectors' own config checks.</summary>
+    public const string OverlayConnectorNotice =
+        "connector settings are checked on save: unsaved editor text is never handed to a connector";
+
     public async Task<HostResult<PlanReport>> PlanAsync(PlanOptions options, CancellationToken ct)
     {
         var messages = new List<HostMessage>();
+        // Planning opens every connector with its connection settings: buffers never reach connector code.
+        if (IsOverlay)
+        {
+            return Failed<PlanReport>([OverlayPosture.Refused("planning")], messages);
+        }
+
         try
         {
             var (compiled, compileMessages, errors, fatal) = CompileCore(anchor: true);

@@ -7,12 +7,25 @@ namespace Pz.Cli.Tests;
 
 public sealed class ConnectorLogRelayTests
 {
+    private static readonly RunSecrets NoSecrets = RunSecrets.Create([], maskAllLiterals: false);
+
+    [Fact]
+    public void A_line_is_withheld_whole_when_the_runs_secrets_are_not_known()
+    {
+        var notes = new List<string>();
+        var relay = new ConnectorLogRelay(notes.Add, null);
+
+        relay.Log("erp", "error", "cannot connect with Password=hunter2");
+
+        Assert.Equal([$"erp: [error] {ConnectorLogRelay.WithheldLine}"], notes);
+    }
+
     [Fact]
     public async Task Every_line_becomes_an_event_and_only_warn_and_above_is_said_to_the_person_watching()
     {
         var notes = new List<string>();
         var bus = new RunEventBus();
-        var relay = new ConnectorLogRelay(notes.Add, null) { Events = new RunEventPublisher(bus, "run-1", TimeProvider.System) };
+        var relay = new ConnectorLogRelay(notes.Add, NoSecrets) { Events = new RunEventPublisher(bus, "run-1", TimeProvider.System) };
 
         relay.Log("erp", "info", "connected");
         relay.Log("erp", "warn", "TLS verification is off");
@@ -29,7 +42,7 @@ public sealed class ConnectorLogRelayTests
     {
         var notes = new List<string>();
         var bus = new RunEventBus();
-        var relay = new ConnectorLogRelay(notes.Add, null) { Events = new RunEventPublisher(bus, "run-1", TimeProvider.System) };
+        var relay = new ConnectorLogRelay(notes.Add, NoSecrets) { Events = new RunEventPublisher(bus, "run-1", TimeProvider.System) };
 
         relay.Log("erp", "warn", "TLS verification is off");
         relay.Log("erp", "warn", "TLS verification is off");
@@ -43,7 +56,7 @@ public sealed class ConnectorLogRelayTests
     public void A_level_this_build_does_not_know_is_said_rather_than_hidden()
     {
         var notes = new List<string>();
-        var relay = new ConnectorLogRelay(notes.Add, null);
+        var relay = new ConnectorLogRelay(notes.Add, NoSecrets);
 
         relay.Log("erp", "unknown", "something new");
 

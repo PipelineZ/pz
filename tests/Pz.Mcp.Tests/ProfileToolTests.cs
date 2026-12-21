@@ -65,6 +65,21 @@ public class ProfileToolTests
     }
 
     [Fact]
+    public async Task A_project_that_does_not_compile_now_is_answered_with_counts_only()
+    {
+        using var p = new TempProject();
+        Sidecar(p, "profile: full\n");
+        await RunProjectAsync(p);
+        p.WritePipeline("broken", "select * from {{ ref('no_such_pipeline') }}\n");
+
+        var result = JsonDocument.Parse(await Profile(p, "stg_orders")).RootElement.GetProperty("result");
+
+        Assert.True(result.GetProperty("counts_only").GetBoolean());
+        Assert.All(result.GetProperty("profile").GetProperty("columns").EnumerateArray(),
+            c => Assert.False(c.TryGetProperty("min", out _)));
+    }
+
+    [Fact]
     public async Task A_column_narrows_the_answer()
     {
         using var p = new TempProject();

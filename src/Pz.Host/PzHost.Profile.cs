@@ -18,6 +18,9 @@ public sealed record ProfileQuery(string Run, string Node, string? Column = null
     public Pz.Host.Policy.PolicyScope? Policy { get; init; }
 
     public IReadOnlyCollection<string>? Withhold { get; init; }
+
+    /// <summary>Removes every cell value: the caller could not work out which columns to withhold.</summary>
+    public bool CountsOnly { get; init; }
 }
 
 public sealed partial class PzHost
@@ -65,8 +68,8 @@ public sealed partial class PzHost
                     "then run again; or recompute from the retained staging with --recompute");
             }
 
-            var countsOnly = query.CountsOnlyWhenRedacted
-                && run.Nodes.Any(n => n.Profile is { } p && p.Columns.Any(c => c.Withheld is not null));
+            var countsOnly = query.CountsOnly || (query.CountsOnlyWhenRedacted
+                && run.Nodes.Any(n => n.Profile is { } p && p.Columns.Any(c => c.Withheld is not null)));
             if (countsOnly)
             {
                 profile = profile.WithoutCellValues();
