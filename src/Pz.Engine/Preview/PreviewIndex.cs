@@ -257,8 +257,8 @@ public static class PreviewIndex
                     "select coalesce(to_json(list(column_name))::varchar, '[]') from (describe select * from " +
                     $"staging.\"{quoted}\")", ct)
                     .ConfigureAwait(false);
-                using var names = JsonDocument.Parse(columns);
-                hidden.AddRange(names.RootElement.EnumerateArray().Select(c => c.GetString()!)
+                using var columnList = JsonDocument.Parse(columns);
+                hidden.AddRange(columnList.RootElement.EnumerateArray().Select(c => c.GetString()!)
                     .Where(c => ColumnHiding.IsHidden(hide, names, c)).Select(c => $"{node}.{c}"));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
