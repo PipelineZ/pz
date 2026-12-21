@@ -316,9 +316,9 @@ public sealed class OverlayTests : IDisposable
     {
         var dir = Sample();
         File.WriteAllText(Path.Combine(dir, "policy.yml"),
-            "environments:\n  dev:\n    human:\n      hide_columns: [\"orders.amount\"]\n");
+            "version: 1\nenvironments:\n  dev:\n    human:\n      hide_columns: [\"orders.amount\"]\n");
         var opened = new PzHost(new HostOptions { Environment = "dev" }).Open(dir, new OpenOptions(
-            Overlay: Overlay(("policy.yml", "environments:\n  dev:\n    human:\n      hide_columns: []\n"))));
+            Overlay: Overlay(("policy.yml", "version: 1\nenvironments:\n  dev:\n    human:\n      hide_columns: []\n"))));
 
         Assert.True(opened.Ok, string.Join("; ", opened.Errors));
         Assert.Contains("orders.amount", opened.Value!.Policy.Rules?.HideColumns ?? []);
@@ -340,17 +340,17 @@ public sealed class OverlayTests : IDisposable
     public void Compiled_sql_of_a_buffer_by_name_and_by_canonical_name()
     {
         var dir = Sample();
-        Environment.SetEnvironmentVariable("PZ_OVERLAY_TEST_SECRET", "hunter2");
+        Environment.SetEnvironmentVariable("OVERLAY_TEST_SECRET", "hunter2");
         try
         {
             var overlay = Overlay(("pipelines/stg_orders.sql",
-                "select id, '{{ env('PZ_OVERLAY_TEST_SECRET') }}' as k from {{ source('raw', 'orders') }}\n"));
+                "select id, '{{ env('OVERLAY_TEST_SECRET') }}' as k from {{ source('raw', 'orders') }}\n"));
             var result = new PzHost().CompileSql(dir, new CompileSqlOptions(["stg_orders", "raw.orders"], overlay));
 
             Assert.True(result.Ok, string.Join("; ", result.Errors.Select(e => e.Message)));
             var (pipeline, source) = (result.Value![0], result.Value[1]);
             Assert.Equal("pipeline", pipeline.Kind);
-            Assert.Contains("pzvar_PZ_OVERLAY_TEST_SECRET", pipeline.Sql, StringComparison.Ordinal);
+            Assert.Contains("pzvar_OVERLAY_TEST_SECRET", pipeline.Sql, StringComparison.Ordinal);
             Assert.DoesNotContain("hunter2", pipeline.Sql, StringComparison.Ordinal);
             Assert.Equal("pipelines/stg_orders.sql", pipeline.File);
             Assert.Equal("source_load", source.Kind);
@@ -360,7 +360,7 @@ public sealed class OverlayTests : IDisposable
         }
         finally
         {
-            Environment.SetEnvironmentVariable("PZ_OVERLAY_TEST_SECRET", null);
+            Environment.SetEnvironmentVariable("OVERLAY_TEST_SECRET", null);
         }
     }
 

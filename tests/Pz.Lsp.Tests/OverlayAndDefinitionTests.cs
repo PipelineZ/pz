@@ -8,6 +8,11 @@ public sealed class OverlayAndDefinitionTests
 {
     private const string Broken = "select * from {{ ref('missing_one') }}\n";
 
+    /// <summary>A buffer is clean when it has no error (a warning, such as an unused pipeline, may stay).</summary>
+    private static bool Clean(JsonArray d) => d.All(x => x!["severity"]?.GetValue<int>() != 1);
+
+    private static bool HasError(JsonArray d) => !Clean(d);
+
     private static Task<JsonObject> DiagnosticsOfAsync(LspHarness client, string uri, Func<JsonArray, bool> match) =>
         client.WaitNotificationAsync("textDocument/publishDiagnostics",
             p => p["uri"]!.GetValue<string>() == uri && match(p["diagnostics"]!.AsArray()));
@@ -20,17 +25,17 @@ public sealed class OverlayAndDefinitionTests
         await client.InitializeAsync(project.Root);
         var path = project.Path_("pipelines/a.sql");
         await client.OpenAsync(path, "select 1 as id\n");
-        await DiagnosticsOfAsync(client, project.Uri("pipelines/a.sql"), d => d.Count == 0);
+        await DiagnosticsOfAsync(client, project.Uri("pipelines/a.sql"), Clean);
 
         await client.ChangeAsync(path, Broken, 2);
-        await DiagnosticsOfAsync(client, project.Uri("pipelines/a.sql"), d => d.Count > 0);
+        await DiagnosticsOfAsync(client, project.Uri("pipelines/a.sql"), HasError);
         Assert.Equal("select 1 as id\n", project.Read("pipelines/a.sql"));
 
         await client.NotifyAsync("textDocument/didClose", new JsonObject
         {
             ["textDocument"] = new JsonObject { ["uri"] = project.Uri("pipelines/a.sql") },
         });
-        await DiagnosticsOfAsync(client, project.Uri("pipelines/a.sql"), d => d.Count == 0);
+        await DiagnosticsOfAsync(client, project.Uri("pipelines/a.sql"), Clean);
         Assert.Equal(0, await client.ShutdownAndExitAsync());
     }
 
@@ -41,11 +46,11 @@ public sealed class OverlayAndDefinitionTests
         await using var client = new LspHarness();
         await client.InitializeAsync(project.Root);
         await client.OpenAsync(project.Path_("pipelines/a.sql"), "select * from {{ ref('b') }}\n");
-        await DiagnosticsOfAsync(client, project.Uri("pipelines/a.sql"), d => d.Count > 0);
+        await DiagnosticsOfAsync(client, project.Uri("pipelines/a.sql"), HasError);
 
         // pipelines/b.sql exists only in the editor.
         await client.OpenAsync(project.Path_("pipelines/b.sql"), "select 1 as id\n");
-        await DiagnosticsOfAsync(client, project.Uri("pipelines/a.sql"), d => d.Count == 0);
+        await DiagnosticsOfAsync(client, project.Uri("pipelines/a.sql"), Clean);
         Assert.False(File.Exists(project.Path_("pipelines/b.sql")));
         Assert.Equal(0, await client.ShutdownAndExitAsync());
     }
