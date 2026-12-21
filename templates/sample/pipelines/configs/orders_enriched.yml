@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://pipelinez.dev/schemas/pipeline_config/v1.json
 pipeline: orders_enriched
 materialization: table
 tags: [daily]

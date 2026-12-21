@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://pipelinez.dev/schemas/connections/v1.json
 # Credentials are always ${ENV_VAR} references, never literals. Unset variables fail fast (PZ0103)
 # rather than connecting to something unintended.
 erp:

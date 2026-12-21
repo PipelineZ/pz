@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/policy/v1.json",
+  "title": "pz policy.yml",
+  "description": "What humans and agents may do, per environment. Unknown keys are refused.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "version": { "const": 1, "description": "Always 1." },
+    "strict_env": { "type": "boolean", "description": "Refuse an environment the file does not list, instead of using default." },
+    "environments": {
+      "type": "object",
+      "description": "Environment name to rules. default applies when none is given.",
+      "additionalProperties": { "$ref": "#/$defs/environment" }
+    }
+  },
+  "$defs": {
+    "environment": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "human": { "$ref": "#/$defs/rules", "description": "Rules for a person at a shell or in an editor." },
+        "agent": { "$ref": "#/$defs/rules", "description": "Rules for an AI agent (PZ_ACTOR=agent)." }
+      }
+    },
+    "globs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "rules": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "run": { "enum": ["none", "sandbox", "real"], "description": "none: no runs. sandbox: runs write to a sandbox only. real: runs write for real." },
+        "connections": {
+          "type": "object",
+          "description": "Connections that may be read and written, as globs.",
+          "additionalProperties": false,
+          "properties": {
+            "read": { "$ref": "#/$defs/globs" },
+            "write": { "$ref": "#/$defs/globs" }
+          }
+        },
+        "approval": {
+          "type": "array",
+          "description": "Write strategies and state operations that need approval.",
+          "items": { "enum": ["replace", "merge", "append", "full_refresh", "state_rollback", "state_clear", "cdc_drop"] }
+        },
+        "hide_columns": { "$ref": "#/$defs/globs", "description": "Columns masked in every preview, as <relation>.<column> globs (raw.customers.email, *.ssn)." },
+        "budgets": {
+          "type": "object",
+          "description": "Limits on what one action may read or write.",
+          "additionalProperties": false,
+          "properties": {
+            "preview_rows": { "type": "integer", "minimum": 0 },
+            "max_rows_written": { "type": "integer", "minimum": 0 },
+            "max_bytes_written": { "anyOf": [ { "type": "integer", "minimum": 0 }, { "type": "string", "description": "A size such as 2GiB." } ] }
+          }
+        }
+      }
+    }
+  }
+}

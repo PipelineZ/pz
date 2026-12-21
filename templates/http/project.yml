@@ -1,2 +1,3 @@
+# yaml-language-server: $schema=https://pipelinez.dev/schemas/project/v1.json
 name: pz_new_project
 version: "1.0"

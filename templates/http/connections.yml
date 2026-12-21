@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://pipelinez.dev/schemas/connections/v1.json
 github:
   connector: http
   base_url: https://api.github.com

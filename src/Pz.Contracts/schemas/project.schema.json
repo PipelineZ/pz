@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/project/v1.json",
+  "title": "pz project.yml",
+  "description": "The project file: its name, connector packages, vars and engine settings. Unknown keys are refused.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name"],
+  "properties": {
+    "name": { "type": "string", "description": "The project's name." },
+    "version": { "type": ["string", "number"], "description": "The project's own version, free text. Quote a decimal (\"1.10\")." },
+    "pz": { "type": "string", "description": "The pz version the project expects, for example \">=0.30\". Not checked yet." },
+    "connectors": {
+      "type": "array",
+      "description": "Connector packages beyond the builtin ones, restored from a NuGet feed.",
+      "items": {
+        "type": "object",
+        "required": ["package"],
+        "properties": {
+          "package": { "type": "string", "description": "NuGet package id, for example Pz.Connector.Kafka." },
+          "version": { "type": "string", "description": "Package version. Quote it: an unquoted 1.10 reads as a number." }
+        }
+      }
+    },
+    "extensions": {
+      "type": "array",
+      "description": "DuckDB extensions every run loads, by name.",
+      "items": { "type": "string" }
+    },
+    "profile": {
+      "type": "object",
+      "description": "Column profiling defaults for every run.",
+      "additionalProperties": false,
+      "properties": {
+        "default": { "enum": ["off", "basic", "full"], "description": "Profile mode for nodes that do not set their own." },
+        "timeout": { "$ref": "#/$defs/duration", "description": "Longest a node's profile may take." },
+        "max_rows": { "type": "integer", "minimum": 1, "description": "Skip profiling a relation with more rows than this." }
+      }
+    },
+    "vars": {
+      "type": "object",
+      "description": "Values SQL reads with var('name'). Override with --vars. A value may read the environment with ${NAME}. The long form { type, default, description, options } declares a typed var.",
+      "additionalProperties": {
+        "if": {
+          "type": "object",
+          "required": ["type"],
+          "properties": { "type": { "enum": ["string", "integer", "number", "boolean", "date"] } },
+          "propertyNames": { "enum": ["type", "default", "description", "options"] }
+        },
+        "then": { "$ref": "#/$defs/typedVar" }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "description": "How runs execute.",
+      "additionalProperties": false,
+      "properties": {
+        "threads": { "type": "integer", "minimum": 1, "description": "Nodes that run at once. Default 4." },
+        "duckdb": {
+          "type": "object",
+          "description": "DuckDB settings for the run's database.",
+          "additionalProperties": false,
+          "properties": {
+            "memory_limit": { "type": "string", "description": "For example 4GiB." },
+            "threads": { "type": "integer", "minimum": 1, "description": "DuckDB worker threads." },
+            "temp_directory": { "type": "string", "description": "Where DuckDB spills to disk." }
+          }
+        },
+        "force_universal": { "type": "boolean", "description": "Move data through pz even where a connector could read natively." },
+        "batch_bytes": { "type": "integer", "description": "Target size of a batch moved between connectors." },
+        "check_samples": { "type": "boolean", "description": "Whether a failing check shows sample rows. Default true." },
+        "check_blocks": { "enum": ["sink", "none"], "description": "Default for error checks: sink holds back every sink write downstream of a failing check. Warn checks never block." },
+        "breaker": {
+          "type": "object",
+          "description": "Stop calling a connection after repeated failures.",
+          "additionalProperties": false,
+          "properties": {
+            "failure_threshold": { "type": "integer", "minimum": 1, "description": "Failures in a row that open the breaker." },
+            "cool_down": { "$ref": "#/$defs/duration", "description": "How long the breaker stays open." }
+          }
+        },
+        "node_timeout": { "$ref": "#/$defs/duration", "description": "Longest a node may run." }
+      }
+    },
+    "retention": {
+      "description": "How many runs to keep under .pz/runs, or off.",
+      "anyOf": [
+        { "const": false },
+        { "type": "string", "pattern": "^([Oo][Ff][Ff]|[Nn][Oo]|[Ff][Aa][Ll][Ss][Ee])$" },
+        {
+          "type": "object",
+          "required": ["keep_last"],
+          "properties": { "keep_last": { "type": "integer", "minimum": 1, "description": "Runs to keep. Default 10." } }
+        }
+      ]
+    },
+    "state": {
+      "type": "object",
+      "description": "Where run state lives. Credentials come from the environment (PZ_STATE_CONNECTION_STRING, PZ_STATE_TOKEN), never from this file.",
+      "additionalProperties": false,
+      "properties": {
+        "backend": { "enum": ["local", "sqlserver", "http"], "description": "Default local (.pz in the project)." },
+        "connection": { "type": "string", "description": "sqlserver: the connection in connections.yml that holds state." },
+        "schema": { "type": "string", "description": "sqlserver: the schema for state tables." },
+        "url": { "type": "string", "description": "http: the state service's base URL." },
+        "artifacts": { "type": "boolean", "description": "sqlserver, http: also store run artifacts." },
+        "events": { "type": "boolean", "description": "sqlserver, http: also store run events." },
+        "timeout_seconds": { "type": "integer", "minimum": 1, "description": "http: request timeout." }
+      }
+    },
+    "on_source_drift": { "enum": ["ignore", "warn", "fail"], "description": "What a run does when a source's columns changed since the accepted baseline." },
+    "feeds": { "deprecated": true, "not": {}, "description": "Removed: feeds are host configuration. Set PZ_FEEDS or pass --feeds to pz restore." },
+    "docs": {
+      "type": "object",
+      "description": "The catalog pz docs builds.",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "description": "Catalog title." },
+        "intro": { "type": "string", "description": "Project-relative markdown file that opens the index." }
+      }
+    }
+  },
+  "$defs": {
+    "duration": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h|d)$", "description": "An integer and a unit: ms, s, m, h or d, for example 30s." },
+    "typedVar": {
+      "type": "object",
+      "description": "A typed var. Its default and every --vars override must be of the type (a string that spells the value is accepted) and one of the options.",
+      "required": ["type", "default"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["string", "integer", "number", "boolean", "date"], "description": "date is yyyy-MM-dd." },
+        "default": { "description": "The value when --vars does not set one. May read the environment with ${NAME}." },
+        "description": { "type": "string", "description": "Shown next to the field that sets the var." },
+        "options": { "type": "array", "minItems": 1, "description": "The only values the var accepts." }
+      }
+    }
+  }
+}
