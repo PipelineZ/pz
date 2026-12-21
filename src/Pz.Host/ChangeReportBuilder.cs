@@ -323,13 +323,14 @@ internal static class ChangeReportBuilder
     private static async Task<ChangeSample> SampleAsync(
         ChangeReportInputs input, SinkOutputDef def, string relation, CancellationToken ct)
     {
-        var marks = input.RealDag.Nodes
-            .Where(n => n.Definition is PipelineDef p && string.Equals(p.Name, def.Output.Input, StringComparison.Ordinal))
-            .Select(n => ((PipelineDef)n.Definition).RedactedColumns)
-            .FirstOrDefault() ?? [];
+        var feeding = input.RealDag.Nodes
+            .FirstOrDefault(n => n.Definition is PipelineDef p && string.Equals(p.Name, def.Output.Input, StringComparison.Ordinal));
+        var marks = (feeding?.Definition as PipelineDef)?.RedactedColumns ?? [];
+        // A hide rule may name the input by its pipeline name or its canonical name.
+        IReadOnlyCollection<string> names = feeding?.Label is { } label ? [def.Output.Input, label] : [def.Output.Input];
         var (columns, rows) = await PreviewSampler
             .SampleAsync(input.Duck, relation, marks, PolicyData.Limit(input.Policy, SampleRows), ct,
-                PolicyData.Hidden(input.Policy), def.Output.Input).ConfigureAwait(false);
+                PolicyData.Hidden(input.Policy), names).ConfigureAwait(false);
         return new ChangeSample
         {
             Output = def.Output.Name,

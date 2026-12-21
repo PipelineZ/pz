@@ -127,6 +127,8 @@ public sealed class PreviewByLabelPolicyTests : IDisposable
     [InlineData("crm.dbo.orders.email", "src_crm__dbo_orders", "email", true)]
     [InlineData("crm_.orders.email", "src_crm___orders", "email", true)]
     [InlineData("other.orders.email", "src_crm__orders", "email", false)]
+    [InlineData("orders.email", "Orders", "Email", true)] // DuckDB identifiers ignore case
+    [InlineData("CRM.Orders.*", "src_crm__orders", "email", true)]
     public void A_rule_matches_folded_or_as_written(string rule, string node, string column, bool hidden) =>
         Assert.Equal(hidden, ColumnHiding.IsHidden([rule], node, column));
 }

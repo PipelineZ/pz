@@ -89,7 +89,8 @@ public static class ColumnHiding
             for (var i = 0; i < source.Length; i++)
             {
                 var c = source[i];
-                span[i] = char.IsAsciiLetterOrDigit(c) || c is '_' or '*' ? c : '_';
+                // Lower case too: DuckDB identifiers are case-insensitive, so `orders.email` hides `Orders.Email`.
+                span[i] = char.IsAsciiLetterOrDigit(c) ? char.ToLowerInvariant(c) : c is '_' or '*' ? c : '_';
             }
         });
 }
