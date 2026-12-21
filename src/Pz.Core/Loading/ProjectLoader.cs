@@ -78,7 +78,7 @@ public static partial class ProjectLoader
     {
         const string relativePath = ProjectFileName;
         var path = Path.Combine(projectDir, relativePath);
-        if (!File.Exists(path))
+        if (!ProjectFiles.Exists(path))
         {
             throw new PzValidationException([MissingProjectFileError()]);
         }

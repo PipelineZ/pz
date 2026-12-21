@@ -105,7 +105,7 @@ public sealed partial class LspServer
         if (node.Kind == "pipeline")
         {
             // Compiled with environment variables as placeholders, so no value from this machine reaches the editor.
-            state.Sql ??= _host.PipelineSql(state.Root).Value;
+            state.Sql ??= _host.PipelineSql(state.Root, state.Overlay).Value;
             if (state.Sql is not null && state.Sql.TryGetValue(node.Name, out var sql))
             {
                 var lines = sql.TrimEnd().Split('\n');
@@ -166,6 +166,99 @@ public sealed partial class LspServer
         }
 
         return MarkdownHover(markdown, c.Line, k.Indent, k.Indent + k.Key.Length);
+    }
+
+    // ---- definition ----
+
+    /// <summary>Go to definition from a SQL file: <c>ref('x')</c> opens the pipeline file of <c>x</c>;
+    /// <c>source('c', 'e')</c> and <c>sink('c', 'e')</c> open connections.yml at entity <c>e</c> of connection
+    /// <c>c</c> (at <c>c</c> when the entity is declared only at call sites). Null when the cursor is on no such call
+    /// or the target is unknown.</summary>
+    private JsonNode? Definition(JsonObject? p)
+    {
+        if (CursorOf(p) is not { } c || c.State is not { } state
+            || !c.Path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var line = c.Buffer.Line(c.Line);
+        foreach (Match m in CallPattern().Matches(line))
+        {
+            if (c.Character < m.Index || c.Character > m.Index + m.Length)
+            {
+                continue;
+            }
+
+            var (a, b) = (m.Groups["a"].Value, m.Groups["b"].Success ? m.Groups["b"].Value : null);
+            if (m.Groups["fn"].Value == "ref")
+            {
+                var file = state.Manifest?.Nodes.FirstOrDefault(n => n.Kind == "pipeline" && n.Name == a)?.File;
+                return file is null ? null : Location(state.Root, file, 0, 0);
+            }
+
+            return EntityLocation(state.Root, a, b);
+        }
+
+        return null;
+    }
+
+    private JsonObject Location(string root, string file, int line, int character) => new()
+    {
+        ["uri"] = UriForFile(root, file),
+        ["range"] = LspRange(line, character, line, character),
+    };
+
+    /// <summary>The line of <paramref name="entity"/> under <paramref name="connection"/> in connections.yml (the
+    /// buffer when it is open): the connection is a top-level key, the entity a key under its <c>entities:</c>.</summary>
+    private JsonObject? EntityLocation(string root, string connection, string? entity)
+    {
+        if (BufferFor(Path.Combine(root, "connections.yml")) is not { } yml)
+        {
+            return null;
+        }
+
+        int? connectionLine = null;
+        int? entitiesIndent = null;
+        for (var i = 0; i < yml.LineCount; i++)
+        {
+            var text = yml.Line(i);
+            if (YamlPath.Key(text) is not { } key)
+            {
+                continue;
+            }
+
+            if (key.Indent == 0)
+            {
+                if (connectionLine is not null)
+                {
+                    break; // the next connection: the entity is not declared here
+                }
+
+                if (key.Key == connection)
+                {
+                    connectionLine = i;
+                }
+
+                continue;
+            }
+
+            if (connectionLine is null || entity is null)
+            {
+                continue;
+            }
+
+            if (key.Key == "entities" && entitiesIndent is null)
+            {
+                entitiesIndent = key.Indent;
+            }
+            else if (entitiesIndent is { } under && key.Indent > under && key.Key == entity)
+            {
+                return Location(root, "connections.yml", i, key.Indent);
+            }
+        }
+
+        return connectionLine is { } at ? Location(root, "connections.yml", at, 0) : null;
     }
 
     // ---- completion ----

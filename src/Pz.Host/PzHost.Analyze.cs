@@ -33,7 +33,9 @@ public enum EnvPolicy
 /// so an analysis, and every node id derived from it, is the same every time. <paramref name="BindSchemas"/> asks
 /// <see cref="PzHost.AnalyzeAsync"/> for each node's output columns (a DuckDB spin-up, and project.yml's
 /// <c>extensions:</c> are loaded); <see cref="PzHost.Analyze"/> ignores it. <paramref name="PartialOnCompileError"/>
-/// makes a project that loads but does not compile return a partial manifest next to its errors instead of none.</summary>
+/// makes a project that loads but does not compile return a partial manifest next to its errors instead of none.
+/// <paramref name="Overlay"/> lays an editor's unsaved buffers over the project on disk for this analysis only (see
+/// <see cref="ProjectOverlay"/>); nothing is written. <paramref name="VarOverrides"/> are <c>--vars</c>.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record AnalyzeOptions(
     IReadOnlyDictionary<string, string>? Environment = null,
@@ -41,7 +43,9 @@ public sealed record AnalyzeOptions(
     string RunId = "analysis",
     DateTimeOffset? RenderTime = null,
     bool BindSchemas = false,
-    bool PartialOnCompileError = false);
+    bool PartialOnCompileError = false,
+    ProjectOverlay? Overlay = null,
+    IReadOnlyDictionary<string, object?>? VarOverrides = null);
 
 /// <summary>The environment of a <see cref="EnvPolicy.Permissive"/> analysis: every name resolves to
 /// <c>pzvar_&lt;NAME&gt;</c> and is recorded, so no real value ever enters the analysis. Names pz itself reads
@@ -104,9 +108,12 @@ public sealed partial class PzHost
     /// node's compiled text (an editor hover). Compiled as <see cref="Analyze"/> does, under
     /// <see cref="EnvPolicy.Permissive"/>: an environment variable the SQL reads renders as a placeholder, never as
     /// its value. A project that does not load or compile returns its errors and no value.</summary>
-    public HostResult<IReadOnlyDictionary<string, string>> PipelineSql(string projectDir)
+    public HostResult<IReadOnlyDictionary<string, string>> PipelineSql(string projectDir) => PipelineSql(projectDir, null);
+
+    /// <summary>As <see cref="PipelineSql(string)"/>, with an editor's unsaved buffers laid over the project.</summary>
+    public HostResult<IReadOnlyDictionary<string, string>> PipelineSql(string projectDir, ProjectOverlay? overlay)
     {
-        var stage = AnalyzeCompile(projectDir, new AnalyzeOptions(Env: EnvPolicy.Permissive));
+        var stage = AnalyzeCompile(projectDir, new AnalyzeOptions(Env: EnvPolicy.Permissive, Overlay: overlay));
         if (stage.Failed is not null)
         {
             return new HostResult<IReadOnlyDictionary<string, string>>(null, stage.Failed.Errors, [], stage.Failed.IsFatal);
@@ -144,7 +151,8 @@ public sealed partial class PzHost
         {
             try
             {
-                var dry = await SqlDryCompiler.RunAsync(stage.Dag!, stage.Loaded!.Extensions, ct, bindSchemas: true)
+                var dry = await SqlDryCompiler.RunAsync(stage.Dag!, stage.Loaded!.Extensions, ct, bindSchemas: true,
+                        lockDown: options.Overlay is not null || Pz.Core.Loading.ProjectFiles.OverlayActive)
                     .ConfigureAwait(false);
                 errors.AddRange(dry.Errors);
                 messages.AddRange(dry.Warnings.Select(w => new HostMessage(HostMessageKind.Warning, w.Message, w)));
@@ -201,6 +209,21 @@ public sealed partial class PzHost
 
     private static AnalyzeStage AnalyzeCompile(string projectDir, AnalyzeOptions options)
     {
+        var (scope, overlayError) = ProjectOverlay.Apply(options.Overlay, projectDir);
+        if (overlayError is not null)
+        {
+            return new AnalyzeStage(null, null, null, [], null, [],
+                new HostResult<Manifest>(null, [DiagnosticMapper.From(overlayError)], []));
+        }
+
+        using (scope)
+        {
+            return AnalyzeCompileCore(projectDir, options);
+        }
+    }
+
+    private static AnalyzeStage AnalyzeCompileCore(string projectDir, AnalyzeOptions options)
+    {
         var permissive = options.Env == EnvPolicy.Permissive ? new PermissiveEnvironment() : null;
         IReadOnlyDictionary<string, string> env =
             permissive ?? options.Environment ?? ProjectSession.SnapshotEnvironment();
@@ -209,15 +232,21 @@ public sealed partial class PzHost
         PzProject project;
         try
         {
-            project = ProjectLoader.Load(projectDir, env);
+            project = ProjectLoader.Load(projectDir, env, options.VarOverrides);
         }
         catch (PzValidationException ex)
         {
             return Failure(new HostResult<Manifest>(null, DiagnosticMapper.From(ex.Errors), [], ex.IsFatal));
         }
 
+        project = OverlayPosture.Pin(project, projectDir, env, out var postureChanged);
         var anchored = ProjectSession.AnchorTo(project, projectDir);
         var notices = new List<string>();
+        if (postureChanged)
+        {
+            notices.Add(OverlayPosture.Notice);
+        }
+
         CompiledDag dag;
         try
         {

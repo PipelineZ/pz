@@ -45,6 +45,7 @@ public sealed class DiagnosticsTests
         var code = first["params"]!["diagnostics"]![0]!["code"]!.GetValue<string>();
 
         project.Write("pipelines/a.sql", "select * from {{ source('crm', 'orders') }}\n");
+        await client.ChangeAsync(project.Path_("pipelines/a.sql"), "select * from {{ source('crm', 'orders') }}\n", 2);
         await client.SaveAsync(project.Path_("pipelines/a.sql"));
 
         // The fixed text may still have findings of its own (a later stage now runs); the one that was fixed is gone.

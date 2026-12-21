@@ -43,9 +43,13 @@ public static class SqlDryCompiler
 {
     /// <summary><paramref name="extensions"/> is project.yml's <c>extensions:</c>, loaded before any
     /// pipeline is dry-compiled so their functions bind; if any fails to load, those errors are the whole
-    /// result -- every pipeline calling them would only repeat the failure as an unknown function.</summary>
+    /// result -- every pipeline calling them would only repeat the failure as an unknown function.
+    /// <paramref name="lockDown"/> is for SQL nobody has saved (an editor's overlay): once the extensions are loaded,
+    /// the session loses every external access (files, URLs, more extensions) and its configuration is locked, so
+    /// the dry compile cannot read or write anything whatever the SQL says. A pipeline that reads a file or URL itself
+    /// is then skipped, not an error.</summary>
     public static async Task<DryCompileResult> RunAsync(CompiledDag dag, IReadOnlyList<string> extensions,
-        CancellationToken ct, bool bindSchemas = false)
+        CancellationToken ct, bool bindSchemas = false, bool lockDown = false)
     {
         var schemas = new Dictionary<NodeId, IReadOnlyList<BoundColumn>>();
         var errors = new List<PzError>();
@@ -60,13 +64,23 @@ public static class SqlDryCompiler
 
         await using (var duck = DuckSession.Open(":memory:"))
         {
-            var loaded = await DuckExtensions.LoadAsync(duck, extensions, ct).ConfigureAwait(false);
+            // Locked down (unsaved SQL): nothing is downloaded, only extensions already installed load.
+            if (lockDown)
+            {
+                await duck.ExecuteAsync("set autoinstall_known_extensions = false", ct).ConfigureAwait(false);
+            }
+
+            var loaded = await DuckExtensions.LoadAsync(duck, extensions, ct, install: !lockDown).ConfigureAwait(false);
             if (loaded.Errors.Count > 0)
             {
                 return new DryCompileResult(loaded.Errors, [], [], []);
             }
 
             await duck.ExecuteAsync("create schema if not exists staging", ct).ConfigureAwait(false);
+            if (lockDown)
+            {
+                await LockDownAsync(duck, ct).ConfigureAwait(false);
+            }
 
             foreach (var node in dag.Nodes)
             {
@@ -78,7 +92,7 @@ public static class SqlDryCompiler
                         await HandleSourceLoadAsync(node, duck, available, undeclared, bindSchemas ? schemas : null, ct).ConfigureAwait(false);
                         break;
                     case NodeKind.Pipeline:
-                        await HandlePipelineAsync(node, duck, available, errors, skipped, warnings, bindSchemas ? schemas : null, ct).ConfigureAwait(false);
+                        await HandlePipelineAsync(node, duck, available, errors, skipped, warnings, bindSchemas ? schemas : null, lockDown, ct).ConfigureAwait(false);
                         break;
                     case NodeKind.Check:
                     case NodeKind.SinkWrite:
@@ -130,7 +144,7 @@ public static class SqlDryCompiler
 
     private static async Task HandlePipelineAsync(
         DagNode node, IDuckSession duck, HashSet<NodeId> available, List<PzError> errors, List<string> skipped,
-        List<PzWarning> warnings, Dictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas, CancellationToken ct)
+        List<PzWarning> warnings, Dictionary<NodeId, IReadOnlyList<BoundColumn>>? schemas, bool lockedDown, CancellationToken ct)
     {
         if (!node.DependsOn.All(available.Contains))
         {
@@ -156,6 +170,13 @@ public static class SqlDryCompiler
             // enough to name the offending identifier.
             var sanitized = NativeStatementRedactor.SanitizeEngineMessage(ex.Message);
             var firstLine = sanitized.Split('\n', 2)[0];
+            if (lockedDown && IsLockedOut(firstLine))
+            {
+                // The SQL reads a file or URL itself; a locked-down dry compile cannot tell whether that binds.
+                skipped.Add(node.Name);
+                return;
+            }
+
             // An unknown function is often one from a DuckDB extension the project never listed.
             var unknownFunction = firstLine.Contains("Function with name", StringComparison.Ordinal)
                 && firstLine.Contains("does not exist", StringComparison.Ordinal);
@@ -195,6 +216,34 @@ public static class SqlDryCompiler
                 "fix the name in this pipeline's sidecar columns: list under pipelines/configs/, or remove the entry"));
         }
     }
+
+    /// <summary>Turns off every way out of the session, then locks the configuration so no statement turns it back
+    /// on. The settings that may not exist in every DuckDB build are best effort; external access and the lock are
+    /// not.</summary>
+    private static async Task LockDownAsync(IDuckSession duck, CancellationToken ct)
+    {
+        foreach (var setting in new[] { "autoinstall_known_extensions = false", "autoload_known_extensions = false",
+            "allow_community_extensions = false" })
+        {
+            try
+            {
+                await duck.ExecuteAsync($"set {setting}", ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Not settable in this build or state; external access below is what holds.
+            }
+        }
+
+        await duck.ExecuteAsync("set enable_external_access = false", ct).ConfigureAwait(false);
+        await duck.ExecuteAsync("set lock_configuration = true", ct).ConfigureAwait(false);
+    }
+
+    private static bool IsLockedOut(string message) =>
+        message.Contains("Permission Error", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("disabled by configuration", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("disabled through configuration", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("external access", StringComparison.OrdinalIgnoreCase);
 
     private static string StagingRelation(string name) => $"staging.{ArrowInterop.QuoteQualified(name)}";
 }

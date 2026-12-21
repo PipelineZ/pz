@@ -51,7 +51,7 @@ public static class YamlMapper
     {
         try
         {
-            return File.ReadAllLines(path);
+            return ProjectFiles.ReadAllText(path).Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
         }
         catch (IOException)
         {
@@ -156,7 +156,7 @@ public static class YamlMapper
     public static Dictionary<string, object?> LoadFile(string path, string relativePath,
         YamlScalarInterpolator? interpolate)
     {
-        using var reader = new StreamReader(path);
+        using var reader = new StringReader(ProjectFiles.ReadAllText(path));
         var yamlStream = new YamlStream();
 
         try

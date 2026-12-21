@@ -36,7 +36,7 @@ internal static class ConnectionsLoader
     {
         var connections = new List<ConnectionDef>();
         var path = Path.Combine(projectDir, FileName);
-        if (!File.Exists(path))
+        if (!ProjectFiles.Exists(path))
         {
             return connections;
         }
@@ -175,7 +175,7 @@ internal static class ConnectionsLoader
             }
         }
 
-        return found.Count == 0 ? EntityBlocks.Empty : new EntityBlocks(found, File.ReadAllText(path));
+        return found.Count == 0 ? EntityBlocks.Empty : new EntityBlocks(found, ProjectFiles.ReadAllText(path));
     }
 
     private static (List<DatasetDef> Datasets, Dictionary<string, SinkWriteOptions> Writes,

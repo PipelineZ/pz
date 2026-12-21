@@ -13,8 +13,11 @@ public sealed record ExtensionLoadResult(IReadOnlyList<LoadedExtension> Loaded, 
 /// machine works. Every failure is reported, never just the first.</summary>
 public static class DuckExtensions
 {
+    /// <summary>Installs (unless <paramref name="install"/> is false) and loads each extension. Without install, only
+    /// an extension already present in DuckDB's extension folder loads; one that is not is an error, and nothing is
+    /// downloaded.</summary>
     public static async Task<ExtensionLoadResult> LoadAsync(IDuckSession session, IReadOnlyList<string> names,
-        CancellationToken ct)
+        CancellationToken ct, bool install = true)
     {
         var loaded = new List<LoadedExtension>();
         var errors = new List<PzError>();
@@ -30,8 +33,12 @@ public static class DuckExtensions
                     .ConfigureAwait(false) > 0;
                 if (!alreadyLoaded)
                 {
-                    var from = await IsCoreAsync(session, name, ct).ConfigureAwait(false) ? "" : " from community";
-                    await session.ExecuteAsync($"install {ident}{from}", ct).ConfigureAwait(false);
+                    if (install)
+                    {
+                        var from = await IsCoreAsync(session, name, ct).ConfigureAwait(false) ? "" : " from community";
+                        await session.ExecuteAsync($"install {ident}{from}", ct).ConfigureAwait(false);
+                    }
+
                     await session.ExecuteAsync($"load {ident}", ct).ConfigureAwait(false);
                 }
 

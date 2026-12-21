@@ -179,12 +179,13 @@ internal static partial class DiagnosticConsole
         try
         {
             var path = Path.IsPathRooted(file) ? file : Path.Combine(projectDir ?? Directory.GetCurrentDirectory(), file);
-            if (!File.Exists(path))
+            // Through the project-file seam, so a diagnostic about an unsaved buffer (--overlay) frames the buffer.
+            if (!Pz.Core.Loading.ProjectFiles.Exists(path))
             {
                 return null;
             }
 
-            lines = File.ReadAllText(path).Split('\n');
+            lines = Pz.Core.Loading.ProjectFiles.ReadAllText(path).Split('\n');
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

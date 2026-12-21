@@ -17,6 +17,34 @@ public static class CliJson
         IReadOnlyList<DagNode> nodes, IReadOnlyList<string> notices, IReadOnlyList<PzWarning> warnings) =>
         VerifyTools.CompileEnvelope(nodes, notices, warnings);
 
+    /// <summary>`pz compile &lt;node&gt;... --json`: <c>{nodes:[{id,name,label,kind,file,sql,verbatim,note}], notices}</c>,
+    /// one entry per requested node in the order asked. <c>sql</c> is null for a source load or sink write, which run
+    /// no statement of their own (<c>note</c> says what they do); <c>verbatim</c> is true when a pipeline's SQL is its
+    /// file rendered line for line.</summary>
+    public static string CompileSql(IReadOnlyList<Pz.Host.CompiledNodeSql> nodes, IReadOnlyList<string> notices) =>
+        ToolEnvelope.Ok(json =>
+        {
+            json.WriteStartObject("result");
+            json.WriteStartArray("nodes");
+            foreach (var node in nodes)
+            {
+                json.WriteStartObject();
+                json.WriteString("id", node.Id);
+                json.WriteString("name", node.Name);
+                json.WriteString("label", node.Label);
+                json.WriteString("kind", node.Kind);
+                json.WriteString("file", node.File);
+                json.WriteString("sql", node.Sql);
+                json.WriteBoolean("verbatim", node.Verbatim);
+                json.WriteString("note", node.Note);
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+            EnvelopeJson.WriteStringArray(json, "notices", notices);
+            json.WriteEndObject();
+        });
+
     /// <summary>`pz ls --json`: {nodes:[{id,name,kind,dependsOn,tags,file?}]} in the given (topological)
     /// order, plus notices/warnings.</summary>
     public static string Ls(

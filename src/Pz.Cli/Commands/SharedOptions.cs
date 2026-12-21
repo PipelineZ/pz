@@ -16,6 +16,12 @@ public static class SharedOptions
 
     /// <summary>`--show-fixes` for `validate` and `compile`: under each failed diagnostic that has fixes, one
     /// <c>  fix: &lt;title&gt;</c> line. Off by default so the error text is unchanged.</summary>
+    public static Option<string?> Overlay { get; } =
+        new("--overlay")
+        {
+            Description = "Read unsaved editor buffers over the project: a JSON file ({\"files\":[{\"path\",\"content\"}]}) or - for stdin. Nothing is written",
+        };
+
     public static Option<bool> ShowFixes { get; } =
         new("--show-fixes") { Description = "Under each error, list the fixes pz can offer (the edits are in --json)" };
 

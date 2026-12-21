@@ -1519,4 +1519,14 @@ public static class PzErrorCode
     // Fix: Run `pz <verb> --help` for the verb's arguments and options, or `pz --help` for the list of verbs.
     // Retryable: no
     public const string UsageInvalid = "PZ0618";
+
+    /// <summary>An editor overlay (unsaved buffers laid over the project on disk, `--overlay` or a host's
+    /// <c>Overlay</c> option) was refused before anything was read: a path that is absolute, leaves the project, names
+    /// a hidden directory such as <c>.pz</c> or <c>.git</c>, is not a project file (<c>.yml</c>, <c>.yaml</c>,
+    /// <c>.sql</c>, <c>.md</c>), repeats another entry, or is too large; malformed overlay JSON; or an overlay given to
+    /// a verb that writes (run, retry, test), which only ever runs the files on disk. Next step: send project-relative
+    /// paths of project files, or save the files and run without the overlay.</summary>
+    // Fix: Send only project-relative paths of .yml, .yaml, .sql or .md files inside the project, or save the files and run without --overlay.
+    // Retryable: no
+    public const string OverlayRefused = "PZ0619";
 }

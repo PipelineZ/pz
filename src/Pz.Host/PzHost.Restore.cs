@@ -37,6 +37,12 @@ public sealed partial class PzHost
         HostResult<RestoreOutcome> Failed(IEnumerable<PzError> errors) =>
             new(null, DiagnosticMapper.From(errors), messages);
 
+        // Restore downloads and installs packages: it reads the saved project only, never unsaved buffers.
+        if (ProjectFiles.OverlayActive)
+        {
+            return Failed([OverlayPosture.Refused("restore")]);
+        }
+
         var env = ProjectSession.SnapshotEnvironment();
 
         PzProject project;

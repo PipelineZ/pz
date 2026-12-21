@@ -26,7 +26,10 @@ namespace Pz.Host;
 /// variable (a malformed one is <see cref="HostResult{T}.Usage"/>). <see cref="RecordPhases"/> makes the session
 /// time its own load and compile, for the run that adopts them (`pz run`); without it a run's load and compile
 /// are not timed. <see cref="Environment"/> and <see cref="Actor"/> choose the rules of policy.yml that apply (see
-/// <see cref="PolicyScopes"/>); a malformed policy.yml is an error of Open, never a silent allow-all.</summary>
+/// <see cref="PolicyScopes"/>); a malformed policy.yml is an error of Open, never a silent allow-all.
+/// <see cref="Overlay"/> lays an editor's unsaved buffers over the project (see <see cref="ProjectOverlay"/>): the
+/// session is then an overlay session, which compiles, validates (without <c>Connect</c>) and plans, but refuses to
+/// run, retry or write anything (PZ0619). A session opened inside <see cref="ProjectOverlay.Enter"/> is one too.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record OpenOptions(
     IReadOnlyDictionary<string, object?>? VarOverrides = null,
@@ -35,7 +38,8 @@ public sealed record OpenOptions(
     string? StateUrl = null,
     bool RecordPhases = false,
     string? Environment = null,
-    Pz.Core.Policy.PolicyActor? Actor = null);
+    Pz.Core.Policy.PolicyActor? Actor = null,
+    ProjectOverlay? Overlay = null);
 
 /// <summary><see cref="Anchor"/> applies the project-directory anchor before compiling (what `pz plan` does):
 /// every node carries its connection's config, so a caller that opens connectors from the DAG needs the anchor
@@ -116,6 +120,14 @@ public sealed class ProjectSession : IAsyncDisposable
     /// <summary>The environment, actor and rules policy.yml selected for this session
     /// (<see cref="PolicyScope.None"/> when the project has no policy).</summary>
     public PolicyScope Policy { get; internal init; } = PolicyScope.None;
+
+    /// <summary>True when the project was read with an editor's buffers laid over it: the session refuses to run,
+    /// retry, validate with <c>Connect</c> or write a target file (PZ0619).</summary>
+    public bool IsOverlay { get; internal init; }
+
+    private PzError OverlayRefusal(string what) => new(PzErrorCode.OverlayRefused,
+        $"{what} needs the project as saved: this session reads unsaved editor buffers.", null, null,
+        "save the files, then open the project without an overlay");
 
     internal Action<HostMessage>? OnMessage => _onMessage;
 
@@ -244,6 +256,12 @@ public sealed class ProjectSession : IAsyncDisposable
     public async Task<HostResult<ValidationReport>> ValidateAsync(ValidateOptions options, CancellationToken ct)
     {
         var messages = new List<HostMessage>();
+        if (IsOverlay && (options.Connect || options.WriteSchemaCache))
+        {
+            // Connecting reads credentials and opens the connections the buffers name, with no commit behind them.
+            return Failed<ValidationReport>([OverlayRefusal("validating with --connect")], messages);
+        }
+
         try
         {
             var (compiled, compileMessages, errors, fatal) = CompileCore(anchor: false);
@@ -277,7 +295,7 @@ public sealed class ProjectSession : IAsyncDisposable
             }
 
             // Tier 4: SQL dry-compile against contract-derived empty tables (throwaway DuckDB session).
-            var dry = await SqlDryCompiler.RunAsync(dag, project.Extensions, ct).ConfigureAwait(false);
+            var dry = await SqlDryCompiler.RunAsync(dag, project.Extensions, ct, lockDown: IsOverlay).ConfigureAwait(false);
             if (dry.Errors.Count > 0)
             {
                 return Failed<ValidationReport>(dry.Errors, messages);
@@ -385,6 +403,12 @@ public sealed class ProjectSession : IAsyncDisposable
     /// Cancellation is the caller's to report: it escapes as <see cref="OperationCanceledException"/>.</summary>
     public async Task<HostResult<RunOutcome>> RunAsync(RunRequest request, RunObserver? observer, CancellationToken ct)
     {
+        if (IsOverlay)
+        {
+            return new HostResult<RunOutcome>(new RunOutcome(null, RunExit.Refused, null, []),
+                DiagnosticMapper.From([OverlayRefusal("a run")]), []);
+        }
+
         var compile = Compile(new CompileOptions(Anchor: true));
         if (compile.Value is not { } compiled)
         {
@@ -404,6 +428,11 @@ public sealed class ProjectSession : IAsyncDisposable
     /// <see cref="RunRequest.Retry"/>.</summary>
     public async Task<HostResult<RetryPlanResult>> PlanRetryAsync(RetryOptions options, CancellationToken ct)
     {
+        if (IsOverlay)
+        {
+            return Failed<RetryPlanResult>([OverlayRefusal("a retry")], []);
+        }
+
         var compile = Compile(new CompileOptions(Anchor: true));
         if (compile.Value is not { } compiled)
         {
@@ -438,12 +467,30 @@ public sealed class ProjectSession : IAsyncDisposable
     }
 
     /// <summary>Writes <c>.pz/target/manifest.json</c> for <paramref name="nodes"/> of <paramref name="compiled"/>.</summary>
-    public void WriteManifest(CompiledProject compiled, IReadOnlyList<DagNode> nodes) =>
+    /// <exception cref="InvalidOperationException">On an overlay session (<see cref="IsOverlay"/>), which writes
+    /// nothing.</exception>
+    public void WriteManifest(CompiledProject compiled, IReadOnlyList<DagNode> nodes)
+    {
+        RefuseWriteOnOverlay();
         ManifestWriter.Write(compiled.Dag, nodes, compiled.Project, TargetDir);
+    }
 
     /// <summary>Writes <c>.pz/target/plan.json</c>: always the full-project plan.</summary>
-    public void WritePlan(PlanReport report) =>
+    /// <exception cref="InvalidOperationException">On an overlay session (<see cref="IsOverlay"/>), which writes
+    /// nothing.</exception>
+    public void WritePlan(PlanReport report)
+    {
+        RefuseWriteOnOverlay();
         PlanWriter.Write(report.Plan, TargetDir, EffectCalculator.Items(report.FullDag.Nodes.Where(n => n.Kind != NodeKind.Check)));
+    }
+
+    private void RefuseWriteOnOverlay()
+    {
+        if (IsOverlay)
+        {
+            throw new InvalidOperationException("an overlay session writes nothing to .pz/target");
+        }
+    }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 

@@ -94,16 +94,42 @@ public sealed partial class PzHost
     /// <see cref="OpenOptions.RewriteLoadError"/> has seen each error; any other exception propagates.</summary>
     public HostResult<ProjectSession> Open(string projectDir, OpenOptions? options = null)
     {
+        var (overlayScope, overlayError) = ProjectOverlay.Apply(options?.Overlay, projectDir);
+        if (overlayError is not null)
+        {
+            return new HostResult<ProjectSession>(null, [DiagnosticMapper.From(overlayError)], []);
+        }
+
+        using (overlayScope)
+        {
+            return OpenCore(projectDir, options, isOverlay: ProjectFiles.OverlayActive);
+        }
+    }
+
+    private HostResult<ProjectSession> OpenCore(string projectDir, OpenOptions? options, bool isOverlay)
+    {
         var phases = options?.RecordPhases == true ? new RunPhaseClock(TimeProvider.System) : null;
         try
         {
             // Recording, so a run knows which environment values the project took (its secrets).
             RecordingEnvironment env;
             PzProject project;
+            // The machine's environment: what the saved project reads, and what selects the policy scope (PZ_ENV).
+            var machineEnv = ProjectSession.SnapshotEnvironment();
             using (phases?.Begin(RunPhaseClock.Load))
             {
-                env = new RecordingEnvironment(ProjectSession.SnapshotEnvironment());
+                // Unsaved buffers never see the real environment: an env() or ${NAME} in them renders as a placeholder,
+                // so no value of this machine can surface in a compile error, a plan or a listing.
+                env = new RecordingEnvironment(isOverlay
+                    ? new PermissiveEnvironment()
+                    : machineEnv);
                 project = ProjectLoader.Load(projectDir, env, options?.VarOverrides);
+                project = OverlayPosture.Pin(project, projectDir, env, out var postureChanged);
+                if (postureChanged)
+                {
+                    options?.OnMessage?.Invoke(new HostMessage(HostMessageKind.Notice, OverlayPosture.Notice));
+                }
+
                 if (!StateUrlOverride.TryApply(project, options?.StateUrl, env, out project, out var stateUrlError))
                 {
                     return new HostResult<ProjectSession>(null, [], [], Usage: stateUrlError);
@@ -111,8 +137,15 @@ public sealed partial class PzHost
             }
 
             var policyErrors = new List<PzError>();
-            var policy = PolicyScopes.Resolve(
-                projectDir, options?.Environment ?? _environment, options?.Actor, env.Unrecorded, policyErrors, out var policyNotice);
+            // policy.yml as saved: an unsaved buffer never changes who may do what.
+            PolicyScope policy;
+            string? policyNotice;
+            using (ProjectFiles.Use(null))
+            {
+                policy = PolicyScopes.Resolve(
+                    projectDir, options?.Environment ?? _environment, options?.Actor, machineEnv, policyErrors, out policyNotice);
+            }
+
             if (policyErrors.Count > 0)
             {
                 return new HostResult<ProjectSession>(null, DiagnosticMapper.From(policyErrors), []);
@@ -124,7 +157,11 @@ public sealed partial class PzHost
             }
 
             return new HostResult<ProjectSession>(
-                new ProjectSession(this, project, projectDir, env, options?.OnMessage, phases) { Policy = policy }, [], []);
+                new ProjectSession(this, project, projectDir, env, options?.OnMessage, phases)
+                {
+                    Policy = policy,
+                    IsOverlay = isOverlay,
+                }, [], []);
         }
         catch (PzValidationException ex)
         {
