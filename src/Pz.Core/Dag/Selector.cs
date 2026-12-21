@@ -117,7 +117,9 @@ public static partial class Selector
         var match = AtomPattern().Match(atom);
         if (!match.Success)
         {
-            throw NoMatch(atom);
+            // A canonical name the grammar cannot spell (a check on a column with a space or a quote) still
+            // selects itself, exactly.
+            return NodeLabels.Find(dag.Nodes, atom) is { } exact ? [exact.Id] : throw NoMatch(atom);
         }
 
         var wantsAncestors = match.Groups[1].Success;

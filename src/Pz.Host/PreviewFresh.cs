@@ -52,7 +52,10 @@ internal static class PreviewFresh
             dag = DagCompiler.Compile(project, renderCtx, [], sqlAst);
         }
 
-        var target = NodeLabels.Find(dag.Nodes, node) ?? throw new PzValidationException([
+        // A project that reads and writes the same entity has a sink named like the source's label; preview means
+        // the rows, so the source load wins here.
+        var target = dag.Nodes.FirstOrDefault(n => n.Kind == NodeKind.SourceLoad && n.Label == node)
+            ?? NodeLabels.Find(dag.Nodes, node) ?? throw new PzValidationException([
             new PzError(PzErrorCode.SelectorNoMatch, $"no node named '{node}' in this project.", null, null,
                 "pick a node name from `pz ls`")]);
         if (target.Kind is NodeKind.Check or NodeKind.SinkWrite)
