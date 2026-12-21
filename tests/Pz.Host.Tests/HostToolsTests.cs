@@ -54,6 +54,37 @@ public sealed class HostToolsTests : IDisposable
         Assert.True(fresh.Value.Sliced);
     }
 
+    [Theory]
+    [InlineData("raw.customers", "raw.customers.email")]
+    [InlineData("raw.customers", "customers.email")]
+    [InlineData("raw.customers", "src_raw__customers.email")]
+    [InlineData("src_raw__customers", "raw.customers.email")]
+    [InlineData("src_raw__customers", "raw.cust*")]
+    [InlineData("raw.customers", "*.email")]
+    public async Task A_hidden_column_stays_hidden_in_run_and_fresh_previews_by_any_name(string asked, string rule)
+    {
+        var (dir, runId) = await RanSample();
+        File.WriteAllText(Path.Combine(dir, "policy.yml"), $$"""
+            environments:
+              dev:
+                human:
+                  hide_columns: ["{{rule}}"]
+            """);
+        var host = new PzHost(new HostOptions { Environment = "dev" });
+        var policy = host.ResolvePolicy(dir, "dev", null);
+        Assert.True(policy.Ok, string.Join("; ", policy.Errors));
+
+        var fresh = await host.PreviewFreshAsync(
+            new PreviewFreshRequest(dir, asked, 3, 20) { Policy = policy.Value }, CancellationToken.None);
+        Assert.True(fresh.Ok, string.Join("; ", fresh.Errors));
+        Assert.True(fresh.Value!.Columns.Single(c => c.Name == "email").Redacted, $"fresh preview showed email to '{rule}'");
+
+        var fromRun = await host.PreviewRunAsync(
+            RunDir(dir, runId), runId, asked, 3, Pz.Engine.Preview.ActorKind.Human, CancellationToken.None, policy.Value);
+        Assert.True(fromRun.Ok, string.Join("; ", fromRun.Errors));
+        Assert.True(fromRun.Value!.Columns.Single(c => c.Name == "email").Redacted, $"run preview showed email to '{rule}'");
+    }
+
     [Fact]
     public async Task Fresh_preview_of_an_unknown_node_is_an_error_not_a_node_failure()
     {
