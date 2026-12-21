@@ -91,10 +91,13 @@ internal static partial class PreviewCommand
             // The policy, the marks and the actor always come from the project that owns the data read: a run named
             // by id belongs to --project; a run directory under some project's .pz/runs (symlinks resolved) belongs to
             // that project, and --project naming a different project is refused rather than lending its policy.
-            var owner = args.RunDir is null ? args.ProjectDir : OwningProject(args.RunDir);
-            if (args.RunDir is not null && owner is not null
+            // The run directory is resolved once, to its real path (symlinks followed, `..` gone): the owner lookup,
+            // the policy, the marks and the read all use that one value.
+            var runDir = args.RunDir is null ? null : PreviewRunReader.RealPath(args.RunDir);
+            var owner = runDir is null ? args.ProjectDir : OwningProject(runDir);
+            if (runDir is not null && owner is not null
                 && File.Exists(Path.Combine(args.ProjectDir, "project.yml"))
-                && !string.Equals(RealPath(args.ProjectDir), owner, StringComparison.Ordinal))
+                && !string.Equals(PreviewRunReader.RealPath(args.ProjectDir), owner, StringComparison.Ordinal))
             {
                 return Fail(args, new PzError(PzErrorCode.PreviewUnavailable,
                     $"pz preview: the run directory belongs to project {owner}, not to --project {Path.GetFullPath(args.ProjectDir)}.",
@@ -139,7 +142,7 @@ internal static partial class PreviewCommand
                     message => Console.Error.WriteLine($"note: {message}"), SharedInputHelpers.PrintAdvisory)
                     { Policy = policy.Value, Actor = actor }, ct)
                 : await host.PreviewRunAsync(
-                    args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
+                    runDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
                     args.RunId, args.Node, args.Limit, actor, ct, policy.Value, currentMarks);
             if (!outcome.Ok)
             {
@@ -207,12 +210,12 @@ internal static partial class PreviewCommand
         null, null, "fix the project so it compiles, then preview the run again");
 
     /// <summary>
-    /// The project that owns a run directory: the directory, with every symlink resolved, sits at
+    /// The project that owns a run directory, given as its real path: it sits at
     /// <c>&lt;project&gt;/.pz/runs/&lt;run&gt;</c> (or deeper). Null when it lies under no project's run store.
     /// </summary>
     internal static string? OwningProject(string runDir)
     {
-        var dir = new DirectoryInfo(RealPath(runDir));
+        var dir = new DirectoryInfo(runDir);
         for (; dir?.Parent?.Parent is { } grand; dir = dir.Parent)
         {
             if (dir.Parent.Name == "runs" && grand.Name == ".pz" && grand.Parent is { } project
@@ -225,29 +228,6 @@ internal static partial class PreviewCommand
         return null;
     }
 
-    private static string RealPath(string path)
-    {
-        var full = Path.GetFullPath(path);
-        var root = Path.GetPathRoot(full) ?? "";
-        var real = root;
-        foreach (var segment in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            real = Path.Combine(real, segment);
-            try
-            {
-                if (new DirectoryInfo(real).ResolveLinkTarget(returnFinalTarget: true) is { } target)
-                {
-                    real = RealPath(target.FullName);
-                }
-            }
-            catch (IOException)
-            {
-                // A link that cannot be followed stays as written: no project is found through it.
-            }
-        }
-
-        return real;
-    }
 
     private static int Fail(PreviewArgs args, PzError error, int exit)
     {

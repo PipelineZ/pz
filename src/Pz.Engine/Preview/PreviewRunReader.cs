@@ -14,12 +14,39 @@ public static partial class PreviewRunReader
     [GeneratedRegex("^staging\\.[A-Za-z0-9_]+$")]
     private static partial Regex PlainRelation();
 
+    /// <summary>The real path of a file system path: absolute, `..` resolved, every symlink along it followed.</summary>
+    public static string RealPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(full) ?? "";
+        var real = root;
+        foreach (var segment in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            real = Path.Combine(real, segment);
+            try
+            {
+                if (new DirectoryInfo(real).ResolveLinkTarget(returnFinalTarget: true) is { } target)
+                {
+                    real = RealPath(target.FullName);
+                }
+            }
+            catch (IOException)
+            {
+                // A link that cannot be followed stays as written: no project is found through it.
+            }
+        }
+
+        return real;
+    }
+
     private const string FreshHint = "preview it fresh with `pz preview <node> --fresh`";
 
     public static async Task<PreviewResult> ReadAsync(string runDir, string? runId, string node, int limit,
         CancellationToken ct, ActorKind actor = ActorKind.Human, IReadOnlyList<string>? hide = null,
         IReadOnlyCollection<string>? currentMarks = null)
     {
+        // One real path for the lock and the DuckDB open: symlinks followed, `..` gone.
+        runDir = RealPath(runDir);
         if (!Directory.Exists(runDir))
         {
             throw Unavailable($"run directory '{runDir}' does not exist");
