@@ -196,6 +196,11 @@ public sealed record RunContext(IDuckSession Duck, ConnectorRegistry Connectors,
     /// <summary>Which values a failing check's sample withholds. Null (a directly built context) masks nothing.</summary>
     public Pz.Engine.Checks.CheckSampleMask? CheckSamples { get; init; }
 
+    /// <summary>Every column any node of the compiled project marks redact or pii, whatever the selection: what each
+    /// profile records as marked when the run compiled, since a reader withholds by column name across the project.
+    /// Null (a directly built context) records each node's own marks.</summary>
+    public IReadOnlyList<string>? ProjectMarks { get; init; }
+
     /// <summary>Publishes <paramref name="sql"/> for <paramref name="node"/>'s current attempt when
     /// <see cref="LogSql"/> is set; never throws.</summary>
     public void PublishNodeSql(DagNode node, string sql)

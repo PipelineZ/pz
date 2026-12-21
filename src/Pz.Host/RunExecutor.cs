@@ -434,6 +434,8 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             NodeTimeout = project.Engine.NodeTimeout,
             Secrets = secrets,
             CheckSamples = new Pz.Engine.Checks.CheckSampleMask(fullDag.Nodes, PolicyData.HiddenForAnyActor(policyScope)),
+            ProjectMarks = [.. fullDag.Nodes.SelectMany(n => PreviewTarget.MarksOf(n, ActorKind.Ai))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal)],
             Profile = project.Profile,
             LogSql = logSql,
             SourceSliceRows = policy.SliceRows,

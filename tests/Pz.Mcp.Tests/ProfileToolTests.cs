@@ -97,6 +97,27 @@ public class ProfileToolTests
     }
 
     [Fact]
+    public async Task A_column_marked_pii_only_on_the_source_stays_withheld_downstream_after_the_mark_is_removed()
+    {
+        using var p = new TempProject();
+        Sidecar(p, "profile: full\n");
+        var connections = Path.Combine(p.Dir, "connections.yml");
+        var saved = File.ReadAllText(connections);
+        File.WriteAllText(connections, saved.Replace(
+            "    orders:\n      read:", "    orders:\n      columns:\n        - name: amount\n          pii: true\n      read:", StringComparison.Ordinal));
+        Assert.Contains("pii: true", File.ReadAllText(connections), StringComparison.Ordinal);
+        await RunProjectAsync(p);
+        File.WriteAllText(connections, saved);
+
+        var result = JsonDocument.Parse(await Profile(p, "stg_orders")).RootElement.GetProperty("result");
+
+        var amount = result.GetProperty("profile").GetProperty("columns").EnumerateArray()
+            .Single(c => c.GetProperty("name").GetString() == "amount");
+        Assert.False(amount.TryGetProperty("min", out _));
+        Assert.Equal("redacted", amount.GetProperty("withheld").GetString());
+    }
+
+    [Fact]
     public async Task A_profile_that_recorded_no_marks_is_answered_with_counts_only()
     {
         using var p = new TempProject();

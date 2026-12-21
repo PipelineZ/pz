@@ -126,7 +126,7 @@ public sealed class KindDispatchingExecutor(
         profile = NodeDiagnostics.MaskSecrets(profile, ctx.Secrets) with
         {
             // What the node marked when it ran: a later reader withholds these even if the marks have since gone.
-            Marked = [.. Pz.Engine.Preview.PreviewTarget.MarksOf(node, Pz.Engine.Preview.ActorKind.Ai)],
+            Marked = ctx.ProjectMarks ?? [.. Pz.Engine.Preview.PreviewTarget.MarksOf(node, Pz.Engine.Preview.ActorKind.Ai)],
         };
         ctx.Events.SafeProfileComputed(node, profile);
         return result with { Profile = profile };
