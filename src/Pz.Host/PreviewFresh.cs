@@ -91,7 +91,8 @@ internal static class PreviewFresh
         }
 
         dag = ReadOnlyRun.AsSnapshots(dag);
-        var marks = PreviewTarget.MarksOf(target, actor);
+        // The node's own marks and every column the project marks anywhere: a marked column can pass through it unmarked.
+        IReadOnlyList<string> marks = [.. PreviewTarget.MarksOf(target, actor), .. ProjectMarks.Of(project, dag).For(actor)];
         var secrets = RunSecretSet.Build(env, project, dag);
 
         var tempRoot = Path.Combine(Path.GetTempPath(), "pz-preview", Guid.NewGuid().ToString("N"));

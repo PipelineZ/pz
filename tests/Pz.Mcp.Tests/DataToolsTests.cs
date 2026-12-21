@@ -149,6 +149,43 @@ public class DataToolsTests
         Assert.NotEmpty(person.Value!.Rows);
     }
 
+    private static void MarkPiiOnTheSourceOnly(TempProject p)
+    {
+        var connections = Path.Combine(p.Dir, "connections.yml");
+        File.WriteAllText(connections, File.ReadAllText(connections).Replace(
+            "    orders:\n      read:", "    orders:\n      columns:\n        - name: amount\n          pii: true\n      read:", StringComparison.Ordinal));
+        Assert.Contains("pii: true", File.ReadAllText(connections), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_column_marked_pii_only_on_the_source_is_masked_where_it_passes_through_unmarked()
+    {
+        using var p = new TempProject();
+        MarkPiiOnTheSourceOnly(p);
+        await RunProjectAsync(p);
+
+        foreach (var fresh in new[] { false, true })
+        {
+            var result = JsonDocument.Parse(await Preview(p, "stg_orders", fresh: fresh)).RootElement.GetProperty("result");
+            Assert.True(result.GetProperty("columns")[1].GetProperty("redacted").GetBoolean());
+            Assert.All(result.GetProperty("rows").EnumerateArray(),
+                row => Assert.Equal(Pz.Engine.Preview.PreviewSampler.Redacted, row[1].GetString()));
+        }
+    }
+
+    [Fact]
+    public async Task StagingQuery_is_refused_while_any_column_is_marked_anywhere_and_preview_when_marks_are_unknown()
+    {
+        using var p = new TempProject();
+        MarkPiiOnTheSourceOnly(p);
+        await RunProjectAsync(p);
+
+        SingleError(await Query(p, "select id from staging.stg_orders"), PzErrorCode.McpStagingQueryRedacted);
+
+        p.WritePipeline("broken", "select * from {{ ref('no_such_pipeline') }}\n");
+        SingleError(await Preview(p, "stg_orders"), PzErrorCode.PreviewUnavailable);
+    }
+
     [Fact]
     public async Task Preview_fresh_computes_the_node_without_a_run()
     {

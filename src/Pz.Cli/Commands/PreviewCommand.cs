@@ -100,7 +100,12 @@ internal static partial class PreviewCommand
                     { Policy = policy.Value }, ct)
                 : await host.PreviewRunAsync(
                     args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
-                    args.RunId, args.Node, args.Limit, Pz.Engine.Preview.ActorKind.Human, ct, policy.Value);
+                    args.RunId, args.Node, args.Limit, Pz.Engine.Preview.ActorKind.Human, ct, policy.Value,
+                    // Columns marked redact now, anywhere in the project, when there is one that compiles: a run directory
+                    // read on its own is masked by what the run recorded.
+                    args.RunDir is null && File.Exists(Path.Combine(args.ProjectDir, "project.yml"))
+                        ? (await host.CurrentMarksAsync(args.ProjectDir, Pz.Engine.Preview.ActorKind.Human)).Marks
+                        : null);
             if (!outcome.Ok)
             {
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(outcome.Errors[0]),

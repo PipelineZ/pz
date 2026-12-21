@@ -17,7 +17,8 @@ public static partial class PreviewRunReader
     private const string FreshHint = "preview it fresh with `pz preview <node> --fresh`";
 
     public static async Task<PreviewResult> ReadAsync(string runDir, string? runId, string node, int limit,
-        CancellationToken ct, ActorKind actor = ActorKind.Human, IReadOnlyList<string>? hide = null)
+        CancellationToken ct, ActorKind actor = ActorKind.Human, IReadOnlyList<string>? hide = null,
+        IReadOnlyCollection<string>? currentMarks = null)
     {
         if (!Directory.Exists(runDir))
         {
@@ -98,7 +99,7 @@ public static partial class PreviewRunReader
                 // A hide rule is judged against every name of the relation (internal, canonical, each label) plus the
                 // name the caller typed: whichever name a rule was written against, the column stays hidden.
                 var (columns, rows) = await PreviewSampler
-                    .SampleAsync(duck, relation, target.MaskedFor(actor), limit, ct, hide, [.. target.PolicyNames, node])
+                    .SampleAsync(duck, relation, [.. target.MaskedFor(actor), .. currentMarks ?? []], limit, ct, hide, [.. target.PolicyNames, node])
                     .ConfigureAwait(false);
                 var total = await duck.ScalarAsync<long>($"select count(*) from {relation}", ct)
                     .ConfigureAwait(false);

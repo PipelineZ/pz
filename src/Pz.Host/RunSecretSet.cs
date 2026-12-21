@@ -41,11 +41,17 @@ internal static partial class RunSecretSet
         // value the environment held: that text is a credential too.
         foreach (var decl in project.VarDecls.Where(d => d.FromEnv))
         {
-            foreach (var value in new[] { decl.Value, decl.Default })
+            foreach (var value in new[] { decl.Value, decl.Default }.Concat(decl.Options))
             {
                 if (value is not null && Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) is { Length: > 0 } text)
                 {
+                    // Every form it may render in: as written, lower-cased (`True` renders `true`), round-trip numbers.
                     credentials.Add(text);
+                    credentials.Add(text.ToLowerInvariant());
+                    if (value is double d)
+                    {
+                        credentials.Add(d.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+                    }
                 }
             }
         }

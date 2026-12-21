@@ -72,8 +72,14 @@ internal static partial class DataTools
             else
             {
                 var id = ResolveRunId(projectDir, runId, pz, "pz_preview");
+                // Masked by the project's marks as it compiles now too; when it does not compile they are unknown.
+                if (CompiledMarks(pz, projectDir).Marks is not { } current)
+                {
+                    return ToolEnvelope.Errors([MarksUnknown("pz_preview")]);
+                }
+
                 var read = await pz.PreviewRunAsync(
-                        RunDir(projectDir, id), id, node, effectiveLimit, ActorKind.Ai, ct, AgentPolicy(projectDir, pz))
+                        RunDir(projectDir, id), id, node, effectiveLimit, ActorKind.Ai, ct, AgentPolicy(projectDir, pz), current)
                     .ConfigureAwait(false);
                 if (read.Value is not { } rows)
                 {
@@ -154,6 +160,7 @@ internal static partial class DataTools
         try
         {
             var id = ResolveRunId(projectDir, runId, pz, "pz_staging_query");
+
             // The refusal of a run with redacted columns is this server's policy, not the host's: a query cannot
             // honour marks, and an agent must never see a column the operator marked.
             var policy = AgentPolicy(projectDir, pz);
@@ -163,6 +170,13 @@ internal static partial class DataTools
             if (queried.Value is not { } result)
             {
                 return ToolEnvelope.Errors(queried.Errors);
+            }
+
+            // The run's own index knows only the marks of nodes it recorded: a query cannot honour marks, so it is also
+            // refused when the project marks any column anywhere now (ephemeral pipelines, entities), or cannot say.
+            if (CompiledMarks(pz, projectDir).Marks is not { Count: 0 })
+            {
+                return ToolEnvelope.Errors([MarksUnknown("pz_staging_query")]);
             }
 
             return ToolEnvelope.Ok(json =>
@@ -339,6 +353,13 @@ internal static partial class DataTools
     private static PzError PreviewOptions(string rule) =>
         new(PzErrorCode.PreviewOptionsInvalid, $"pz_preview: {rule}.", null, null,
             "fix the argument the message names; `pz_preview` reads a finished run (run_id, default the latest) or, with fresh=true, computes the node now");
+
+    private static PzError MarksUnknown(string tool) => tool == "pz_preview"
+        ? new(PzErrorCode.PreviewUnavailable, "pz_preview: the project does not compile now, so which columns are marked " +
+            "redact or pii cannot be settled.", null, null, "fix the project so it compiles, then preview again")
+        : new(PzErrorCode.McpStagingQueryRedacted, $"{tool}: the project marks columns redact or pii (on any node, " +
+            "ephemeral pipelines and entities included), or does not compile now: a query cannot mask them.", null, null,
+            "use pz_preview, which masks marked columns");
 
     private static PzError StagingOptions(string rule) =>
         new(PzErrorCode.StagingQueryOptionsInvalid, $"pz_staging_query: {rule}.", null, null,
