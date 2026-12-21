@@ -36,6 +36,16 @@ public sealed record PreviewTarget(string Node, string Relation, IReadOnlyList<s
 
     public static IReadOnlyList<string> Mask(IReadOnlyList<string> redacted, IReadOnlyList<string> pii, ActorKind actor) =>
         actor == ActorKind.Ai && pii.Count > 0 ? [.. redacted.Concat(pii).Distinct(StringComparer.OrdinalIgnoreCase)] : redacted;
+
+    /// <summary>The one rule for which columns of a compiled node <paramref name="actor"/> must not see: every
+    /// sampler of row values (fresh preview, change report samples) goes through it, as the run preview does through
+    /// <see cref="MaskedFor"/>. A node that is neither a source load nor a pipeline has no marks.</summary>
+    public static IReadOnlyList<string> MarksOf(DagNode node, ActorKind actor) => node.Definition switch
+    {
+        SourceDatasetDef source => Mask(source.Dataset.RedactedColumns, IntentRules.PiiColumns(source.Source, source.Dataset), actor),
+        PipelineDef pipeline => Mask(pipeline.RedactedColumns, [.. pipeline.ColumnIntents.Where(c => c.Pii).Select(c => c.Name)], actor),
+        _ => [],
+    };
 }
 
 /// <summary>What the index says about one node name. <see cref="IndexPresent"/> is false for a staging

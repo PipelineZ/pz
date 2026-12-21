@@ -18,7 +18,7 @@ namespace Pz.Host;
 internal sealed record ChangeReportInputs(
     string RunId, string ProjectName, CompiledDag RealDag, IReadOnlyList<NodeResult> Results, IDuckSession Duck,
     ConnectorRegistry Registry, ExecutionPlan Plan, StateStores State, long Slice, bool Samples, bool ForceUniversal,
-    DateTimeOffset At, PolicyScope? Policy = null);
+    DateTimeOffset At, PolicyScope? Policy = null, ActorKind Actor = ActorKind.Human);
 
 /// <summary>Builds the change report of a sandbox run: what the real run would write, advance and record, observed
 /// from the sandbox run's own results and staging. It reads, never writes: state is consulted through the read side
@@ -325,7 +325,8 @@ internal static class ChangeReportBuilder
     {
         var feeding = input.RealDag.Nodes
             .FirstOrDefault(n => n.Definition is PipelineDef p && string.Equals(p.Name, def.Output.Input, StringComparison.Ordinal));
-        var marks = (feeding?.Definition as PipelineDef)?.RedactedColumns ?? [];
+        // The same marks every other sampler applies: redact for everyone, pii for an AI actor too.
+        IReadOnlyList<string> marks = feeding is null ? [] : PreviewTarget.MarksOf(feeding, input.Actor);
         // A hide rule may name the input by its pipeline name or its canonical name.
         IReadOnlyCollection<string> names = feeding?.Label is { } label ? [def.Output.Input, label] : [def.Output.Input];
         var (columns, rows) = await PreviewSampler

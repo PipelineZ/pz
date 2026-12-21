@@ -561,7 +561,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
                 report = await BuildAndWriteReportAsync(
                     new ChangeReportInputs(runId, project.Name, declaredDag, result.Nodes, duck, registry, plan,
                         backends, policy.SliceRows!.Value, request.Samples, project.Engine.ForceUniversal,
-                        TimeProvider.System.GetUtcNow(), policyScope),
+                        TimeProvider.System.GetUtcNow(), policyScope, request.Actor),
                     paths, result, bus, request.Compare, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
