@@ -190,19 +190,27 @@ public static class PreviewIndex
             $"select coalesce(to_json(list({{'node': node, 'relation': relation}} order by node))::varchar, '[]') from {NodesTable}", ct)
             .ConfigureAwait(false);
         var hidden = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         using var json = JsonDocument.Parse(nodes);
         foreach (var entry in json.RootElement.EnumerateArray())
         {
-            var node = entry.GetProperty("node").GetString()!;
             var relation = entry.GetProperty("relation").GetString()!;
             if (!relation.StartsWith("staging.", StringComparison.Ordinal))
             {
                 continue;
             }
 
+            // Hide rules are judged against the node's internal name, the one its relation is named after, never
+            // the key a row is listed under (a label row is an alias of the same relation).
+            var node = relation["staging.".Length..];
+            if (!seen.Add(node))
+            {
+                continue;
+            }
+
             try
             {
-                var quoted = relation["staging.".Length..].Replace("\"", "\"\"", StringComparison.Ordinal);
+                var quoted = node.Replace("\"", "\"\"", StringComparison.Ordinal);
                 var columns = await duck.ScalarAsync<string>(
                     "select coalesce(to_json(list(column_name))::varchar, '[]') from (describe select * from " +
                     $"staging.\"{quoted}\")", ct)

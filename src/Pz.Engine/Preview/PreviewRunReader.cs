@@ -95,8 +95,11 @@ public static partial class PreviewRunReader
 
             try
             {
+                // Policy is judged against the node's internal name (the relation it owns), never the name the caller
+                // typed: a label is an alias, and a hide rule must hold whichever one was used.
                 var (columns, rows) = await PreviewSampler
-                    .SampleAsync(duck, relation, target.MaskedFor(actor), limit, ct, hide, node).ConfigureAwait(false);
+                    .SampleAsync(duck, relation, target.MaskedFor(actor), limit, ct, hide, target.Relation["staging.".Length..])
+                    .ConfigureAwait(false);
                 var total = await duck.ScalarAsync<long>($"select count(*) from {relation}", ct)
                     .ConfigureAwait(false);
                 return new PreviewResult(node, "run", runId, columns, rows, total, limit, Sliced: false);
