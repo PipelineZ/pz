@@ -8,10 +8,17 @@ namespace Pz.Host;
 /// <summary>What <see cref="PzHost.ReadProfileAsync"/> is asked: <see cref="Run"/> is a run id or <c>latest</c>;
 /// <see cref="Column"/> narrows the profile to one column; <see cref="History"/> is how many earlier runs' profiles of
 /// the node to list; <see cref="RunDir"/> is where <see cref="Recompute"/> finds the run's retained staging;
-/// <see cref="CountsOnlyWhenRedacted"/> removes every cell value when any profile in the run withheld a column.</summary>
+/// <see cref="CountsOnlyWhenRedacted"/> removes every cell value when any profile in the run withheld a column.
+/// <see cref="Policy"/>'s <c>hide_columns</c> and <see cref="Withhold"/> (for an AI actor, the project's
+/// <c>pii: true</c> columns) withhold those columns' cell values, as every preview masks them.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PZHOST001")]
 public sealed record ProfileQuery(string Run, string Node, string? Column = null, int History = 0,
-    bool Recompute = false, string? RunDir = null, bool CountsOnlyWhenRedacted = false);
+    bool Recompute = false, string? RunDir = null, bool CountsOnlyWhenRedacted = false)
+{
+    public Pz.Host.Policy.PolicyScope? Policy { get; init; }
+
+    public IReadOnlyCollection<string>? Withhold { get; init; }
+}
 
 public sealed partial class PzHost
 {
@@ -63,6 +70,20 @@ public sealed partial class PzHost
             if (countsOnly)
             {
                 profile = profile.WithoutCellValues();
+            }
+
+            var hidden = Pz.Host.Policy.PolicyData.Hidden(query.Policy);
+            var withhold = query.Withhold ?? [];
+            if (hidden is not null || withhold.Count > 0)
+            {
+                profile = profile with
+                {
+                    Columns = [.. profile.Columns.Select(c =>
+                        withhold.Contains(c.Name, StringComparer.OrdinalIgnoreCase)
+                        || (hidden is not null && Pz.Engine.Preview.ColumnHiding.IsHidden(hidden, [node.Name, node.Label], c.Name))
+                            ? c with { Min = null, Max = null, P50 = null, Mean = null, TopK = null, Withheld = NodeProfileColumn.WithheldRedacted }
+                            : c)],
+                };
             }
 
             var earlier = runs.Skip(index + 1)

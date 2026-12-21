@@ -219,8 +219,18 @@ internal static partial class DataTools
         {
             var project = ProjectPhases.Load(projectDir);
             var store = pz.OpenReadyState(project, projectDir).Artifacts;
+            // An AI actor is shown no cell value of a pii column (any node's: the safe side) or a hidden one.
+            IReadOnlyCollection<string> pii =
+            [
+                .. project.Pipelines.SelectMany(p => p.ColumnIntents.Where(c => c.Pii).Select(c => c.Name)),
+                .. project.Connections.SelectMany(c => c.Datasets.SelectMany(d => Pz.Core.Model.IntentRules.PiiColumns(c, d))),
+            ];
             var report = await pz.ReadProfileAsync(store,
-                new ProfileQuery(runId ?? "latest", node, column, history ?? 0, CountsOnlyWhenRedacted: true), ct)
+                new ProfileQuery(runId ?? "latest", node, column, history ?? 0, CountsOnlyWhenRedacted: true)
+                {
+                    Policy = AgentPolicy(projectDir, pz),
+                    Withhold = pii,
+                }, ct)
                 .ConfigureAwait(false);
             if (report.Value is not { } value)
             {

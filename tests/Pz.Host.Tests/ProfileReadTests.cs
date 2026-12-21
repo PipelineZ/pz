@@ -44,6 +44,22 @@ public sealed class ProfileReadTests
         new PzHost().ReadProfileAsync(new FakeStore(runs), query, CancellationToken.None);
 
     [Fact]
+    public async Task Pii_and_policy_hidden_columns_keep_counts_but_lose_their_values()
+    {
+        var hide = new Pz.Host.Policy.PolicyScope(null, "dev", Pz.Core.Policy.PolicyActor.Agent,
+            new Pz.Core.Policy.PolicyRules(null, null, null, [], ["STG.City"], Pz.Core.Policy.PolicyBudgets.None));
+
+        var report = (await Read(new ProfileQuery("latest", "stg") { Withhold = ["Email"], Policy = hide }, Newest)).Value!;
+
+        Assert.All(report.Profile.Columns, c =>
+        {
+            Assert.Equal(NodeProfileColumn.WithheldRedacted, c.Withheld);
+            Assert.Null(c.Min);
+        });
+        Assert.Equal(20, report.Profile.Columns.Single(c => c.Name == "email").NullCount);
+    }
+
+    [Fact]
     public async Task Latest_is_the_newest_run_with_history_and_the_change_against_the_run_before()
     {
         var result = await Read(new ProfileQuery("latest", "stg", History: 5), Newest, Middle, Oldest);
