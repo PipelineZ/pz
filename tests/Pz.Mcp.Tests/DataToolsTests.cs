@@ -454,7 +454,7 @@ public class DataToolsTests
 
         var json = await Query(p, "select amount from staging.stg_orders");
 
-        SingleError(json, PzErrorCode.McpStagingQueryRedacted);
+        var error = SingleError(json, PzErrorCode.McpStagingQueryRedacted);
         Assert.Contains("pz_preview", error.GetProperty("next_step").GetString());
         Assert.DoesNotContain("rows", json);
         Assert.False(JsonDocument.Parse(json).RootElement.TryGetProperty("result", out _));

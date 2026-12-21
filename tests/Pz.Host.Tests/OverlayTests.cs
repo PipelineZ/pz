@@ -186,7 +186,7 @@ public sealed class OverlayTests : IDisposable
         Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(connect.Errors).Code);
         var plan = await session.PlanAsync(new PlanOptions(All: true), CancellationToken.None);
         Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(plan.Errors).Code);
-        var validated = await session.ValidateAsync(new ValidateOptions(), CancellationToken.None);
+        var validated = await session.ValidateAsync(new ValidateOptions(Connect: false), CancellationToken.None);
         Assert.True(validated.Ok, string.Join("; ", validated.Errors));
         Assert.Contains(validated.Messages, m => m.Text == ProjectSession.OverlayConnectorNotice);
         Assert.Equal(0, validated.Value!.ConnectionsChecked);
