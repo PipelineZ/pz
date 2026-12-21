@@ -113,6 +113,61 @@ public sealed class PreviewCommandTests : IDisposable
     }
 
     [Fact]
+    public void A_run_directory_inside_a_project_is_masked_and_gated_by_that_project_too()
+    {
+        var runDir = Path.Combine(_work, ".pz", "runs", RunOnce());
+        File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "stg_customers.yml"),
+            "pipeline: stg_customers\ncolumns:\n  - name: contact\n    redact: true\n  - name: note\n    redact: true\n" +
+            "checks:\n  - not_null: [id]\n");
+
+        var marked = Pz("preview", "stg_customers", "--run-dir", runDir, "--json");
+        Assert.Equal(ExitCodes.Ok, marked.Exit);
+        Assert.All(JsonDocument.Parse(marked.Stdout).RootElement.GetProperty("rows").EnumerateArray(),
+            r => Assert.Equal("•••", r[3].GetString()));
+
+        // Reached through a symlink, the run still belongs to the project; a project that does not compile refuses it.
+        var link = Path.Combine(Path.GetTempPath(), "pz-preview-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateSymbolicLink(link, runDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(_work, "pipelines", "zz_broken.sql"), "select * from {{ ref('no_such_pipeline') }}\n");
+            var (exit, stdout, _) = Pz("preview", "stg_customers", "--run-dir", link, "--json");
+            Assert.Equal(ExitCodes.ConfigError, exit);
+            var error = JsonDocument.Parse(stdout).RootElement.GetProperty("error");
+            Assert.Equal("PZ0537", error.GetProperty("code").GetString());
+            Assert.DoesNotContain("--run-dir", stdout, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    [Fact]
+    public void An_agent_is_refused_a_run_directory_no_project_owns()
+    {
+        var runDir = Path.Combine(_work, ".pz", "runs", RunOnce());
+        var copy = Path.Combine(Path.GetTempPath(), "pz-preview-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(copy);
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(runDir))
+            {
+                File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+            }
+
+            var (exit, stdout, _) = Pz("preview", "stg_customers", "--run-dir", copy, "--json", "--actor", "agent");
+
+            Assert.Equal(ExitCodes.ConfigError, exit);
+            Assert.Equal("PZ0537", JsonDocument.Parse(stdout).RootElement.GetProperty("error").GetProperty("code").GetString());
+        }
+        finally
+        {
+            Directory.Delete(copy, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Source_node_redacts_its_contract_marks()
     {
         var runId = RunOnce();

@@ -98,18 +98,25 @@ internal static partial class PreviewCommand
                 ? Pz.Engine.Preview.ActorKind.Ai
                 : Pz.Engine.Preview.ActorKind.Human;
 
-            // A run read inside a project is also masked by what the project marks now, anywhere in it. A run directory
-            // read on its own has no project: what the run recorded applies. A project whose marks cannot be worked out
-            // (it does not compile now) is refused rather than shown unmasked.
+            // A run is also masked by what its project marks now, anywhere in it: a run named by id belongs to
+            // --project, and a run directory that lies under some project's .pz/runs (symlinks resolved) belongs to
+            // that project. Marks that cannot be worked out (the project does not compile now) refuse the preview, and
+            // an agent is refused a run directory with no project to settle them: never shown unmasked.
             IReadOnlyList<string>? currentMarks = null;
-            if (!args.Fresh && args.RunDir is null && File.Exists(Path.Combine(args.ProjectDir, "project.yml")))
+            if (!args.Fresh)
             {
-                currentMarks = (await host.CurrentMarksAsync(args.ProjectDir, actor)).Marks;
-                if (currentMarks is null)
+                var owner = args.RunDir is null ? args.ProjectDir : OwningProject(args.RunDir);
+                if (owner is not null && File.Exists(Path.Combine(owner, "project.yml")))
                 {
-                    return Fail(args, new PzError(PzErrorCode.PreviewUnavailable,
-                        "pz preview: the project does not compile now, so which columns are marked redact or pii cannot be settled.",
-                        null, null, "fix the project so it compiles, or preview the run directory with --run-dir"), ExitCodes.ConfigError);
+                    currentMarks = (await host.CurrentMarksAsync(owner, actor)).Marks;
+                    if (currentMarks is null)
+                    {
+                        return Fail(args, MarksUnknown("the project does not compile now"), ExitCodes.ConfigError);
+                    }
+                }
+                else if (actor == Pz.Engine.Preview.ActorKind.Ai)
+                {
+                    return Fail(args, MarksUnknown("the run has no project to settle them"), ExitCodes.ConfigError);
                 }
             }
 
@@ -181,6 +188,53 @@ internal static partial class PreviewCommand
 
     private static PzError Options(string rule) =>
         new(PzErrorCode.PreviewOptionsInvalid, $"pz preview: {rule}.", null, null, "see `pz preview --help`");
+
+    private static PzError MarksUnknown(string why) => new(PzErrorCode.PreviewUnavailable,
+        $"pz preview: which columns are marked redact or pii cannot be settled: {why}.",
+        null, null, "fix the project so it compiles, then preview the run again");
+
+    /// <summary>
+    /// The project that owns a run directory: the directory, with every symlink resolved, sits at
+    /// <c>&lt;project&gt;/.pz/runs/&lt;run&gt;</c> (or deeper). Null when it lies under no project's run store.
+    /// </summary>
+    internal static string? OwningProject(string runDir)
+    {
+        var dir = new DirectoryInfo(RealPath(runDir));
+        for (; dir?.Parent?.Parent is { } grand; dir = dir.Parent)
+        {
+            if (dir.Parent.Name == "runs" && grand.Name == ".pz" && grand.Parent is { } project
+                && File.Exists(Path.Combine(project.FullName, "project.yml")))
+            {
+                return project.FullName;
+            }
+        }
+
+        return null;
+    }
+
+    private static string RealPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(full) ?? "";
+        var real = root;
+        foreach (var segment in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            real = Path.Combine(real, segment);
+            try
+            {
+                if (new DirectoryInfo(real).ResolveLinkTarget(returnFinalTarget: true) is { } target)
+                {
+                    real = RealPath(target.FullName);
+                }
+            }
+            catch (IOException)
+            {
+                // A link that cannot be followed stays as written: no project is found through it.
+            }
+        }
+
+        return real;
+    }
 
     private static int Fail(PreviewArgs args, PzError error, int exit)
     {
