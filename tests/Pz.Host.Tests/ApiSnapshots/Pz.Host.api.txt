@@ -402,8 +402,10 @@ sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy
   System.Boolean Equals(Pz.Host.ProfileQuery other)
   System.Void Deconstruct(ref System.String Run, ref System.String Node, ref System.String Column, ref System.Int32 History, ref System.Boolean Recompute, ref System.String RunDir, ref System.Boolean CountsOnlyWhenRedacted)
   ctor(System.String Run, System.String Node, System.String Column = null, System.Int32 History = 0, System.Boolean Recompute = false, System.String RunDir = null, System.Boolean CountsOnlyWhenRedacted = false)
+  property Pz.Host.Policy.PolicyScope Policy { get; init; }
   property System.Boolean CountsOnlyWhenRedacted { get; init; }
   property System.Boolean Recompute { get; init; }
+  property System.Collections.Generic.IReadOnlyCollection<System.String> Withhold { get; init; }
   property System.Int32 History { get; init; }
   property System.String Column { get; init; }
   property System.String Node { get; init; }

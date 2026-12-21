@@ -218,6 +218,15 @@
       "docsUrl": "https://pipelinez.dev/errors/pz0137/"
     },
     {
+      "code": "PZ0138",
+      "name": "VarTypeInvalid",
+      "area": "load",
+      "description": "A typed var is wrong: its declaration (an unknown type, a missing default, an options list that is not a list), or a value (the default, or a --vars override) that is not of the declared type or not one of its options. A string that spells a value of the type is accepted (\"10\" for an integer).",
+      "fix": "Give the var a value of its declared type (and one of its options), or fix the declaration.",
+      "retryable": "no",
+      "docsUrl": "https://pipelinez.dev/errors/pz0138/"
+    },
+    {
       "code": "PZ0150",
       "name": "IntentInvalid",
       "area": "load",
