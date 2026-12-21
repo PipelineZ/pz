@@ -19,8 +19,17 @@ internal sealed class ConnectorLogRelay(Action<string> notice)
     /// built before the bus, but no connector process is started until a node runs, which is after.</summary>
     public IRunEvents? Events { get; set; }
 
+    /// <summary>The run's credentials and configured values. A connector's line can quote its connection string, so
+    /// every line is masked before it reaches the event stream or a console.</summary>
+    public RunSecrets? Secrets { get; set; }
+
     public void Log(string connection, string level, string message)
     {
+        if (Secrets is { } secrets)
+        {
+            message = NativeStatementRedactor.MaskSecrets(message, secrets);
+        }
+
         Events?.SafeConnectorLog(connection, level, message);
         if (level is not ("trace" or "debug" or "info") && _said.TryAdd((connection, level, message), 0))
         {

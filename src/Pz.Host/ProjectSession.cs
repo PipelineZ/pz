@@ -198,6 +198,7 @@ public sealed class ProjectSession : IAsyncDisposable
                 var renderCtx = new RenderContext(project, Guid.NewGuid().ToString("N"), _host.Time.GetUtcNow())
                 {
                     Env = _env,
+                    Untrusted = IsOverlay,
                 };
                 using var sqlAst = new DuckDbSqlAstReader();
                 dag = DagCompiler.Compile(project, renderCtx, notices, sqlAst);

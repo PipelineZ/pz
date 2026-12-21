@@ -6,6 +6,7 @@ using Pz.Core.Loading;
 using Pz.Core.Validation;
 using Pz.DuckDb;
 using Pz.Engine.Execution;
+using Pz.Engine.Preview;
 
 namespace Pz.Engine.Checks;
 
@@ -39,11 +40,11 @@ public sealed class CheckExecutor : INodeExecutor
 
         return check.Type switch
         {
-            "not_null" => await RunNotNullAsync(node, ctx.Duck, def, relation, ct).ConfigureAwait(false),
-            "unique" => await RunUniqueAsync(node, ctx.Duck, def, relation, ct).ConfigureAwait(false),
+            "not_null" => await RunNotNullAsync(node, ctx, def, relation, ct).ConfigureAwait(false),
+            "unique" => await RunUniqueAsync(node, ctx, def, relation, ct).ConfigureAwait(false),
             "row_count" => await RunRowCountAsync(node, ctx.Duck, def, relation, ct).ConfigureAwait(false),
             "freshness" => await RunFreshnessAsync(node, ctx, def, relation, ct).ConfigureAwait(false),
-            "accepted_values" => await RunAcceptedValuesAsync(node, ctx.Duck, def, relation, ct).ConfigureAwait(false),
+            "accepted_values" => await RunAcceptedValuesAsync(node, ctx, def, relation, ct).ConfigureAwait(false),
             "custom_sql" => await RunCustomSqlAsync(node, ctx, def, ct).ConfigureAwait(false),
             _ => UnknownType(node, check.Type),
         };
@@ -100,8 +101,9 @@ public sealed class CheckExecutor : INodeExecutor
 
     /// <summary>violations = count of rows where any listed column is null.</summary>
     private static async Task<NodeResult> RunNotNullAsync(
-        DagNode node, IDuckSession duck, CheckNodeDef def, string relation, CancellationToken ct)
+        DagNode node, RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
     {
+        var duck = ctx.Duck;
         var predicate = NotNullPredicate(def);
         var violations = await duck.ScalarAsync<long>(
             $"select count(*) from {relation} where {predicate}", ct).ConfigureAwait(false);
@@ -119,7 +121,7 @@ public sealed class CheckExecutor : INodeExecutor
             return FailSuppressed(node, def, violations);
         }
 
-        var sample = await SampleAsync(duck, $"select * from {relation} where {predicate} limit 5", ct)
+        var sample = await MaskedSampleAsync(ctx, def, $"select * from {relation} where {predicate} limit 5", ct)
             .ConfigureAwait(false);
         return Fail(node, def, violations, sample);
     }
@@ -127,8 +129,9 @@ public sealed class CheckExecutor : INodeExecutor
     /// <summary>violations = count of key groups with count(*) &gt; 1. Uses an explicit
     /// <c>group by &lt;cols&gt;</c> (not <c>group by all</c>) for engine-version safety.</summary>
     private static async Task<NodeResult> RunUniqueAsync(
-        DagNode node, IDuckSession duck, CheckNodeDef def, string relation, CancellationToken ct)
+        DagNode node, RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
     {
+        var duck = ctx.Duck;
         var dupeGroups = UniqueGroups(def, relation);
         var violations = await duck.ScalarAsync<long>($"select count(*) from ({dupeGroups}) q", ct)
             .ConfigureAwait(false);
@@ -143,7 +146,7 @@ public sealed class CheckExecutor : INodeExecutor
             return FailSuppressed(node, def, violations);
         }
 
-        var sample = await SampleAsync(duck, $"{dupeGroups} limit 5", ct).ConfigureAwait(false);
+        var sample = await MaskedSampleAsync(ctx, def, $"{dupeGroups} limit 5", ct).ConfigureAwait(false);
         return Fail(node, def, violations, sample);
     }
 
@@ -188,9 +191,11 @@ public sealed class CheckExecutor : INodeExecutor
             return Pass(node);
         }
 
-        var maxText = await ctx.Duck.ScalarAsync<string>(
-            $"select coalesce(cast(max({column}) as varchar), 'null (no rows or all-null column)') from {relation}", ct)
-            .ConfigureAwait(false);
+        var maxText = ctx.CheckSamples is { } mask && mask.Withholds(def.PipelineName, def.Check.Columns[0])
+            ? PreviewSampler.Redacted
+            : await ctx.Duck.ScalarAsync<string>(
+                $"select coalesce(cast(max({column}) as varchar), 'null (no rows or all-null column)') from {relation}", ct)
+                .ConfigureAwait(false);
         return Fail(node, def, 1, $"max({def.Check.Columns[0]})={maxText}, max_age={maxAgeRaw}");
     }
 
@@ -200,8 +205,9 @@ public sealed class CheckExecutor : INodeExecutor
     /// three-valued NOT IN semantics. Sample = up to 5 DISTINCT offending values, not whole rows —
     /// the useful answer for an enum check ("what unexpected values appeared?").</summary>
     private static async Task<NodeResult> RunAcceptedValuesAsync(
-        DagNode node, IDuckSession duck, CheckNodeDef def, string relation, CancellationToken ct)
+        DagNode node, RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
     {
+        var duck = ctx.Duck;
         var column = ArrowInterop.QuoteQualified(def.Check.Columns[0]);
         var predicate = AcceptedValuesPredicate(def);
 
@@ -217,7 +223,7 @@ public sealed class CheckExecutor : INodeExecutor
             return FailSuppressed(node, def, violations);
         }
 
-        var sample = await SampleAsync(duck,
+        var sample = await MaskedSampleAsync(ctx, def,
             $"select distinct {column} from {relation} where {predicate} limit 5", ct).ConfigureAwait(false);
         return Fail(node, def, violations, sample);
     }
@@ -245,6 +251,12 @@ public sealed class CheckExecutor : INodeExecutor
         if (!def.SampleValues)
         {
             return FailSuppressed(node, def, violations);
+        }
+
+        // Its columns are whatever the SQL names them, so a withheld column could come back under any alias.
+        if (ctx.CheckSamples is { WithholdsAnything: true })
+        {
+            return FailSuppressed(node, def, violations, "samples withheld: the project withholds columns");
         }
 
         var sample = await SampleAsync(duck, $"select * from ({sql}) q limit 5", ct).ConfigureAwait(false);
@@ -292,12 +304,31 @@ public sealed class CheckExecutor : INodeExecutor
     /// no per-row VALUES. Since <see cref="NodeResult.Error"/> is the sole source both
     /// <c>RunResultsWriter</c> (run_results.json) and <c>RunEventPublisher</c> (the NDJSON event stream)
     /// read the failure message from, suppressing the sample here suppresses it from both.</summary>
-    private static NodeResult FailSuppressed(DagNode node, CheckNodeDef def, long violations)
+    private static NodeResult FailSuppressed(DagNode node, CheckNodeDef def, long violations,
+        string reason = "samples disabled")
     {
         var message = $"check {def.Check.Type} failed on staging.{def.PipelineName}: " +
-            $"{violations} violation(s) (samples disabled)";
+            $"{violations} violation(s) ({reason})";
         var error = new PzError(PzErrorCode.CheckFailed, message, null, null, null);
         return new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Failed, violations, TimeSpan.Zero, error);
+    }
+
+    /// <summary>The sample of <paramref name="sql"/>, whose columns are columns of the checked pipeline, with every
+    /// column <see cref="RunContext.CheckSamples"/> withholds replaced in DuckDB by a literal, so a withheld value
+    /// never reaches this process.</summary>
+    private static async Task<string> MaskedSampleAsync(RunContext ctx, CheckNodeDef def, string sql, CancellationToken ct)
+    {
+        if (ctx.CheckSamples is not { } mask)
+        {
+            return await SampleAsync(ctx.Duck, sql, ct).ConfigureAwait(false);
+        }
+
+        var described = await PreviewSampler.QueryStringsAsync(ctx.Duck,
+            $"select column_name from (describe select * from ({sql}) q)", ct).ConfigureAwait(false);
+        var select = string.Join(", ", described.Select(r => r[0]!).Select(c => mask.Withholds(def.PipelineName, c)
+            ? $"'{PreviewSampler.Redacted}' as {ArrowInterop.QuoteIdentifier(c)}"
+            : ArrowInterop.QuoteIdentifier(c)));
+        return await SampleAsync(ctx.Duck, $"select {select} from ({sql}) q", ct).ConfigureAwait(false);
     }
 
     /// <summary>Reads only the FIRST Arrow batch of <paramref name="sql"/> (a `limit 5` query never

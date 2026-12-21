@@ -5,6 +5,11 @@ namespace Pz.Core.Templating;
 public sealed record RenderContext(PzProject Project, string RunId, DateTimeOffset RunStartedAt)
 {
     public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>True when the project came from unsaved editor text. The renderer then refuses loops,
+    /// assignments, functions and captures, and bounds rendering in time and output. Carried here rather
+    /// than read from the ambient overlay scope, because a session renders after that scope has ended.</summary>
+    public bool Untrusted { get; init; }
 }
 
 /// <summary>

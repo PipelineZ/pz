@@ -70,9 +70,26 @@ internal static class ProfileCommand
         var node = dot > 0 ? target[..dot] : target;
         var column = dot > 0 ? target[(dot + 1)..] : null;
 
-        var result = await new PzHost().ReadProfileAsync(backends.Artifacts,
+        // policy.yml's hide_columns apply to a profile as to a preview: a hidden column's min, max and top values stay out.
+        var host = new PzHost();
+        var policy = host.ResolvePolicy(projectDir, null, null);
+        if (!policy.Ok)
+        {
+            if (json)
+            {
+                SharedInputHelpers.WriteJson(Envelope.Errors(policy.Errors));
+            }
+
+            SharedInputHelpers.WriteErrors(policy.Errors);
+            return ExitCodes.ConfigError;
+        }
+
+        var result = await host.ReadProfileAsync(backends.Artifacts,
             new ProfileQuery(run, node, column, history, recompute,
-                RunDir: run == "latest" ? LatestRunDir(backends.Artifacts, projectDir) : Path.Combine(projectDir, ".pz", "runs", run)),
+                RunDir: run == "latest" ? LatestRunDir(backends.Artifacts, projectDir) : Path.Combine(projectDir, ".pz", "runs", run))
+            {
+                Policy = policy.Value,
+            },
             ct);
         if (result.Value is not { } report)
         {

@@ -156,7 +156,18 @@ public static class YamlMapper
     public static Dictionary<string, object?> LoadFile(string path, string relativePath,
         YamlScalarInterpolator? interpolate)
     {
-        using var reader = new StringReader(ProjectFiles.ReadAllText(path));
+        var text = ProjectFiles.ReadAllText(path);
+        if (YamlDepth.FirstTooDeep(text) is { } deepLine)
+        {
+            throw new PzConfigException(new PzError(
+                PzErrorCode.YamlShape,
+                $"Malformed YAML: nested more than {YamlDepth.MaxDepth} levels deep",
+                relativePath,
+                deepLine,
+                "flatten the nesting near this location"));
+        }
+
+        using var reader = new StringReader(text);
         var yamlStream = new YamlStream();
 
         try

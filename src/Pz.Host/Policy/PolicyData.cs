@@ -12,4 +12,23 @@ internal static class PolicyData
     /// <summary>The <c>hide_columns</c> globs, or null when none.</summary>
     internal static IReadOnlyList<string>? Hidden(PolicyScope? policy) =>
         policy?.Rules is { HideColumns.Count: > 0 } rules ? rules.HideColumns : null;
+
+    /// <summary>The <c>hide_columns</c> globs of the scope's environment for both actors together, for what a run
+    /// records once and anyone may read later (a failing check's sample).</summary>
+    internal static IReadOnlyList<string> HiddenForAnyActor(PolicyScope? policy)
+    {
+        var globs = new List<string>();
+        if (policy?.Rules is { } own)
+        {
+            globs.AddRange(own.HideColumns);
+        }
+
+        if (policy?.File?.Environments.TryGetValue(policy.Environment, out var environment) == true)
+        {
+            globs.AddRange(environment.Human?.HideColumns ?? []);
+            globs.AddRange(environment.Agent?.HideColumns ?? []);
+        }
+
+        return [.. globs.Distinct(StringComparer.Ordinal)];
+    }
 }

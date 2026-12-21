@@ -61,13 +61,18 @@ public sealed record RunContext(IDuckSession Duck, ConnectorRegistry Connectors,
     /// run and per connection, twice over: to <see cref="Notice"/>, led by the connection's name, and as
     /// a <c>connector_log</c> run event at <c>"warn"</c> that names the connection in its own field.
     /// Every node opens its own source or sink, so what a connector has to say about its CONNECTION
-    /// would otherwise repeat once per entity read through it. The text is not redacted here, so a
-    /// connector must not put a configured value in it. Null when the run has no notice sink.
+    /// would otherwise repeat once per entity read through it. The run's secrets are masked in the text, though a
+    /// connector still must not put a configured value in it. Null when the run has no notice sink.
     /// `with`-clones share the set, which is right: it is per-run state.</summary>
     public Action<string>? ConnectorNoticeFor(string connection) => Notice is not { } deliver
         ? null
         : message =>
         {
+            if (Secrets is { } secrets)
+            {
+                message = NativeStatementRedactor.MaskSecrets(message, secrets);
+            }
+
             if (_connectorNotices.TryAdd($"{connection}\n{message}", 0))
             {
                 deliver($"{connection}: {message}");
@@ -187,6 +192,9 @@ public sealed record RunContext(IDuckSession Duck, ConnectorRegistry Connectors,
     /// <summary>The values a failure's diagnostic message must mask (<see cref="Execution.RunSecrets"/>). Null: no
     /// secrets are known, and the diagnostic message is masked like the legacy one, every literal.</summary>
     public RunSecrets? Secrets { get; init; }
+
+    /// <summary>Which values a failing check's sample withholds. Null (a directly built context) masks nothing.</summary>
+    public Pz.Engine.Checks.CheckSampleMask? CheckSamples { get; init; }
 
     /// <summary>Publishes <paramref name="sql"/> for <paramref name="node"/>'s current attempt when
     /// <see cref="LogSql"/> is set; never throws.</summary>

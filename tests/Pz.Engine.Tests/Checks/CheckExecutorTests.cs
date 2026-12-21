@@ -249,6 +249,79 @@ public sealed class CheckExecutorTests : IAsyncLifetime
         Assert.Contains("id=2", result.Error.Message);
     }
 
+    private RunContext Masked(IReadOnlyList<string>? hide = null, params string[] redacted) => _ctx with
+    {
+        CheckSamples = new CheckSampleMask(
+            [new DagNode(new NodeId("aaaaaaaaaaaaaaaa"), NodeKind.Pipeline, "p", [], "select 1",
+                new PipelineDef("p", "select 1", "table", [], [], "pipelines/p.sql") { RedactedColumns = redacted })],
+            hide),
+    };
+
+    [Fact]
+    public async Task A_failing_check_sample_never_shows_a_redacted_or_hidden_value()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, email varchar, ssn varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values (1, 'leak@x.com', '123-45-6789'), (1, 'leak@x.com', '123-45-6789')");
+
+        var unique = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("unique", ["id", "email", "ssn"], new Dictionary<string, object?>())), Masked(["p.ssn"], "email"), default);
+        var accepted = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", AcceptedValues("ssn", ["x"])), Masked(["P.SSN"]), default);
+
+        foreach (var result in new[] { unique, accepted })
+        {
+            Assert.Equal(NodeStatus.Failed, result.Status);
+            Assert.DoesNotContain("x.com", result.Error!.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("-45-", result.Error.Message, StringComparison.Ordinal);
+            Assert.Contains("•••", result.Error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_not_null_sample_shows_the_row_with_withheld_columns_masked()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, email varchar, ssn varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values (null, 'leak@x.com', '123-45-6789')");
+
+        var result = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("not_null", ["id"], new Dictionary<string, object?>())), Masked(["p.ssn"], "email"), default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.Contains("id=null", result.Error!.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("leak@x.com", result.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("123-45-6789", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_custom_sql_sample_is_dropped_when_the_project_withholds_anything()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, email varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values (1, 'leak@x.com')");
+
+        var result = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", CustomSql("select email as contact from staging.p")), Masked(null, "email"), default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.DoesNotContain("leak@x.com", result.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("samples withheld", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_freshness_max_of_a_withheld_column_is_masked()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, updated_at timestamp)");
+        await _duck.ExecuteAsync("insert into staging.p values (1, timestamp '2026-07-20 09:14:00')");
+        var ctx = TimeCtx(ClockAt(new DateTime(2026, 7, 22, 12, 0, 0, DateTimeKind.Utc))) with
+        {
+            CheckSamples = Masked(null, "updated_at").CheckSamples,
+        };
+
+        var result = await new CheckExecutor().ExecuteAsync(CheckNode("p", Freshness("updated_at", "24h")), ctx, default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.DoesNotContain("2026-07-20", result.Error!.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Custom_sql_suppresses_sample_when_SampleValues_false()
     {

@@ -225,6 +225,11 @@ public static class YamlSurgeon
             return null;
         }
 
+        if (Pz.Core.Loading.YamlDepth.FirstTooDeep(text) is { } deepLine)
+        {
+            throw new YamlDotNet.Core.YamlException($"line {deepLine}: nested more than {Pz.Core.Loading.YamlDepth.MaxDepth} levels deep");
+        }
+
         var stream = new YamlStream();
         using var reader = new StringReader(text);
         stream.Load(reader);

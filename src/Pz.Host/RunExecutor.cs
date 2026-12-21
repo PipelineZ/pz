@@ -370,6 +370,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             policy.RedirectSinks ? "sandbox" : null, policy.SliceRows,
             request.ApprovedPlan is { } approvedPlan ? PlanGate.Normalize(approvedPlan) : null);
         var events = new CompositeRunEvents(snapshotEvents, publisher);
+        connectorLog.Secrets = secrets;
         connectorLog.Events = events;
 
         IEventRenderer baseRenderer = observer is not null ? observer.CreateRenderer() : new NullRenderer();
@@ -433,6 +434,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         {
             NodeTimeout = project.Engine.NodeTimeout,
             Secrets = secrets,
+            CheckSamples = new Pz.Engine.Checks.CheckSampleMask(fullDag.Nodes, PolicyData.HiddenForAnyActor(policyScope)),
             Profile = project.Profile,
             LogSql = logSql,
             SourceSliceRows = policy.SliceRows,
