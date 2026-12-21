@@ -83,10 +83,38 @@ public class TypedVarsTests
     public void A_default_read_from_the_environment_is_marked_and_checked_against_its_value()
     {
         var project = Load("  batch:\n    type: integer\n    default: ${BATCH}\n", env: new Dictionary<string, string> { ["BATCH"] = "500" });
-        Assert.True(project.VarDecls[0].DefaultFromEnv);
+        Assert.True(project.VarDecls[0].FromEnv);
         Assert.Equal(500L, project.Vars["batch"]);
 
         Assert.Throws<PzValidationException>(() =>
             Load("  batch:\n    type: integer\n    default: ${BATCH}\n", env: new Dictionary<string, string> { ["BATCH"] = "lots" }));
+    }
+
+    [Theory]
+    [InlineData("  n:\n    type: string\n    default: a\n    options: [a, \"${OPT}\"]\n")]
+    [InlineData("  n:\n    type: string\n    default: a\n    description: \"for ${OPT}\"\n")]
+    public void Options_and_description_cannot_read_the_environment(string vars)
+    {
+        var errors = Assert.Throws<PzValidationException>(() =>
+            Load(vars, env: new Dictionary<string, string> { ["OPT"] = "opt-secret-value" })).Errors;
+
+        var error = Assert.Single(errors, e => e.Code == PzErrorCode.VarTypeInvalid);
+        Assert.Contains("cannot read the environment", error.Message, StringComparison.Ordinal);
+        Assert.All(errors, e => Assert.DoesNotContain("opt-secret-value", e.Message + e.Hint, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_bad_value_read_from_the_environment_or_under_a_secret_name_is_never_printed()
+    {
+        var fromEnv = Assert.Throws<PzValidationException>(() => Load("  batch:\n    type: integer\n    default: ${BATCH}\n",
+            env: new Dictionary<string, string> { ["BATCH"] = "env-secret-value" })).Errors;
+        Assert.All(fromEnv, e => Assert.DoesNotContain("env-secret-value", e.Message + e.Hint, StringComparison.Ordinal));
+
+        var secretNamed = Error("  api_token:\n    type: integer\n    default: tok-literal-value\n");
+        Assert.DoesNotContain("tok-literal-value", secretNamed.Message, StringComparison.Ordinal);
+
+        var overridden = Error("  api_token:\n    type: integer\n    default: 1\n",
+            new Dictionary<string, object?> { ["api_token"] = "tok-override-value" });
+        Assert.DoesNotContain("tok-override-value", overridden.Message, StringComparison.Ordinal);
     }
 }

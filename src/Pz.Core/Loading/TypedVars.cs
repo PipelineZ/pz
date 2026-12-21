@@ -37,6 +37,16 @@ public static class TypedVars
             }
 
             var type = (string)spec["type"]!;
+            // options and description are written to the manifest as they are: they may not read the environment.
+            foreach (var field in new[] { "options", "description" })
+            {
+                if (envDerived.Contains(EnvField(name, field)))
+                {
+                    errors.Add(Error($"var '{name}': {field} cannot read the environment (${{...}}): options and description are written to the manifest.",
+                        $"write {field} as plain text; only default may read the environment"));
+                }
+            }
+
             IReadOnlyList<object?> options = [];
             if (spec.TryGetValue("options", out var optionsRaw) && optionsRaw is not null)
             {
@@ -45,13 +55,19 @@ public static class TypedVars
                     var coerced = new List<object?>();
                     foreach (var option in list)
                     {
-                        if (TryCoerce(option, type, out var value))
+                        if (fromEnv && option is string placeholder && placeholder.Contains(PlaceholderPrefix, StringComparison.Ordinal))
+                        {
+                            coerced.Add(option);
+                        }
+                        else if (TryCoerce(option, type, out var value))
                         {
                             coerced.Add(value);
                         }
                         else
                         {
-                            errors.Add(Error($"var '{name}': option '{option}' is not a {type}.", $"options: [{Example(type)}]"));
+                            errors.Add(Error(fromEnv || SecretKeys.IsSecretKeyForMasking(name)
+                                ? $"var '{name}': one of its options is not a {type}."
+                                : $"var '{name}': option '{option}' is not a {type}.", $"options: [{Example(type)}]"));
                         }
                     }
 
@@ -69,7 +85,7 @@ public static class TypedVars
             {
                 errors.Add(Error($"var '{name}': a typed var needs a default.", $"{name}:\n    type: {type}\n    default: {Example(type)}"));
             }
-            else if (fromEnv && defaultRaw is string text && text.StartsWith(PlaceholderPrefix, StringComparison.Ordinal))
+            else if (fromEnv && defaultRaw is string text && text.Contains(PlaceholderPrefix, StringComparison.Ordinal))
             {
                 defaultValue = defaultRaw;
             }
@@ -77,11 +93,18 @@ public static class TypedVars
             {
                 errors.Add(Error(fromEnv
                     ? $"var '{name}': its default, read from the environment, is not a {type}."
+                    : SecretKeys.IsSecretKeyForMasking(name) ? $"var '{name}': its default is not a {type}."
                     : $"var '{name}': default '{defaultRaw}' is not a {type}.", $"default: {Example(type)}"));
+            }
+            else if (fromEnv && options.Count > 0 && !options.Contains(defaultValue))
+            {
+                errors.Add(Error($"var '{name}': its default is not one of its declared options (values read from the environment are not shown).",
+                    "make the default one of the options"));
             }
             else if (!fromEnv && options.Count > 0 && !options.Contains(defaultValue))
             {
-                errors.Add(Error($"var '{name}': default '{defaultRaw}' is not one of its options.", "make the default one of the options"));
+                errors.Add(Error(SecretKeys.IsSecretKeyForMasking(name) ? $"var '{name}': its default is not one of its options."
+                    : $"var '{name}': default '{defaultRaw}' is not one of its options.", "make the default one of the options"));
             }
 
             decls.Add(new VarDecl(name, type, defaultValue, fromEnv) { Description = description, Options = options, Value = defaultValue });
@@ -100,15 +123,18 @@ public static class TypedVars
             var decl = decls[index];
             if (!TryCoerce(raw, type, out var value))
             {
-                errors.Add(new PzError(PzErrorCode.VarTypeInvalid, $"--vars: '{name}' must be a {type} (got '{raw}').",
+                errors.Add(new PzError(PzErrorCode.VarTypeInvalid, Shown(decl, name)
+                        ? $"--vars: '{name}' must be a {type} (got '{raw}')."
+                        : $"--vars: '{name}' must be a {type}.",
                     null, null, $"pass {name} as a {type}, e.g. {{\"{name}\": {Example(type)}}}"));
                 continue;
             }
 
             if (decl.Options.Count > 0 && !decl.Options.Contains(value))
             {
-                errors.Add(new PzError(PzErrorCode.VarTypeInvalid,
-                    $"--vars: '{name}' must be one of {string.Join(", ", decl.Options)} (got '{raw}').", null, null,
+                errors.Add(new PzError(PzErrorCode.VarTypeInvalid, Shown(decl, name)
+                        ? $"--vars: '{name}' must be one of {string.Join(", ", decl.Options)} (got '{raw}')."
+                        : $"--vars: '{name}' must be one of its declared options.", null, null,
                     $"pick one of the options declared for {name} in project.yml"));
                 continue;
             }
@@ -119,6 +145,14 @@ public static class TypedVars
 
         return (decls, values);
     }
+
+    /// <summary>The key that records that field <paramref name="field"/> of var <paramref name="name"/> was
+    /// interpolated from the environment.</summary>
+    public static string EnvField(string name, string field) => $"{name}\u0000{field}";
+
+    /// <summary>Whether a var's values may appear in a message: never for one read from the environment or with a
+    /// credential-looking name.</summary>
+    public static bool Shown(VarDecl decl, string name) => !decl.FromEnv && !SecretKeys.IsSecretKeyForMasking(name);
 
     private static bool IsLongForm(object? raw, out Dictionary<string, object?> spec)
     {

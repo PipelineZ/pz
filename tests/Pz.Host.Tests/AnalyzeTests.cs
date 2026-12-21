@@ -35,6 +35,31 @@ public sealed class AnalyzeTests : IDisposable
     private const string PgSql = "select * from {{ source('pg', 'public.orders') }}\n";
 
     [Fact]
+    public void The_manifest_lists_vars_and_withholds_any_read_from_the_environment_or_named_like_a_credential()
+    {
+        var dir = Project("files:\n  connector: localfiles\n  path: data\n", "Pz.Connector.LocalFiles");
+        File.AppendAllText(Path.Combine(dir, "project.yml"),
+            "vars:\n  region:\n    type: string\n    default: eu\n    description: Sales region\n    options: [eu, us]\n" +
+            "  batch:\n    type: integer\n    default: ${BATCH}\n  api_token: tok-literal-value\n  plain: 3\n");
+
+        var result = new PzHost().Analyze(dir, new AnalyzeOptions(Environment: new Dictionary<string, string> { ["BATCH"] = "500" }));
+
+        Assert.True(result.Ok, string.Join("; ", result.Errors.Select(e => e.Message)));
+        var vars = result.Value!.Vars!.ToDictionary(v => v.Name);
+        Assert.Equal(("string", "eu", "Sales region", false), (vars["region"].Type, vars["region"].Default!.ToString(),
+            vars["region"].Description, vars["region"].Withheld));
+        Assert.Equal(["eu", "us"], vars["region"].Options!.Select(o => o!.ToString()));
+        Assert.True(vars["batch"].Withheld);
+        Assert.Null(vars["batch"].Default);
+        Assert.True(vars["api_token"].Withheld);
+        Assert.Null(vars["api_token"].Default);
+        Assert.Equal("3", vars["plain"].Default!.ToJsonString());
+        var json = System.Text.Json.JsonSerializer.Serialize(result.Value);
+        Assert.DoesNotContain("500", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("tok-literal-value", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_sample_analyses_to_the_manifest_the_compile_writes()
     {
         var sample = Path.Combine(_work, "sample");

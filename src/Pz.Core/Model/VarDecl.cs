@@ -3,10 +3,11 @@ namespace Pz.Core.Model;
 /// <summary>One var of project.yml's <c>vars:</c>. The short form (<c>min_amount: 10</c>) has a null
 /// <see cref="Type"/>; the long form declares one:
 /// <c>min_amount: { type: integer, default: 10, description: Smallest order, options: [10, 100] }</c>.
-/// <see cref="Default"/> is the declared value, already coerced to the type; <see cref="DefaultFromEnv"/> is true when
-/// it was written with <c>${...}</c>, so a front end must not show it (it may be a secret, and it is this machine's).
+/// <see cref="Default"/> is the declared value, already coerced to the type. <see cref="FromEnv"/> is true when any
+/// part of the declaration (default, options, description) was written with <c>${...}</c>: its values are this
+/// machine's and may be secrets, so nothing of it but the name and type is ever shown or written.
 /// <see cref="Value"/> is what the project renders with: the default, or the <c>--vars</c> override.</summary>
-public sealed record VarDecl(string Name, string? Type, object? Default, bool DefaultFromEnv)
+public sealed record VarDecl(string Name, string? Type, object? Default, bool FromEnv)
 {
     public string? Description { get; init; }
 

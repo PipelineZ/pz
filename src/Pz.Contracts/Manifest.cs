@@ -35,17 +35,18 @@ public sealed record Manifest
 }
 
 /// <summary>One var of project.yml. <see cref="Type"/> is set for a typed var (string, integer, number, boolean or
-/// date) and absent for a plain one. <see cref="Default"/> is the declared value, absent when
-/// <see cref="DefaultFromEnv"/> is true: a default read from the environment is this machine's, and may be a secret,
-/// so it is never shown. <see cref="Options"/>, when present, are the only values the var accepts.</summary>
+/// date) and absent for a plain one. <see cref="Default"/> is the declared value and <see cref="Options"/>, when
+/// present, the only values the var accepts. <see cref="Withheld"/> is true, and default, description and options are
+/// absent, for a var whose declaration reads the environment (its values are this machine's and may be secrets) or
+/// whose name looks like a credential.</summary>
 public sealed record ManifestVar
 {
     [JsonPropertyName("name")] public string Name { get; init; } = "";
     [JsonPropertyName("type")] public string? Type { get; init; }
     [JsonPropertyName("default")] public JsonNode? Default { get; init; }
-    [JsonPropertyName("defaultFromEnv")] public bool DefaultFromEnv { get; init; }
     [JsonPropertyName("description")] public string? Description { get; init; }
     [JsonPropertyName("options")] public IReadOnlyList<JsonNode?>? Options { get; init; }
+    [JsonPropertyName("withheld")] public bool Withheld { get; init; }
 }
 
 /// <summary>The project's <c>docs:</c> block: the catalog <see cref="Title"/> and the project-relative markdown file

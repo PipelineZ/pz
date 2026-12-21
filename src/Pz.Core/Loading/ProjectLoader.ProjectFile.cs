@@ -65,6 +65,10 @@ public static partial class ProjectLoader
                 if (segments.Count > 1 && text.Contains("${", StringComparison.Ordinal))
                 {
                     envDerivedVars?.Add(segments[1]);
+                    if (segments.Count > 2)
+                    {
+                        envDerivedVars?.Add(TypedVars.EnvField(segments[1], segments[2]));
+                    }
                 }
 
                 return EnvInterpolator.Interpolate(text, env, relativePath, errors);
