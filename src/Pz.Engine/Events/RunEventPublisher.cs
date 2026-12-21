@@ -31,7 +31,10 @@ public sealed class RunEventPublisher(
         });
 
     public void NodeStarted(DagNode node) =>
-        bus.Publish(new NodeStartedEvent(clock.GetUtcNow(), runId, node.Id.Value, node.Kind.ToString(), node.Name));
+        bus.Publish(new NodeStartedEvent(clock.GetUtcNow(), runId, node.Id.Value, node.Kind.ToString(), node.Name)
+        {
+            Label = node.Label is { } label && label != node.Name ? label : null,
+        });
 
     public void NodeProgress(DagNode node, long rowsSoFar, long bytesSoFar, long batchesSoFar) =>
         bus.Publish(new NodeProgressEvent(clock.GetUtcNow(), runId, node.Id.Value, node.Name, rowsSoFar,
@@ -87,7 +90,10 @@ public sealed class RunEventPublisher(
             Attempts: result.Facts is { Attempts: > 0 } f ? f.Attempts : null,
             Remote: ToRemotePayload(result.Facts?.Remote),
             ErrorClass: result.ErrorClass, ErrorFingerprint: result.ErrorFingerprint,
-            Diagnostic: NodeDiagnostics.ToContract(result)));
+            Diagnostic: NodeDiagnostics.ToContract(result))
+        {
+            Label = result.Label is { } label && label != result.Name ? label : null,
+        });
 
     /// <summary>Maps the connector's <see cref="Pz.Connectors.Abstractions.RemoteStats"/> onto the BCL-only
     /// <see cref="RemotePayload"/>; zero counts become null, and a snapshot with nothing to show maps to

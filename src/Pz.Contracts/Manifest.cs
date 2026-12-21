@@ -101,6 +101,11 @@ public sealed record ManifestNode
     [JsonPropertyName("id")] public string Id { get; init; } = "";
     [JsonPropertyName("kind")] public string Kind { get; init; } = "";
     [JsonPropertyName("name")] public string Name { get; init; } = "";
+    /// <summary>The node's canonical name, what the author wrote and what every pz verb accepts next to
+    /// <see cref="Name"/>: <c>raw.orders</c> (source load), <c>orders_enriched</c> (pipeline),
+    /// <c>lake.orders_curated</c> (sink write), <c>orders_enriched:not_null(id,email)</c> (check). Show this one.
+    /// Analysis only; null in a manifest file.</summary>
+    [JsonPropertyName("label")] public string? Label { get; init; }
     [JsonPropertyName("dependsOn")] public IReadOnlyList<string> DependsOn { get; init; } = [];
     [JsonPropertyName("tags")] public IReadOnlyList<string> Tags { get; init; } = [];
     [JsonPropertyName("file")] public string? File { get; init; }

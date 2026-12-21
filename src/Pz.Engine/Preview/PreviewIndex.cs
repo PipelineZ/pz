@@ -55,26 +55,36 @@ public static class PreviewIndex
 
         var nodes = new List<string>();
         var excluded = new List<string>();
+        // A node is listed under its name and, when it differs and no other node has it as its name, its
+        // canonical label too (NodeLabels.Find's rule), so `pz preview raw.orders --run latest` finds the
+        // relation `src_raw__orders`.
+        var names = dag.Nodes.Select(n => n.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var node in dag.Nodes)
         {
-            switch (node.Kind)
+            IEnumerable<string> keys = node.Label is { } label && label != node.Name && !names.Contains(label)
+                ? [node.Name, label]
+                : [node.Name];
+            foreach (var key in keys)
             {
-                case NodeKind.SourceLoad:
-                    var source = (SourceDatasetDef)node.Definition;
-                    nodes.Add(NodeRow(node.Name, source.Dataset.RedactedColumns,
-                        IntentRules.PiiColumns(source.Source, source.Dataset)));
-                    break;
-                case NodeKind.Pipeline:
-                    var pipeline = (PipelineDef)node.Definition;
-                    nodes.Add(NodeRow(node.Name, pipeline.RedactedColumns,
-                        [.. pipeline.ColumnIntents.Where(c => c.Pii).Select(c => c.Name)]));
-                    break;
-                case NodeKind.Check:
-                    excluded.Add(ExcludedRow(node.Name, "check"));
-                    break;
-                case NodeKind.SinkWrite:
-                    excluded.Add(ExcludedRow(node.Name, "sink_write"));
-                    break;
+                switch (node.Kind)
+                {
+                    case NodeKind.SourceLoad:
+                        var source = (SourceDatasetDef)node.Definition;
+                        nodes.Add(NodeRow(key, node.Name, source.Dataset.RedactedColumns,
+                            IntentRules.PiiColumns(source.Source, source.Dataset)));
+                        break;
+                    case NodeKind.Pipeline:
+                        var pipeline = (PipelineDef)node.Definition;
+                        nodes.Add(NodeRow(key, node.Name, pipeline.RedactedColumns,
+                            [.. pipeline.ColumnIntents.Where(c => c.Pii).Select(c => c.Name)]));
+                        break;
+                    case NodeKind.Check:
+                        excluded.Add(ExcludedRow(key, "check"));
+                        break;
+                    case NodeKind.SinkWrite:
+                        excluded.Add(ExcludedRow(key, "sink_write"));
+                        break;
+                }
             }
         }
 
@@ -210,11 +220,11 @@ public static class PreviewIndex
         return hidden;
     }
 
-    private static string NodeRow(string node, IReadOnlyList<string> marks, IReadOnlyList<string> pii)
+    private static string NodeRow(string key, string node, IReadOnlyList<string> marks, IReadOnlyList<string> pii)
     {
         static string List(IReadOnlyList<string> names) =>
             "[" + string.Join(", ", names.Select(m => $"'{PzMeta.Escape(m)}'")) + "]::varchar[]";
-        return $"('{PzMeta.Escape(node)}', 'staging.{PzMeta.Escape(node)}', {List(marks)}, {List(pii)})";
+        return $"('{PzMeta.Escape(key)}', 'staging.{PzMeta.Escape(node)}', {List(marks)}, {List(pii)})";
     }
 
     private static string ExcludedRow(string node, string kind) => $"('{PzMeta.Escape(node)}', '{kind}')";

@@ -48,6 +48,17 @@ public static partial class PreviewRunReader
         await using (duck)
         {
             var lookup = await PreviewIndex.LookupAsync(duck, node, ct).ConfigureAwait(false);
+            // A run written before labels indexed only internal names: `raw.orders` still finds src_raw__orders.
+            if (lookup is { IndexPresent: true, Target: null, ExcludedKind: null }
+                && node.IndexOf('.', StringComparison.Ordinal) is var dot and > 0 && dot < node.Length - 1)
+            {
+                var staged = await PreviewIndex.LookupAsync(
+                    duck, Pz.Core.Dag.StagingName.ForSourceLoad(node[..dot], node[(dot + 1)..]), ct).ConfigureAwait(false);
+                if (staged.Target is not null)
+                {
+                    lookup = staged;
+                }
+            }
             if (!lookup.IndexPresent)
             {
                 throw Unavailable($"the run in '{runDir}' was written by an older pz, which kept no preview index");

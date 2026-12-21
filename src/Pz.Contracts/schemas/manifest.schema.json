@@ -18,6 +18,7 @@
           "id": { "type": "string" },
           "kind": { "enum": ["source_load", "pipeline", "check", "sink_write"] },
           "name": { "type": "string" },
+          "label": { "type": "string", "description": "The node's canonical name, what the author wrote and what every verb accepts next to name: raw.orders (source load), orders_enriched (pipeline), lake.orders_curated (sink write), orders_enriched:not_null(id,email) (check). Analysis only." },
           "dependsOn": { "type": "array", "items": { "type": "string" } },
           "tags": { "type": "array", "items": { "type": "string" } },
           "file": { "type": "string" },

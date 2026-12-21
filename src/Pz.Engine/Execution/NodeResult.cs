@@ -97,6 +97,11 @@ public sealed record NodeResult(NodeId Id, NodeKind Kind, string Name, NodeStatu
     bool? CaughtUp = null, NodeFacts? Facts = null, string? ErrorClass = null,
     string? ErrorFingerprint = null, Pz.Contracts.NodeProfile? Profile = null, NodeDiagnostic? Diagnostic = null)
 {
+    /// <summary>The node's canonical name (<see cref="DagNode.Label"/>), stamped by the dispatcher when the result is
+    /// recorded. Written as <c>label</c> to run_results.json and the NDJSON node events; null only for a result built
+    /// outside a dispatch.</summary>
+    public string? Label { get; init; }
+
     public static NodeResult Skipped(DagNode node) =>
         new(node.Id, node.Kind, node.Name, NodeStatus.Skipped, 0, TimeSpan.Zero, null);
 

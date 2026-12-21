@@ -127,6 +127,13 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
         writer.WriteString("id", node.Id.Value);
         writer.WriteString("kind", node.Kind.ToString());
         writer.WriteString("name", node.Name);
+        // Omitted when null (a result built outside a dispatch) or equal to the name, so the key carries
+        // information only; a reader falls back to `name`.
+        if (node.Label is { } label && label != node.Name)
+        {
+            writer.WriteString("label", label);
+        }
+
         writer.WriteString("status", NodeResultJson.StatusName(node.Status));
 
         // Omitted entirely when null, so a normally-executed node writes no `provenance` key.

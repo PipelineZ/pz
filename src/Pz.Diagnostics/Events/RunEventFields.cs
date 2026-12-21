@@ -55,6 +55,7 @@ public static class RunEventFields
                 json.WriteString("nodeId", e.NodeId);
                 json.WriteString("kind", e.Kind);
                 json.WriteString("name", e.Name);
+                if (e.Label is { } startedLabel) { json.WriteString("label", startedLabel); }
                 break;
 
             case NodeProgressEvent e:
@@ -86,6 +87,7 @@ public static class RunEventFields
                 json.WriteString("nodeId", e.NodeId);
                 json.WriteString("kind", e.Kind);
                 json.WriteString("name", e.Name);
+                if (e.Label is { } completedLabel) { json.WriteString("label", completedLabel); }
                 json.WriteString("status", e.Status);
                 json.WriteNumber("rows", e.Rows);
                 json.WriteNumber("durationMs", e.DurationMs);

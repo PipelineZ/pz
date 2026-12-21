@@ -68,7 +68,7 @@ public sealed class LiveTreeRenderer : IEventRenderer, IDisposable
             switch (evt)
             {
                 case NodeStartedEvent e:
-                    _nodes[e.NodeId] = new NodeRow { Kind = e.Kind, Name = e.Name };
+                    _nodes[e.NodeId] = new NodeRow { Kind = e.Kind, Name = e.Label ?? e.Name };
                     break;
 
                 case NodeProgressEvent e:
@@ -82,7 +82,7 @@ public sealed class LiveTreeRenderer : IEventRenderer, IDisposable
                 case NodeCompletedEvent e:
                     if (!_nodes.TryGetValue(e.NodeId, out var row))
                     {
-                        row = new NodeRow { Kind = e.Kind, Name = e.Name };
+                        row = new NodeRow { Kind = e.Kind, Name = e.Label ?? e.Name };
                         _nodes[e.NodeId] = row;
                     }
 

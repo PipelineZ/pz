@@ -70,8 +70,7 @@ public static class RunSelection
     /// self-correct.</summary>
     private static IReadOnlySet<NodeId> ResolveNames(CompiledDag fullDag, IReadOnlyList<string> names)
     {
-        var byName = fullDag.Nodes.ToLookup(n => n.Name, StringComparer.Ordinal);
-        var unknown = names.Where(name => !byName[name].Any())
+        var unknown = names.Where(name => NodeLabels.Find(fullDag.Nodes, name) is null)
             .Distinct(StringComparer.Ordinal).ToList();
         if (unknown.Count > 0)
         {
@@ -89,7 +88,7 @@ public static class RunSelection
                     null, null, "pick a node name from `pz ls`, or run everything with `pz run --all`"))]);
         }
 
-        return Selector.FlowClosure(fullDag, names.SelectMany(name => byName[name]).Select(n => n.Id));
+        return Selector.FlowClosure(fullDag, names.Select(name => NodeLabels.Find(fullDag.Nodes, name)!.Id));
     }
 
     private static string DescribeFlows(IReadOnlyList<FlowComponent> flows) =>

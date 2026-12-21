@@ -20,8 +20,13 @@ public sealed record RunStartedEvent(DateTimeOffset At, string RunId, string Pro
     public string? ApprovedPlan { get; init; }
 }
 
+/// <summary><see cref="Label"/> (additive, omitted when null): the node's canonical name when it differs from
+/// <see cref="Name"/>.</summary>
 public sealed record NodeStartedEvent(DateTimeOffset At, string RunId, string NodeId, string Kind, string Name)
-    : RunEvent(At, RunId);
+    : RunEvent(At, RunId)
+{
+    public string? Label { get; init; }
+}
 
 /// <summary>Deliberately has no `rate` field: rows/sec is derivable presentation a renderer computes
 /// from successive events' <see cref="RunEvent.At"/>
@@ -75,7 +80,12 @@ public sealed record NodeCompletedEvent(DateTimeOffset At, string RunId, string 
     CdcPayload? Cdc = null, bool? CaughtUp = null, string? Connector = null, string? Connection = null,
     string? Strategy = null, StageTimingsPayload? Stages = null, int? Attempts = null,
     RemotePayload? Remote = null, string? ErrorClass = null, string? ErrorFingerprint = null,
-    Pz.Contracts.Diagnostic? Diagnostic = null) : RunEvent(At, RunId);
+    Pz.Contracts.Diagnostic? Diagnostic = null) : RunEvent(At, RunId)
+{
+    /// <summary>Additive, omitted when null: the node's canonical name when it differs from <see cref="Name"/>
+    /// (<c>raw.orders</c> for <c>src_raw__orders</c>).</summary>
+    public string? Label { get; init; }
+}
 
 /// <summary>A connector's remote stats for one node. Each member is null when the connector reported none
 /// of it; the same shape as <c>run_results.json</c>'s <c>nodes[].remote</c>.</summary>

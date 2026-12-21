@@ -25,7 +25,7 @@ public sealed class ConsoleRenderer(TextWriter? writer = null) : IEventRenderer
         switch (evt)
         {
             case NodeCompletedEvent e:
-                Writer.WriteLine($"{Marker(e.Status)} {e.Name} {e.Rows} rows {e.DurationMs}ms");
+                Writer.WriteLine($"{Marker(e.Status)} {e.Label ?? e.Name} {e.Rows} rows {e.DurationMs}ms");
                 WriteError(e);
                 if (BottleneckHint.For(e) is { } hint)
                 {

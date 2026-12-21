@@ -55,9 +55,15 @@ public sealed record RunNodeResult
     [JsonPropertyName("id")] public string Id { get; init; } = "";
     [JsonPropertyName("kind")] public string Kind { get; init; } = "";
     [JsonPropertyName("name")] public string Name { get; init; } = "";
+    /// <summary>The node's canonical name (<c>raw.orders</c>, <c>orders:not_null(id)</c>), absent when it equals
+    /// <see cref="Name"/> or the run predates labels; show <see cref="DisplayName"/>.</summary>
+    [JsonPropertyName("label")] public string? Label { get; init; }
     [JsonPropertyName("status")] public string Status { get; init; } = "";
     [JsonPropertyName("provenance")] public string? Provenance { get; init; }
     [JsonPropertyName("rows")] public long Rows { get; init; }
+
+    /// <summary><see cref="Label"/>, else <see cref="Name"/>.</summary>
+    [JsonIgnore] public string DisplayName => Label ?? Name;
     [JsonPropertyName("durationMs")] public long DurationMs { get; init; }
     /// <summary>Written as an explicit <c>null</c> for a node that did not fail.</summary>
     [JsonPropertyName("error")] public RunNodeError? Error { get; init; }
