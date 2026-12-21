@@ -38,8 +38,10 @@ public sealed class CheckSampleMask
     /// <c>"Email"</c>) must not be shown, or cannot be told apart from one that must not: when it does not resolve to
     /// one of <paramref name="columns"/> (the staging relation's), when its full path or any segment of it is withheld,
     /// or when the column it resolves to is. <paramref name="root"/> is the column it resolves to, or null when it
-    /// resolves to none. Matching ignores case, as DuckDB does for identifiers, quoted or not.</summary>
-    public bool WithholdsReference(string pipeline, string reference, IReadOnlyCollection<string> columns, out string? root)
+    /// resolves to none. Matching ignores case, as DuckDB does for identifiers, quoted or not. <paramref name="columns"/>
+    /// maps each column to its DuckDB type: while the project withholds anything, a reference to a nested column
+    /// (struct, list, map, union, array) is withheld too, since a field inside it may be.</summary>
+    public bool WithholdsReference(string pipeline, string reference, IReadOnlyDictionary<string, string> columns, out string? root)
     {
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(columns);
@@ -53,7 +55,7 @@ public sealed class CheckSampleMask
         var label = _pipelines.TryGetValue(pipeline, out var entry) ? entry.Label : null;
         for (var i = 0; i < segments.Count; i++)
         {
-            if (columns.FirstOrDefault(c => string.Equals(c, segments[i], StringComparison.OrdinalIgnoreCase)) is { } column)
+            if (columns.Keys.FirstOrDefault(c => string.Equals(c, segments[i], StringComparison.OrdinalIgnoreCase)) is { } column)
             {
                 root = column;
                 break;
@@ -67,9 +69,25 @@ public sealed class CheckSampleMask
         }
 
         return root is null
-            || Withholds(pipeline, root)
+            || WithholdsColumn(pipeline, root, columns.TryGetValue(root, out var type) ? type : null)
             || Withholds(pipeline, string.Join('.', segments))
             || segments.Any(s => Withholds(pipeline, s));
+    }
+
+    /// <summary>True when the column must not be shown in a check sample: it is withheld, or it is nested while the
+    /// project withholds anything (a nested column can carry a withheld field under any name).</summary>
+    public bool WithholdsColumn(string pipeline, string column, string? type) =>
+        Withholds(pipeline, column) || (WithholdsAnything && (type is null || IsNested(type)));
+
+    /// <summary>A DuckDB type that holds other values: STRUCT, MAP, UNION, LIST, an array (<c>T[]</c>, <c>T[3]</c>)
+    /// or VARIANT.</summary>
+    public static bool IsNested(string type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        var t = type.Trim().ToUpperInvariant();
+        return t.StartsWith("STRUCT", StringComparison.Ordinal) || t.StartsWith("MAP", StringComparison.Ordinal)
+            || t.StartsWith("UNION", StringComparison.Ordinal) || t.StartsWith("LIST", StringComparison.Ordinal)
+            || t.StartsWith("VARIANT", StringComparison.Ordinal) || t.EndsWith(']');
     }
 
     private static bool IsQualifier(string segment, string pipeline, string? label) =>

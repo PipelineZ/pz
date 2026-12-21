@@ -206,7 +206,7 @@ public sealed class CheckExecutor : INodeExecutor
         }
 
         var maxText = ctx.CheckSamples is { } mask && mask.WithholdsReference(def.PipelineName, def.Check.Columns[0],
-                await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false), out _)
+                ByName(await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false)), out _)
             ? PreviewSampler.Redacted
             : await ctx.Duck.ScalarAsync<string>(
                 $"select coalesce(cast(max({column}) as varchar), 'null (no rows or all-null column)') from {relation}", ct)
@@ -338,9 +338,18 @@ public sealed class CheckExecutor : INodeExecutor
 
     private static string Hidden(string alias) => $"'{PreviewSampler.Redacted}' as {ArrowInterop.QuoteIdentifier(alias)}";
 
-    private static async Task<IReadOnlyList<string>> RelationColumnsAsync(IDuckSession duck, string relation, CancellationToken ct) =>
-        [.. (await PreviewSampler.QueryStringsAsync(duck, $"select column_name from (describe select * from {relation})", ct)
-            .ConfigureAwait(false)).Select(r => r[0]!)];
+    /// <summary>Each column of the staging relation with its DuckDB type, in order, first of a name only.</summary>
+    private static async Task<List<KeyValuePair<string, string>>> RelationColumnsAsync(
+        IDuckSession duck, string relation, CancellationToken ct)
+    {
+        var rows = await PreviewSampler.QueryStringsAsync(duck,
+            $"select column_name, column_type from (describe select * from {relation})", ct).ConfigureAwait(false);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return [.. rows.Where(r => seen.Add(r[0]!)).Select(r => new KeyValuePair<string, string>(r[0]!, r[1] ?? ""))];
+    }
+
+    private static Dictionary<string, string> ByName(List<KeyValuePair<string, string>> columns) =>
+        new(columns, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Every column of the staging relation once, each under an explicit alias, a withheld one (by
     /// <see cref="RunContext.CheckSamples"/>, or as the column a withheld check reference resolves to) as a literal
@@ -348,11 +357,11 @@ public sealed class CheckExecutor : INodeExecutor
     /// resolves to no column, so nothing can be said about what it would show: the caller drops the sample.</summary>
     private static async Task<string?> RowProjectionAsync(RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
     {
-        var columns = await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false);
-        var distinct = columns.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var described = await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false);
+        var columns = ByName(described);
         if (ctx.CheckSamples is not { } mask)
         {
-            return string.Join(", ", distinct.Select(c => $"{ArrowInterop.QuoteIdentifier(c)} as {ArrowInterop.QuoteIdentifier(c)}"));
+            return string.Join(", ", described.Select(c => $"{ArrowInterop.QuoteIdentifier(c.Key)} as {ArrowInterop.QuoteIdentifier(c.Key)}"));
         }
 
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -369,9 +378,9 @@ public sealed class CheckExecutor : INodeExecutor
             }
         }
 
-        return string.Join(", ", distinct.Select(c => mask.Withholds(def.PipelineName, c) || roots.Contains(c)
-            ? Hidden(c)
-            : $"{ArrowInterop.QuoteIdentifier(c)} as {ArrowInterop.QuoteIdentifier(c)}"));
+        return string.Join(", ", described.Select(c => mask.WithholdsColumn(def.PipelineName, c.Key, c.Value) || roots.Contains(c.Key)
+            ? Hidden(c.Key)
+            : $"{ArrowInterop.QuoteIdentifier(c.Key)} as {ArrowInterop.QuoteIdentifier(c.Key)}"));
     }
 
     /// <summary>The check's own column references, each once and under an explicit alias (the reference as written),
@@ -384,7 +393,7 @@ public sealed class CheckExecutor : INodeExecutor
             return string.Join(", ", references.Select(r => $"{ArrowInterop.QuoteQualified(r)} as {ArrowInterop.QuoteIdentifier(r)}"));
         }
 
-        var columns = await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false);
+        var columns = ByName(await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false));
         var parts = new List<string>(references.Count);
         foreach (var reference in references)
         {
