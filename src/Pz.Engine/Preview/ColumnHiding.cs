@@ -5,11 +5,12 @@ namespace Pz.Engine.Preview;
 /// <summary>policy.yml <c>hide_columns</c>: <c>entity.column</c> globs never shown to an actor. A relation has several
 /// names: its internal node name (<c>src_&lt;connection&gt;__&lt;folded entity&gt;</c> for a source, the pipeline name
 /// for a pipeline), its canonical name (<c>&lt;connection&gt;.&lt;entity&gt;</c>, unfolded) and any label a user may
-/// type. A column is hidden when ANY rule matches ANY of them, as written, or with the rule's relation part (before its last
-/// dot) and the name both folded the way <see cref="Pz.Core.Dag.StagingName"/> folds an entity (every character
-/// outside <c>[A-Za-z0-9_*]</c> becomes <c>_</c>), so a rule written against the unfolded name still hides a run indexed
-/// before the canonical name was stored. Hiding too much is the safe side: in a relation name, folding makes
-/// <c>.</c>, <c>/</c> and <c>-</c> equivalent to <c>_</c>.</summary>
+/// type. A column is hidden when ANY rule matches ANY of them as written, or when the rule and <c>name.column</c>, both
+/// folded the way <see cref="Pz.Core.Dag.StagingName"/> folds an entity (every character outside <c>[A-Za-z0-9_*]</c>
+/// becomes <c>_</c>), match: a rule written against the unfolded name still hides a run indexed before the canonical
+/// name was stored, and a <c>*</c> may span the relation/column boundary. Hiding too much is the safe side: folded,
+/// <c>.</c>, <c>/</c> and <c>-</c> are equivalent to <c>_</c>, so <c>orders.*</c> also hides every column of
+/// <c>orders_daily</c>.</summary>
 public static class ColumnHiding
 {
     /// <summary>True when any of <paramref name="globs"/> hides <paramref name="column"/> of the node named
@@ -28,17 +29,16 @@ public static class ColumnHiding
             return false;
         }
 
-        // A rule's relation part (before its last dot) folded the way the staging name is, so `crm.dbo.orders.email`
-        // still matches the relation `src_crm__dbo_orders`; the column part is compared as written.
-        var folded = globs.Select(g => g.LastIndexOf('.') is var dot and > 0 ? (Fold(g[..dot]), g[(dot + 1)..]) : ((string, string)?)null).ToList();
+        // Each rule also compared wholly folded against the wholly folded `name.column`, so `crm.dbo.orders.email` matches
+        // the relation `src_crm__dbo_orders` and a `*` may span the relation/column boundary (`erp.dbo.*`).
+        var folded = globs.Select(Fold).ToList();
         foreach (var candidate in Candidates(names))
         {
             var text = $"{candidate}.{column}";
-            var foldedCandidate = Fold(candidate);
+            var foldedText = Fold(text);
             for (var i = 0; i < globs.Count; i++)
             {
-                if (PolicyGlob.IsMatch(globs[i], text) ||
-                    (folded[i] is var (relation, col) && PolicyGlob.IsMatch(relation, foldedCandidate) && PolicyGlob.IsMatch(col, column)))
+                if (PolicyGlob.IsMatch(globs[i], text) || PolicyGlob.IsMatch(folded[i], foldedText))
                 {
                     return true;
                 }

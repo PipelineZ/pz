@@ -53,6 +53,9 @@ public sealed class PreviewByLabelPolicyTests : IDisposable
         return dir;
     }
 
+    /// <summary>The matrix: every source shape (plain, dotted, path with slash and dash, connection ending in
+    /// <c>_</c>) crossed with every rule form below; the test crosses each with both name forms a user previews by,
+    /// both run ages and both read paths (preview, and the staging query's hidden-column list).</summary>
     public static TheoryData<string, string, string> Cases()
     {
         var data = new TheoryData<string, string, string>();
@@ -62,15 +65,26 @@ public sealed class PreviewByLabelPolicyTests : IDisposable
         {
             var internalName = StagingName.ForSourceLoad(connection, entity);
             var folded = internalName[(4 + connection.Length + 2)..];
-            string[] rules =
-            [
-                $"{connection}.{entity}.email",
-                $"{entity}.email",
-                $"{folded}.email",
-                $"{internalName}.email",
-                $"{connection}.{folded}.email",
-                "*customers*.email",
-            ];
+            var rules = new List<string>
+            {
+                $"{connection}.{entity}.email",   // canonical, unfolded
+                $"{connection}.{folded}.email",   // canonical, folded
+                $"{entity}.email",                // bare entity, unfolded
+                $"{folded}.email",                // bare entity, folded
+                $"{internalName}.email",          // internal name
+                $"{connection}.{entity}.*",       // every column, canonical
+                $"{connection}.*",                // every entity of the connection
+                $"{connection}.{entity[..3]}*",   // a glob spanning entity and column
+                "*customers*.email",              // a glob on the entity
+                "*.email",                        // a glob on every relation
+            };
+            if (entity.Contains('.', StringComparison.Ordinal))
+            {
+                var schema = entity[..entity.IndexOf('.', StringComparison.Ordinal)];
+                rules.Add($"{connection}.{schema}.*");     // erp.dbo.*
+                rules.Add($"{connection}.{schema}.cust*"); // erp.dbo.cust*
+            }
+
             foreach (var rule in rules)
             {
                 data.Add(connection, entity, rule);
@@ -105,11 +119,14 @@ public sealed class PreviewByLabelPolicyTests : IDisposable
     }
 
     [Theory]
-    [InlineData("orders.*", "orders_daily", "id", false)]
+    [InlineData("orders.*", "orders_daily", "id", true)] // folding over-hides; the safe side
+    [InlineData("erp.dbo.*", "src_erp__dbo_customers", "email", true)]
+    [InlineData("erp.dbo.cust*", "src_erp__dbo_customers", "email", true)]
+    [InlineData("orders.email", "orders", "amount", false)]
     [InlineData("orders.*", "orders", "id", true)]
     [InlineData("crm.dbo.orders.email", "src_crm__dbo_orders", "email", true)]
     [InlineData("crm_.orders.email", "src_crm___orders", "email", true)]
     [InlineData("other.orders.email", "src_crm__orders", "email", false)]
-    public void Folding_applies_to_the_relation_part_only(string rule, string node, string column, bool hidden) =>
+    public void A_rule_matches_folded_or_as_written(string rule, string node, string column, bool hidden) =>
         Assert.Equal(hidden, ColumnHiding.IsHidden([rule], node, column));
 }
