@@ -65,6 +65,7 @@ public sealed class HostToolsTests : IDisposable
     {
         var (dir, runId) = await RanSample();
         File.WriteAllText(Path.Combine(dir, "policy.yml"), $$"""
+            version: 1
             environments:
               dev:
                 human:
