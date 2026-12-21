@@ -79,6 +79,22 @@
       "required": ["present", "path"],
       "properties": { "present": { "type": "boolean" }, "path": { "type": "string" } }
     },
+    "vars": {
+      "type": "array",
+      "description": "Every var project.yml declares, in file order. Analysis only. A form that sets --vars reads it.",
+      "items": {
+        "type": "object",
+        "required": ["name", "defaultFromEnv"],
+        "properties": {
+          "name": { "type": "string" },
+          "type": { "enum": ["string", "integer", "number", "boolean", "date"], "description": "Set for a typed var (the long form); absent for a plain one." },
+          "default": { "description": "The declared value, coerced to the type. Absent when defaultFromEnv is true." },
+          "defaultFromEnv": { "type": "boolean", "description": "The default was written with ${...}: it is this machine's and may be a secret, so it is never written." },
+          "description": { "type": "string" },
+          "options": { "type": "array", "description": "When present, the only values the var accepts." }
+        }
+      }
+    },
     "docs": {
       "type": "object",
       "description": "project.yml's docs: block. Written only when set.",
