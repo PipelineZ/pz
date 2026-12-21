@@ -117,7 +117,7 @@ public sealed class KindDispatchingExecutor(
         }
 
         var collector = ctx.ProfileCollector ?? DefaultProfiler;
-        if (await collector.CollectAsync(node, ctx.Profile, ctx.Duck, ct).ConfigureAwait(false) is not { } profile)
+        if (await collector.CollectAsync(node, ctx.Profile, ctx.Duck, ct, ctx.Secrets).ConfigureAwait(false) is not { } profile)
         {
             return result;
         }

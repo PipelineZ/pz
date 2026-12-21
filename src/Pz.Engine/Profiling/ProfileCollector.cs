@@ -10,7 +10,11 @@ namespace Pz.Engine.Profiling;
 /// <summary>What a profile run is asked to compute: the staged relation, what the node declared, the project's bounds, and
 /// the columns whose cell values must never leave the run (<c>redact: true</c>).</summary>
 public sealed record ProfileRequest(IDuckSession Duck, string Relation, ProfileSpec Spec, ProfileSettings Settings,
-    IReadOnlyCollection<string> Redacted);
+    IReadOnlyCollection<string> Redacted)
+{
+    /// <summary>The run's secret values: every cell value is masked against them, whole, before it is cut or used.</summary>
+    public Pz.Engine.Execution.RunSecrets? Secrets { get; init; }
+}
 
 /// <summary>Computes a <see cref="NodeProfile"/> for one staged relation. The seam under <see cref="ProfileCollector"/>, so
 /// the bound on a profile's running time can be tested with a runner that blocks until it is cancelled.</summary>
@@ -30,7 +34,7 @@ public sealed class ProfileCollector(IProfileRunner? runner = null, Func<TimeSpa
 
     /// <summary>The profile for <paramref name="node"/>, or null when profiling is off for it or it has no staged table.</summary>
     public async Task<NodeProfile?> CollectAsync(DagNode node, ProfileSettings settings, IDuckSession duck,
-        CancellationToken ct)
+        CancellationToken ct, Pz.Engine.Execution.RunSecrets? secrets = null)
     {
         ProfileSpec? declared = null;
         IReadOnlyCollection<string> redacted = [];
@@ -52,7 +56,7 @@ public sealed class ProfileCollector(IProfileRunner? runner = null, Func<TimeSpa
         }
 
         var relation = $"staging.\"{node.Name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
-        var request = new ProfileRequest(duck, relation, spec, settings, redacted);
+        var request = new ProfileRequest(duck, relation, spec, settings, redacted) { Secrets = secrets };
         var clock = Stopwatch.StartNew();
         var profile = await RunBoundedAsync(request, settings.EffectiveTimeout, ct).ConfigureAwait(false);
         profile = profile with { DurationMs = (long)clock.Elapsed.TotalMilliseconds };

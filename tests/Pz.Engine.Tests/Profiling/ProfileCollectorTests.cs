@@ -43,6 +43,62 @@ public sealed class ProfileCollectorTests : IAsyncLifetime
         string[]? columns = null, string[]? exclude = null) =>
         new(ProfileMode.Full, columns, exclude, topK, distinct, sample);
 
+    private async Task<NodeProfile> ProfileWithSecretsAsync(RunSecrets secrets) =>
+        await new DuckProfileRunner().RunAsync(Request(_duck, Full()) with { Secrets = secrets }, CancellationToken.None);
+
+    [Fact]
+    public async Task A_run_secret_longer_than_the_cut_is_masked_whole_before_the_value_is_cut()
+    {
+        var secret = "S" + new string('x', DuckProfileRunner.MaxValueChars + 20);
+        await _duck.ExecuteAsync($"create table staging.t as select '{secret}' as v from range(3)");
+
+        var profile = await ProfileWithSecretsAsync(RunSecrets.Create([secret], maskAllLiterals: false));
+
+        var column = Assert.Single(profile.Columns);
+        foreach (var text in new[] { column.Min, column.Max, column.P50 }.Concat(column.TopK!.Select(t => t.Value)))
+        {
+            Assert.DoesNotContain("xxxxxxxx", text ?? "", StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_run_secret_across_the_cut_is_masked_whole_before_the_value_is_cut()
+    {
+        const string Secret = "straddle-secret-7c1e";
+        var value = new string('a', DuckProfileRunner.MaxValueChars - 8) + Secret;
+        await _duck.ExecuteAsync($"create table staging.t as select '{value}' as v from range(3)");
+
+        var profile = await ProfileWithSecretsAsync(RunSecrets.Create([Secret], maskAllLiterals: false));
+
+        var column = Assert.Single(profile.Columns);
+        foreach (var text in new[] { column.Min, column.Max, column.P50 }.Concat(column.TopK!.Select(t => t.Value)))
+        {
+            Assert.DoesNotContain(Secret[..8], text ?? "", StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_numeric_column_holding_a_run_secret_loses_its_mean_too()
+    {
+        await _duck.ExecuteAsync("create table staging.t as select 48213907 as n from range(3)");
+
+        var profile = await ProfileWithSecretsAsync(RunSecrets.Create(["48213907"], maskAllLiterals: false));
+
+        var column = Assert.Single(profile.Columns);
+        Assert.Null(column.Mean);
+        Assert.DoesNotContain("48213907", System.Text.Json.JsonSerializer.Serialize(profile), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_run_side_mask_drops_a_mean_that_matches_a_run_secret()
+    {
+        var profile = new NodeProfile { Columns = [new NodeProfileColumn { Name = "n", Type = "INTEGER", Mean = 48213907 }] };
+
+        var masked = NodeDiagnostics.MaskSecrets(profile, RunSecrets.Create(["48213907"], maskAllLiterals: false));
+
+        Assert.Null(Assert.Single(masked.Columns).Mean);
+    }
+
     [Fact]
     public async Task Basic_profile_of_an_empty_table_has_zero_rows_and_zero_nulls()
     {

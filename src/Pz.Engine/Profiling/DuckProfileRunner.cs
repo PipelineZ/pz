@@ -20,6 +20,7 @@ public sealed class DuckProfileRunner : IProfileRunner
     public async Task<NodeProfile> RunAsync(ProfileRequest request, CancellationToken ct)
     {
         var (duck, relation, spec, settings, redacted) = request;
+        var secrets = request.Secrets;
         var full = spec.Mode == ProfileMode.Full;
         var mode = full ? NodeProfile.ModeFull : NodeProfile.ModeBasic;
 
@@ -51,7 +52,7 @@ public sealed class DuckProfileRunner : IProfileRunner
             : new Dictionary<string, Summary>(StringComparer.Ordinal);
         var withheld = new HashSet<string>(redacted, StringComparer.OrdinalIgnoreCase);
         var top = full
-            ? await TopValuesAsync(duck, source, chosen, stats, withheld, spec, ct).ConfigureAwait(false)
+            ? await TopValuesAsync(duck, source, chosen, stats, withheld, spec, secrets, ct).ConfigureAwait(false)
             : [];
 
         var columns = new List<NodeProfileColumn>(chosen.Count);
@@ -72,12 +73,18 @@ public sealed class DuckProfileRunner : IProfileRunner
                 }
                 else if (!StagedColumns.IsComposite(type) && !IsBlob(type))
                 {
+                    // Masked whole, then cut. A column where any value held a run secret loses its mean too:
+                    // it is derived from the values that were masked.
+                    var (min, max, p50) = (Mask(s.Min, secrets), Mask(s.Max, secrets), Mask(s.P50, secrets));
+                    var topK = top.GetValueOrDefault(name);
+                    var touched = min != s.Min || max != s.Max || p50 != s.P50 || Mask(s.Avg, secrets) != s.Avg
+                        || (topK?.Any(t => t.Value.Contains(SecretMark, StringComparison.Ordinal)) ?? false);
                     column = column with
                     {
-                        Min = Cut(s.Min), Max = Cut(s.Max), P50 = Cut(s.P50),
-                        Mean = double.TryParse(s.Avg, NumberStyles.Float, CultureInfo.InvariantCulture, out var mean)
+                        Min = Cut(min), Max = Cut(max), P50 = Cut(p50),
+                        Mean = !touched && double.TryParse(s.Avg, NumberStyles.Float, CultureInfo.InvariantCulture, out var mean)
                             && double.IsFinite(mean) ? mean : null,
-                        TopK = top.GetValueOrDefault(name),
+                        TopK = topK,
                     };
                 }
             }
@@ -173,7 +180,7 @@ public sealed class DuckProfileRunner : IProfileRunner
     /// order is stable.</summary>
     private static async Task<Dictionary<string, IReadOnlyList<NodeProfileTopValue>>> TopValuesAsync(IDuckSession duck,
         string source, IReadOnlyList<(string Name, string Type)> chosen, Dictionary<string, Summary> stats,
-        HashSet<string> withheld, ProfileSpec spec, CancellationToken ct)
+        HashSet<string> withheld, ProfileSpec spec, RunSecrets? secrets, CancellationToken ct)
     {
         var result = new Dictionary<string, IReadOnlyList<NodeProfileTopValue>>(StringComparer.Ordinal);
         if (spec.TopK <= 0)
@@ -209,7 +216,7 @@ public sealed class DuckProfileRunner : IProfileRunner
                 {
                     var name = eligible[index.GetValue(r) ?? 0];
                     var list = result.TryGetValue(name, out var existing) ? (List<NodeProfileTopValue>)existing : [];
-                    list.Add(new NodeProfileTopValue { Value = Cut(value.GetString(r)) ?? "", Count = count.GetValue(r) ?? 0 });
+                    list.Add(new NodeProfileTopValue { Value = Cut(Mask(value.GetString(r), secrets)) ?? "", Count = count.GetValue(r) ?? 0 });
                     result[name] = list;
                 }
             }
@@ -219,6 +226,14 @@ public sealed class DuckProfileRunner : IProfileRunner
     }
 
     private static bool IsBlob(string type) => string.Equals(type, "BLOB", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What <see cref="NativeStatementRedactor.MaskSecrets"/> puts in place of a secret.</summary>
+    private const string SecretMark = "***";
+
+    /// <summary>The whole value with every run secret masked. Always before <see cref="Cut"/>: a secret longer than
+    /// the cut, or one across it, would otherwise no longer match and leak in part.</summary>
+    private static string? Mask(string? value, RunSecrets? secrets) =>
+        value is null || secrets is null ? value : NativeStatementRedactor.MaskSecrets(value, secrets);
 
     private static string? Cut(string? value)
     {
