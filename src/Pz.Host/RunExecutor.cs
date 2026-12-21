@@ -306,7 +306,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // "relation missing" rather than "unknown node".
         await PreviewIndex.WriteAsync(duck, fullDag, project.Pipelines, ct);
 
-        var connectorLog = new ConnectorLogRelay(Notice);
+        var connectorLog = new ConnectorLogRelay(Notice, secrets);
 
         ConnectorRegistry registry;
         ConnectorHosts? host;
@@ -370,7 +370,6 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
             policy.RedirectSinks ? "sandbox" : null, policy.SliceRows,
             request.ApprovedPlan is { } approvedPlan ? PlanGate.Normalize(approvedPlan) : null);
         var events = new CompositeRunEvents(snapshotEvents, publisher);
-        connectorLog.Secrets = secrets;
         connectorLog.Events = events;
 
         IEventRenderer baseRenderer = observer is not null ? observer.CreateRenderer() : new NullRenderer();

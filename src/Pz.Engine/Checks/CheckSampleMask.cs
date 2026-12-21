@@ -34,6 +34,58 @@ public sealed class CheckSampleMask
     /// <summary>True when any node has a redacted or pii column, or any column could be hidden by policy.</summary>
     public bool WithholdsAnything { get; }
 
+    /// <summary>True when a check's column reference as written (<c>email</c>, <c>p.email</c>, <c>email.domain</c>,
+    /// <c>"Email"</c>) must not be shown, or cannot be told apart from one that must not: when it does not resolve to
+    /// one of <paramref name="columns"/> (the staging relation's), when its full path or any segment of it is withheld,
+    /// or when the column it resolves to is. <paramref name="root"/> is the column it resolves to, or null when it
+    /// resolves to none. Matching ignores case, as DuckDB does for identifiers, quoted or not.</summary>
+    public bool WithholdsReference(string pipeline, string reference, IReadOnlyCollection<string> columns, out string? root)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(columns);
+        root = null;
+        var segments = reference.Split('.').Select(Unquote).ToList();
+        if (segments.Count == 0 || segments.Any(s => s.Length == 0))
+        {
+            return true;
+        }
+
+        var label = _pipelines.TryGetValue(pipeline, out var entry) ? entry.Label : null;
+        for (var i = 0; i < segments.Count; i++)
+        {
+            if (columns.FirstOrDefault(c => string.Equals(c, segments[i], StringComparison.OrdinalIgnoreCase)) is { } column)
+            {
+                root = column;
+                break;
+            }
+
+            // Only a relation qualifier may stand before the column: `staging`, the pipeline's name or its label.
+            if (!IsQualifier(segments[i], pipeline, label))
+            {
+                break;
+            }
+        }
+
+        return root is null
+            || Withholds(pipeline, root)
+            || Withholds(pipeline, string.Join('.', segments))
+            || segments.Any(s => Withholds(pipeline, s));
+    }
+
+    private static bool IsQualifier(string segment, string pipeline, string? label) =>
+        string.Equals(segment, "staging", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(segment, pipeline, StringComparison.OrdinalIgnoreCase)
+        || (label is not null && string.Equals(segment, label, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>One identifier segment without its surrounding double quotes, embedded doubled quotes undone.</summary>
+    private static string Unquote(string segment)
+    {
+        var trimmed = segment.Trim();
+        return trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"'
+            ? trimmed[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal)
+            : trimmed;
+    }
+
     /// <summary>True when <paramref name="column"/> of <paramref name="pipeline"/> must not be shown.</summary>
     public bool Withholds(string pipeline, string column)
     {

@@ -121,7 +121,13 @@ public sealed class CheckExecutor : INodeExecutor
             return FailSuppressed(node, def, violations);
         }
 
-        var sample = await MaskedSampleAsync(ctx, def, $"select * from {relation} where {predicate} limit 5", ct)
+        var rows = await RowProjectionAsync(ctx, def, relation, ct).ConfigureAwait(false);
+        if (rows is null)
+        {
+            return FailSuppressed(node, def, violations, SamplesWithheld);
+        }
+
+        var sample = await SampleAsync(duck, $"select {rows} from {relation} where {predicate} limit 5", ct)
             .ConfigureAwait(false);
         return Fail(node, def, violations, sample);
     }
@@ -146,7 +152,15 @@ public sealed class CheckExecutor : INodeExecutor
             return FailSuppressed(node, def, violations);
         }
 
-        var sample = await MaskedSampleAsync(ctx, def, $"{dupeGroups} limit 5", ct).ConfigureAwait(false);
+        var keys = await ReferenceProjectionAsync(ctx, def, relation, ct).ConfigureAwait(false);
+        if (keys is null)
+        {
+            return FailSuppressed(node, def, violations, SamplesWithheld);
+        }
+
+        var groupBy = string.Join(", ", def.Check.Columns.Select(ArrowInterop.QuoteQualified));
+        var sample = await SampleAsync(duck,
+            $"select {keys} from {relation} group by {groupBy} having count(*) > 1 limit 5", ct).ConfigureAwait(false);
         return Fail(node, def, violations, sample);
     }
 
@@ -191,7 +205,8 @@ public sealed class CheckExecutor : INodeExecutor
             return Pass(node);
         }
 
-        var maxText = ctx.CheckSamples is { } mask && mask.Withholds(def.PipelineName, def.Check.Columns[0])
+        var maxText = ctx.CheckSamples is { } mask && mask.WithholdsReference(def.PipelineName, def.Check.Columns[0],
+                await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false), out _)
             ? PreviewSampler.Redacted
             : await ctx.Duck.ScalarAsync<string>(
                 $"select coalesce(cast(max({column}) as varchar), 'null (no rows or all-null column)') from {relation}", ct)
@@ -223,8 +238,14 @@ public sealed class CheckExecutor : INodeExecutor
             return FailSuppressed(node, def, violations);
         }
 
-        var sample = await MaskedSampleAsync(ctx, def,
-            $"select distinct {column} from {relation} where {predicate} limit 5", ct).ConfigureAwait(false);
+        var values = await ReferenceProjectionAsync(ctx, def, relation, ct).ConfigureAwait(false);
+        if (values is null)
+        {
+            return FailSuppressed(node, def, violations, SamplesWithheld);
+        }
+
+        var sample = await SampleAsync(duck,
+            $"select distinct {values} from {relation} where {predicate} limit 5", ct).ConfigureAwait(false);
         return Fail(node, def, violations, sample);
     }
 
@@ -256,7 +277,7 @@ public sealed class CheckExecutor : INodeExecutor
         // Its columns are whatever the SQL names them, so a withheld column could come back under any alias.
         if (ctx.CheckSamples is { WithholdsAnything: true })
         {
-            return FailSuppressed(node, def, violations, "samples withheld: the project withholds columns");
+            return FailSuppressed(node, def, violations, SamplesWithheld);
         }
 
         var sample = await SampleAsync(duck, $"select * from ({sql}) q limit 5", ct).ConfigureAwait(false);
@@ -313,22 +334,76 @@ public sealed class CheckExecutor : INodeExecutor
         return new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Failed, violations, TimeSpan.Zero, error);
     }
 
-    /// <summary>The sample of <paramref name="sql"/>, whose columns are columns of the checked pipeline, with every
-    /// column <see cref="RunContext.CheckSamples"/> withholds replaced in DuckDB by a literal, so a withheld value
-    /// never reaches this process.</summary>
-    private static async Task<string> MaskedSampleAsync(RunContext ctx, CheckNodeDef def, string sql, CancellationToken ct)
+    private const string SamplesWithheld = "samples withheld: the project withholds columns";
+
+    private static string Hidden(string alias) => $"'{PreviewSampler.Redacted}' as {ArrowInterop.QuoteIdentifier(alias)}";
+
+    private static async Task<IReadOnlyList<string>> RelationColumnsAsync(IDuckSession duck, string relation, CancellationToken ct) =>
+        [.. (await PreviewSampler.QueryStringsAsync(duck, $"select column_name from (describe select * from {relation})", ct)
+            .ConfigureAwait(false)).Select(r => r[0]!)];
+
+    /// <summary>Every column of the staging relation once, each under an explicit alias, a withheld one (by
+    /// <see cref="RunContext.CheckSamples"/>, or as the column a withheld check reference resolves to) as a literal
+    /// put in its place in DuckDB, so a withheld value never reaches this process. Null when a check reference
+    /// resolves to no column, so nothing can be said about what it would show: the caller drops the sample.</summary>
+    private static async Task<string?> RowProjectionAsync(RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
     {
+        var columns = await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false);
+        var distinct = columns.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (ctx.CheckSamples is not { } mask)
         {
-            return await SampleAsync(ctx.Duck, sql, ct).ConfigureAwait(false);
+            return string.Join(", ", distinct.Select(c => $"{ArrowInterop.QuoteIdentifier(c)} as {ArrowInterop.QuoteIdentifier(c)}"));
         }
 
-        var described = await PreviewSampler.QueryStringsAsync(ctx.Duck,
-            $"select column_name from (describe select * from ({sql}) q)", ct).ConfigureAwait(false);
-        var select = string.Join(", ", described.Select(r => r[0]!).Select(c => mask.Withholds(def.PipelineName, c)
-            ? $"'{PreviewSampler.Redacted}' as {ArrowInterop.QuoteIdentifier(c)}"
-            : ArrowInterop.QuoteIdentifier(c)));
-        return await SampleAsync(ctx.Duck, $"select {select} from ({sql}) q", ct).ConfigureAwait(false);
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var reference in def.Check.Columns)
+        {
+            if (mask.WithholdsReference(def.PipelineName, reference, columns, out var root))
+            {
+                if (root is null)
+                {
+                    return null;
+                }
+
+                roots.Add(root);
+            }
+        }
+
+        return string.Join(", ", distinct.Select(c => mask.Withholds(def.PipelineName, c) || roots.Contains(c)
+            ? Hidden(c)
+            : $"{ArrowInterop.QuoteIdentifier(c)} as {ArrowInterop.QuoteIdentifier(c)}"));
+    }
+
+    /// <summary>The check's own column references, each once and under an explicit alias (the reference as written),
+    /// a withheld one as a literal. Null when a reference resolves to no column of the staging relation.</summary>
+    private static async Task<string?> ReferenceProjectionAsync(RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
+    {
+        var references = def.Check.Columns.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (ctx.CheckSamples is not { } mask)
+        {
+            return string.Join(", ", references.Select(r => $"{ArrowInterop.QuoteQualified(r)} as {ArrowInterop.QuoteIdentifier(r)}"));
+        }
+
+        var columns = await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false);
+        var parts = new List<string>(references.Count);
+        foreach (var reference in references)
+        {
+            if (mask.WithholdsReference(def.PipelineName, reference, columns, out var root))
+            {
+                if (root is null)
+                {
+                    return null;
+                }
+
+                parts.Add(Hidden(reference));
+            }
+            else
+            {
+                parts.Add($"{ArrowInterop.QuoteQualified(reference)} as {ArrowInterop.QuoteIdentifier(reference)}");
+            }
+        }
+
+        return string.Join(", ", parts);
     }
 
     /// <summary>Reads only the FIRST Arrow batch of <paramref name="sql"/> (a `limit 5` query never

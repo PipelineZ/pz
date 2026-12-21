@@ -1,6 +1,7 @@
 using Pz.Host;
 using Pz.Diagnostics.Events;
 using Pz.Engine.Events;
+using Pz.Engine.Execution;
 
 namespace Pz.Cli.Tests;
 
@@ -11,7 +12,7 @@ public sealed class ConnectorLogRelayTests
     {
         var notes = new List<string>();
         var bus = new RunEventBus();
-        var relay = new ConnectorLogRelay(notes.Add) { Events = new RunEventPublisher(bus, "run-1", TimeProvider.System) };
+        var relay = new ConnectorLogRelay(notes.Add, null) { Events = new RunEventPublisher(bus, "run-1", TimeProvider.System) };
 
         relay.Log("erp", "info", "connected");
         relay.Log("erp", "warn", "TLS verification is off");
@@ -28,7 +29,7 @@ public sealed class ConnectorLogRelayTests
     {
         var notes = new List<string>();
         var bus = new RunEventBus();
-        var relay = new ConnectorLogRelay(notes.Add) { Events = new RunEventPublisher(bus, "run-1", TimeProvider.System) };
+        var relay = new ConnectorLogRelay(notes.Add, null) { Events = new RunEventPublisher(bus, "run-1", TimeProvider.System) };
 
         relay.Log("erp", "warn", "TLS verification is off");
         relay.Log("erp", "warn", "TLS verification is off");
@@ -42,11 +43,29 @@ public sealed class ConnectorLogRelayTests
     public void A_level_this_build_does_not_know_is_said_rather_than_hidden()
     {
         var notes = new List<string>();
-        var relay = new ConnectorLogRelay(notes.Add);
+        var relay = new ConnectorLogRelay(notes.Add, null);
 
         relay.Log("erp", "unknown", "something new");
 
         Assert.Equal(["erp: [unknown] something new"], notes);
+    }
+
+    [Fact]
+    public async Task A_secret_a_connector_logs_is_masked_even_while_the_registry_opens()
+    {
+        const string Secret = "Password=hunter2-9f3a7c";
+        var notes = new List<string>();
+        var relay = new ConnectorLogRelay(notes.Add, RunSecrets.Create([Secret], maskAllLiterals: false));
+
+        // Before the run's event bus exists: a process connector starting up while the registry opens.
+        relay.Log("erp", "error", $"cannot connect with {Secret}");
+        var bus = new RunEventBus();
+        relay.Events = new RunEventPublisher(bus, "run-1", TimeProvider.System);
+        relay.Log("erp", "info", $"retrying with {Secret}");
+
+        Assert.All(notes, n => Assert.DoesNotContain(Secret, n, StringComparison.Ordinal));
+        Assert.Contains(notes, n => n.Contains("***", StringComparison.Ordinal));
+        Assert.All(await Drain(bus), e => Assert.DoesNotContain(Secret, e.Message, StringComparison.Ordinal));
     }
 
     private static async Task<List<ConnectorLogEvent>> Drain(RunEventBus bus)

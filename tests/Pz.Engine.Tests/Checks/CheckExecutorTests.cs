@@ -277,6 +277,69 @@ public sealed class CheckExecutorTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData("p.ssn", "ssn", "S-SECRET")]
+    [InlineData("staging.p.ssn", "ssn", "S-SECRET")]
+    [InlineData("SSN", "ssn", "S-SECRET")]
+    [InlineData("info.email", "info", "E-SECRET")]
+    [InlineData("info.email", "email", "E-SECRET")]
+    [InlineData("p.info.email", "info", "E-SECRET")]
+    public async Task A_qualified_or_nested_reference_to_a_withheld_column_is_masked(
+        string reference, string redacted, string secret)
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, ssn varchar, info struct(email varchar))");
+        await _duck.ExecuteAsync("insert into staging.p values (1, 'S-SECRET', {'email': 'E-SECRET'}), " +
+            "(1, 'S-SECRET', {'email': 'E-SECRET'}), (null, 'S-SECRET', {'email': 'E-SECRET'})");
+
+        var accepted = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", AcceptedValues(reference, ["x"])), Masked(null, redacted), default);
+        var unique = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("unique", ["id", reference, reference], new Dictionary<string, object?>())),
+            Masked(null, redacted), default);
+        var notNull = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("not_null", ["id", reference], new Dictionary<string, object?>())),
+            Masked(null, redacted), default);
+
+        foreach (var result in new[] { accepted, unique, notNull })
+        {
+            Assert.Equal(NodeStatus.Failed, result.Status);
+            Assert.DoesNotContain(secret, result.Error!.Message, StringComparison.Ordinal);
+            Assert.Contains("•••", result.Error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_freshness_max_of_a_qualified_withheld_column_is_masked()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, updated_at timestamp)");
+        await _duck.ExecuteAsync("insert into staging.p values (1, timestamp '2026-07-20 09:14:00')");
+        var ctx = TimeCtx(ClockAt(new DateTime(2026, 7, 22, 12, 0, 0, DateTimeKind.Utc))) with
+        {
+            CheckSamples = Masked(null, "UPDATED_AT").CheckSamples,
+        };
+
+        var result = await new CheckExecutor().ExecuteAsync(CheckNode("p", Freshness("p.updated_at", "24h")), ctx, default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.DoesNotContain("2026-07-20", result.Error!.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("t.ssn", true, null)]
+    [InlineData("nope", true, null)]
+    [InlineData("\"\"", true, null)]
+    [InlineData("p.id", false, "id")]
+    [InlineData("\"Id\"", false, "id")]
+    [InlineData("info.email", true, "info")]
+    public void A_check_reference_is_withheld_when_it_does_not_resolve_or_touches_a_withheld_name(
+        string reference, bool withheld, string? root)
+    {
+        var mask = Masked(null, "email").CheckSamples!;
+
+        Assert.Equal(withheld, mask.WithholdsReference("p", reference, ["id", "ssn", "info"], out var resolved));
+        Assert.Equal(root, resolved);
+    }
+
     [Fact]
     public async Task A_not_null_sample_shows_the_row_with_withheld_columns_masked()
     {
