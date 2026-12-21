@@ -28,7 +28,12 @@ public sealed class BlockingChecksTests : IDisposable
         File.WriteAllText(Path.Combine(dir, "pipelines", "configs", "stg_orders.yml"), stgOrdersConfig);
         if (projectExtra is not null)
         {
-            File.AppendAllText(Path.Combine(dir, "project.yml"), projectExtra);
+            // The sample's project.yml already has an engine: block; a second one would be a duplicate key.
+            var project = Path.Combine(dir, "project.yml");
+            var text = File.ReadAllText(project);
+            File.WriteAllText(project, projectExtra.StartsWith("\nengine:\n", StringComparison.Ordinal)
+                ? text.Replace("engine:\n", projectExtra[1..], StringComparison.Ordinal)
+                : text + projectExtra);
         }
 
         return dir;
@@ -133,7 +138,8 @@ public sealed class BlockingChecksTests : IDisposable
         {
             var manifest = new PzHost().Analyze(Sample(config), new AnalyzeOptions(Env: EnvPolicy.Permissive));
             Assert.True(manifest.Ok, string.Join("; ", manifest.Errors.Select(e => e.Message)));
-            return manifest.Value!.Nodes.Single(n => n.Kind == "check" && n.Name.StartsWith("stg_orders", StringComparison.Ordinal)).Id;
+            return manifest.Value!.Nodes.Single(n => n.Kind == "check"
+                && (n.Label ?? n.Name).StartsWith("stg_orders:", StringComparison.Ordinal)).Id;
         }
 
         var plain = IdOf($"pipeline: stg_orders\nchecks:\n  - {FailingCheck} }}\n");
