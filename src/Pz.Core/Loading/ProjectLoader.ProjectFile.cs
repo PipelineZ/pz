@@ -26,7 +26,8 @@ public static partial class ProjectLoader
         Dictionary<string, object?> Vars, EngineConfig Engine,
         RetentionConfig? Retention, StateConfig State, DriftPolicy OnSourceDrift,
         IReadOnlyList<string> Extensions, ProfileSettings Profile) LoadProjectFile(
-            string projectDir, IReadOnlyDictionary<string, string> env, List<PzError> errors)
+            string projectDir, IReadOnlyDictionary<string, string> env, List<PzError> errors,
+            HashSet<string>? envDerivedVars = null)
     {
         const string relativePath = ProjectFileName;
         var path = Path.Combine(projectDir, relativePath);
@@ -54,9 +55,20 @@ public static partial class ProjectLoader
             // Only the top-level `vars:` block is interpolated -- every other project.yml key (engine,
             // retention, state, ...) never has been, and a bare ${VAR} elsewhere stays literal text.
             yaml = YamlMapper.LoadFile(path, relativePath, (text, _, segments) =>
-                segments.Count > 0 && segments[0] == "vars"
-                    ? EnvInterpolator.Interpolate(text, env, relativePath, errors)
-                    : text);
+            {
+                if (segments.Count == 0 || segments[0] != "vars")
+                {
+                    return text;
+                }
+
+                // A var whose value reads the environment: its type is checked against the value, not the text.
+                if (segments.Count > 1 && text.Contains("${", StringComparison.Ordinal))
+                {
+                    envDerivedVars?.Add(segments[1]);
+                }
+
+                return EnvInterpolator.Interpolate(text, env, relativePath, errors);
+            });
         }
         catch (PzConfigException ex)
         {

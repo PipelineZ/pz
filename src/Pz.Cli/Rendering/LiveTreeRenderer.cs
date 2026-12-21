@@ -94,7 +94,15 @@ public sealed class LiveTreeRenderer : IEventRenderer, IDisposable
                     // Collapsed to the message's first line (the full block goes to run_results.json):
                     // a tree row is a fixed-height summary, and DuckDB's multi-line "Possible solutions:"
                     // list would push every other node's row off screen mid-run.
-                    row.Error = e.ErrorCode is { } code ? $"{code}: {FirstLine(e.ErrorMessage)}" : null;
+                    row.Error = e.ErrorCode is { } code ? $"{code}: {FirstLine(e.ErrorMessage)}"
+                        : e.BlockedBy is { } blocker ? $"blocked by {blocker}"
+                        : null;
+                    // A warn check succeeded with findings: shown on the row's drift/warning line.
+                    if (e.Warning is { } warning)
+                    {
+                        row.DriftWarning = $"warning: {FirstLine(warning)}";
+                    }
+
                     break;
 
                 // Fires after NodeStarted (ordering guarantee:

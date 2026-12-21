@@ -399,6 +399,7 @@ internal static partial class ManifestBuilder
             },
             CdcDatasets = cdc,
             Docs = DocsOf(anchored),
+            Vars = VarsOf(anchored),
         };
     }
 

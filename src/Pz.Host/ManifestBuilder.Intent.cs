@@ -100,4 +100,17 @@ internal static partial class ManifestBuilder
 
     private static ManifestDocs? DocsOf(PzProject project) =>
         project.Docs is { } docs ? new ManifestDocs { Title = docs.Title, Intro = docs.Intro } : null;
+
+    /// <summary>The project's vars for the manifest. A plain var's value goes through the same filter as connection
+    /// options (credentials stripped from text); a default read from the environment is never written.</summary>
+    private static IReadOnlyList<ManifestVar>? VarsOf(PzProject project) =>
+        project.VarDecls.Count == 0 ? null : [.. project.VarDecls.Select(v => new ManifestVar
+        {
+            Name = v.Name,
+            Type = v.Type,
+            Default = v.DefaultFromEnv ? null : ManifestBuilder.VarValue(v.Default),
+            DefaultFromEnv = v.DefaultFromEnv,
+            Description = v.Description,
+            Options = v.Options.Count == 0 ? null : [.. v.Options.Select(ManifestBuilder.VarValue)],
+        })];
 }

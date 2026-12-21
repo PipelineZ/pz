@@ -26,8 +26,9 @@ public static partial class ProjectLoader
         WarnIfYamlSiblingIgnored(projectDir, Path.Combine(projectDir, "project.yaml"), warnings);
         WarnIfYamlSiblingIgnored(projectDir, Path.Combine(projectDir, "connections.yaml"), warnings);
 
+        var envDerivedVars = new HashSet<string>(StringComparer.Ordinal);
         var (name, version, connectors, vars, engine, retention, state, onSourceDrift, extensions, profile) =
-            LoadProjectFile(projectDir, env, errors);
+            LoadProjectFile(projectDir, env, errors, envDerivedVars);
         var connections = ConnectionsLoader.Load(projectDir, env, errors, warnings);
         RetiredConnectionDirectories.Refuse(projectDir, errors);
         var pipelines = LoadPipelines(projectDir, errors, warnings);
@@ -35,14 +36,7 @@ public static partial class ProjectLoader
         ValidateStateConnection(state, connections, errors, warnings);
         var docs = LoadDocs(projectDir, errors);
 
-        var mergedVars = new Dictionary<string, object?>(vars);
-        if (varOverrides is not null)
-        {
-            foreach (var (key, value) in varOverrides)
-            {
-                mergedVars[key] = value;
-            }
-        }
+        var (varDecls, mergedVars) = TypedVars.Resolve(vars, envDerivedVars, varOverrides, errors);
 
         if (errors.Count > 0)
         {
@@ -56,6 +50,7 @@ public static partial class ProjectLoader
             Extensions = extensions,
             Docs = docs,
             Profile = profile,
+            VarDecls = varDecls,
         };
     }
 

@@ -100,6 +100,10 @@ internal static partial class ManifestBuilder
         return result;
     }
 
+    /// <summary>A var's value for the manifest: scalars and lists of them, credentials stripped from text; a mapping
+    /// keeps only location keys, like an option with no schema.</summary>
+    internal static JsonNode? VarValue(object? value) => FilterValue(value, null, allowList: true);
+
     private static JsonNode? FilterValue(object? value, JsonElement? schema, bool allowList)
     {
         switch (value)
