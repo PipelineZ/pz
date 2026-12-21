@@ -123,7 +123,11 @@ public sealed class KindDispatchingExecutor(
         }
 
         // Profile cells are row values, like a check's samples: a run secret among them is masked.
-        profile = NodeDiagnostics.MaskSecrets(profile, ctx.Secrets);
+        profile = NodeDiagnostics.MaskSecrets(profile, ctx.Secrets) with
+        {
+            // What the node marked when it ran: a later reader withholds these even if the marks have since gone.
+            Marked = [.. Pz.Engine.Preview.PreviewTarget.MarksOf(node, Pz.Engine.Preview.ActorKind.Ai)],
+        };
         ctx.Events.SafeProfileComputed(node, profile);
         return result with { Profile = profile };
     }

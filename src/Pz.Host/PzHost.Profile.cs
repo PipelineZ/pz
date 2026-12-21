@@ -21,6 +21,15 @@ public sealed record ProfileQuery(string Run, string Node, string? Column = null
 
     /// <summary>Removes every cell value: the caller could not work out which columns to withhold.</summary>
     public bool CountsOnly { get; init; }
+
+    /// <summary>For an AI actor: also withhold the columns the node marked when the run recorded the profile
+    /// (<see cref="NodeProfile.Marked"/>); a profile that recorded none (written before pz 0.30.0) or a recomputed
+    /// one is answered with counts only.</summary>
+    public bool WithholdRecordedMarks { get; init; }
+
+    /// <summary>The nodes (names and labels) of the project as it compiles now, or null to skip the check. A node the
+    /// run recorded that is no longer in it is answered with counts only: its current marks are unknown.</summary>
+    public IReadOnlyCollection<string>? CurrentNodes { get; init; }
 }
 
 public sealed partial class PzHost
@@ -68,7 +77,13 @@ public sealed partial class PzHost
                     "then run again; or recompute from the retained staging with --recompute");
             }
 
-            var countsOnly = query.CountsOnly || (query.CountsOnlyWhenRedacted
+            // Stored data is masked by the union of what was marked then and what is marked now; unknown is counts only.
+            var recorded = query.WithholdRecordedMarks && !recomputed ? profile.Marked : null;
+            var unknown = (query.WithholdRecordedMarks && recorded is null)
+                || (query.CurrentNodes is { } current
+                    && !current.Contains(node.Name, StringComparer.Ordinal)
+                    && !(node.Label is { } recordedLabel && current.Contains(recordedLabel, StringComparer.Ordinal)));
+            var countsOnly = query.CountsOnly || unknown || (query.CountsOnlyWhenRedacted
                 && run.Nodes.Any(n => n.Profile is { } p && p.Columns.Any(c => c.Withheld is not null)));
             if (countsOnly)
             {
@@ -76,7 +91,7 @@ public sealed partial class PzHost
             }
 
             var hidden = Pz.Host.Policy.PolicyData.Hidden(query.Policy);
-            var withhold = query.Withhold ?? [];
+            IReadOnlyCollection<string> withhold = [.. query.Withhold ?? [], .. recorded ?? []];
             if (hidden is not null || withhold.Count > 0)
             {
                 profile = profile with

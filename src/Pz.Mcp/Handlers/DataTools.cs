@@ -222,7 +222,7 @@ internal static partial class DataTools
             // An AI actor is shown no cell value of a pii column (any node's: the safe side) or a hidden one. pii can be
             // declared at a source() call site, which only the compiled DAG carries; a project that does not compile
             // right now shows counts only.
-            var pii = CompiledMarks(pz, projectDir);
+            var (pii, currentNodes) = CompiledMarks(pz, projectDir);
             IReadOnlyCollection<string> withhold =
             [
                 .. project.Pipelines.SelectMany(p => p.ColumnIntents.Where(c => c.Pii).Select(c => c.Name)),
@@ -235,6 +235,8 @@ internal static partial class DataTools
                     Policy = AgentPolicy(projectDir, pz),
                     Withhold = withhold,
                     CountsOnly = pii is null,
+                    WithholdRecordedMarks = true,
+                    CurrentNodes = currentNodes,
                 }, ct)
                 .ConfigureAwait(false);
             if (report.Value is not { } value)
@@ -342,19 +344,22 @@ internal static partial class DataTools
         new(PzErrorCode.StagingQueryOptionsInvalid, $"pz_staging_query: {rule}.", null, null,
             "pass one SELECT over the run's tables, named staging.<name>; `select * from duckdb_tables()` lists them");
 
-    /// <summary>Every column any compiled node marks redacted or pii, or null when the project does not compile.</summary>
-    private static List<string>? CompiledMarks(PzHost pz, string projectDir)
+    /// <summary>Every column any compiled node marks redacted or pii, and every node's name and label, or nulls when the
+    /// project does not compile.</summary>
+    private static (List<string>? Marks, List<string>? Nodes) CompiledMarks(PzHost pz, string projectDir)
     {
         try
         {
             // Not disposed, as PolicyTools does not: under `pz serve` the session belongs to the cache.
             var session = ProjectPhases.Open(pz, projectDir);
             var (compiled, _) = ProjectPhases.Compile(session, anchor: false);
-            return [.. compiled.Dag.Nodes.SelectMany(n => Pz.Engine.Preview.PreviewTarget.MarksOf(n, Pz.Engine.Preview.ActorKind.Ai))];
+            return (
+                [.. compiled.Dag.Nodes.SelectMany(n => Pz.Engine.Preview.PreviewTarget.MarksOf(n, Pz.Engine.Preview.ActorKind.Ai))],
+                [.. compiled.Dag.Nodes.SelectMany(n => n.Label is { } label ? new[] { n.Name, label } : [n.Name])]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
-            return null;
+            return (null, null);
         }
     }
 }
