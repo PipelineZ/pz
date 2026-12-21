@@ -148,6 +148,39 @@ public sealed partial class PzHost
         }
     }
 
+    /// <summary>What a reader of stored profiles needs to know about the project as it is now: every column any
+    /// compiled node marks for <paramref name="actor"/>, and every node's name and label. Both null when the project
+    /// does not compile, so the reader answers with counts only.</summary>
+    public async Task<(IReadOnlyList<string>? Marks, IReadOnlyList<string>? Nodes)> CurrentMarksAsync(
+        string projectDir, Pz.Engine.Preview.ActorKind actor)
+    {
+        try
+        {
+            var opened = Open(projectDir);
+            if (opened.Value is not { } session)
+            {
+                return (null, null);
+            }
+
+            await using (session.ConfigureAwait(false))
+            {
+                var compiled = session.Compile();
+                if (compiled.Value is not { } project)
+                {
+                    return (null, null);
+                }
+
+                return (
+                    [.. project.Dag.Nodes.SelectMany(n => Pz.Engine.Preview.PreviewTarget.MarksOf(n, actor))],
+                    [.. project.Dag.Nodes.SelectMany(n => n.Label is { } label ? new[] { n.Name, label } : [n.Name])]);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return (null, null);
+        }
+    }
+
     private static HostResult<ProfileReport> Refused(string why, string hint) =>
         new(null, [DiagnosticMapper.From(new PzError(PzErrorCode.ProfileUnavailable, $"profile: {why}.", null, null, hint))], []);
 }

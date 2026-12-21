@@ -13,11 +13,16 @@ public sealed class CheckSampleMask
 {
     private readonly Dictionary<string, (HashSet<string> Marks, string? Label)> _pipelines = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<string> _hide;
+    private readonly HashSet<string> _projectMarks;
 
-    public CheckSampleMask(IEnumerable<DagNode> nodes, IReadOnlyList<string>? hide)
+    /// <param name="projectMarks">Every column name marked redact or pii anywhere in the project (ephemeral pipelines,
+    /// entities and reads included): withheld in every pipeline's sample, since a marked column can pass through a
+    /// pipeline that does not mark it again.</param>
+    public CheckSampleMask(IEnumerable<DagNode> nodes, IReadOnlyList<string>? hide, IEnumerable<string>? projectMarks = null)
     {
         ArgumentNullException.ThrowIfNull(nodes);
         _hide = hide ?? [];
+        _projectMarks = new HashSet<string>(projectMarks ?? [], StringComparer.OrdinalIgnoreCase);
         var anyMarks = false;
         foreach (var node in nodes)
         {
@@ -29,7 +34,7 @@ public sealed class CheckSampleMask
             }
         }
 
-        WithholdsAnything = anyMarks || _hide.Count > 0;
+        WithholdsAnything = anyMarks || _hide.Count > 0 || _projectMarks.Count > 0;
     }
 
     /// <summary>True when any node has a redacted or pii column, or any column could be hidden by policy.</summary>
@@ -121,6 +126,12 @@ public sealed class CheckSampleMask
             : trimmed;
     }
 
+    /// <summary>True when a <c>hide_columns</c> rule (any environment, either actor) hides <paramref name="column"/> of a
+    /// node known by any of <paramref name="names"/>: what a run records for anyone to read later (a profile) leaves
+    /// its values out.</summary>
+    public bool HiddenByPolicy(IEnumerable<string?> names, string column) =>
+        _hide.Count > 0 && ColumnHiding.IsHidden(_hide, names, column);
+
     /// <summary>True when <paramref name="column"/> of <paramref name="pipeline"/> must not be shown.</summary>
     public bool Withholds(string pipeline, string column)
     {
@@ -131,6 +142,7 @@ public sealed class CheckSampleMask
         }
 
         return entry.Marks.Contains(column)
+            || _projectMarks.Contains(column)
             || (_hide.Count > 0 && ColumnHiding.IsHidden(_hide, [pipeline, entry.Label], column));
     }
 }

@@ -249,6 +249,27 @@ public sealed class CheckExecutorTests : IAsyncLifetime
         Assert.Contains("id=2", result.Error.Message);
     }
 
+    [Fact]
+    public async Task A_column_marked_only_upstream_is_withheld_from_a_downstream_checks_sample()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, email varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values (null, 'leak@x.com')");
+        var ctx = _ctx with
+        {
+            CheckSamples = new CheckSampleMask(
+                [new DagNode(new NodeId("aaaaaaaaaaaaaaaa"), NodeKind.Pipeline, "p", [], "select 1",
+                    new PipelineDef("p", "select 1", "table", [], [], "pipelines/p.sql"))],
+                null, ["EMAIL"]),
+        };
+
+        var result = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("not_null", ["id", "email"], new Dictionary<string, object?>())), ctx, default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.DoesNotContain("leak@x.com", result.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("id=null", result.Error.Message, StringComparison.Ordinal);
+    }
+
     private RunContext Masked(IReadOnlyList<string>? hide = null, params string[] redacted) => _ctx with
     {
         CheckSamples = new CheckSampleMask(

@@ -84,11 +84,17 @@ internal static class ProfileCommand
             return ExitCodes.ConfigError;
         }
 
+        var (marks, nodes) = await host.CurrentMarksAsync(projectDir, Pz.Engine.Preview.ActorKind.Human).ConfigureAwait(false);
         var result = await host.ReadProfileAsync(backends.Artifacts,
             new ProfileQuery(run, node, column, history, recompute,
                 RunDir: run == "latest" ? LatestRunDir(backends.Artifacts, projectDir) : Path.Combine(projectDir, ".pz", "runs", run))
             {
                 Policy = policy.Value,
+                // A column marked redact since the run is withheld too; a project that does not compile now, or a node
+                // no longer in it, is shown with counts only.
+                Withhold = marks,
+                CountsOnly = marks is null,
+                CurrentNodes = nodes,
             },
             ct);
         if (result.Value is not { } report)

@@ -426,6 +426,8 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
 
         // A read-only run still compares against the stored baselines (so `fail` can fail it), but a first sight
         // or a reseed records nothing.
+        IReadOnlyList<string> projectMarks = [.. RunSecretSet.MarkedNames(project, fullDag)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal)];
         var runCtx = new RunContext(duck, registry, paths, events, plan, batchOptions, watermarkStore, fullRefresh,
             Notice, Breakers: breakers, Reuse: reuse, SyncState: syncStateStore,
             RateLimiters: rateLimiters, SchemaBaselines: policy.ReadOnlyState ? backends.Schemas.AsReadOnly() : backends.Schemas,
@@ -433,9 +435,8 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         {
             NodeTimeout = project.Engine.NodeTimeout,
             Secrets = secrets,
-            CheckSamples = new Pz.Engine.Checks.CheckSampleMask(fullDag.Nodes, PolicyData.HiddenForAnyActor(policyScope)),
-            ProjectMarks = [.. fullDag.Nodes.SelectMany(n => PreviewTarget.MarksOf(n, ActorKind.Ai))
-                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal)],
+            CheckSamples = new Pz.Engine.Checks.CheckSampleMask(fullDag.Nodes, PolicyData.HiddenForAnyActor(policyScope), projectMarks),
+            ProjectMarks = projectMarks,
             Profile = project.Profile,
             LogSql = logSql,
             SourceSliceRows = policy.SliceRows,

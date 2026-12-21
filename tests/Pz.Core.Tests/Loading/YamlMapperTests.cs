@@ -28,6 +28,32 @@ public class YamlMapperTests
     }
 
     [Fact]
+    public void Nesting_stacked_through_aliases_is_capped_like_nesting_in_the_text()
+    {
+        // Each anchor is 10 levels deep in the text, and each wraps the one before: 20 links nest 200 levels.
+        var yaml = new System.Text.StringBuilder("a0: &a0 " + new string('[', 10) + "1" + new string(']', 10) + "\n");
+        for (var i = 1; i < 20; i++)
+        {
+            yaml.Append($"a{i}: &a{i} " + new string('[', 10) + $"*a{i - 1}" + new string(']', 10) + "\n");
+        }
+
+        LoadString(yaml.ToString(), out var error);
+
+        Assert.NotNull(error);
+        Assert.Equal(PzErrorCode.YamlShape, error.Code);
+        Assert.Contains("levels deep", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Deep_nesting_in_the_text_is_refused_before_it_is_parsed()
+    {
+        LoadString("a: " + new string('[', 100_000) + "\n", out var error);
+
+        Assert.NotNull(error);
+        Assert.Contains("levels deep", error!.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Cyclic_mapping_alias_is_a_config_error_not_a_stack_overflow()
     {
         LoadString("a: &a\n  self: *a\n", out var error);

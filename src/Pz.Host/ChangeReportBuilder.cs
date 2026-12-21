@@ -330,7 +330,8 @@ internal static class ChangeReportBuilder
         // A hide rule may name the input by its pipeline name or its canonical name.
         IReadOnlyCollection<string> names = feeding?.Label is { } label ? [def.Output.Input, label] : [def.Output.Input];
         // An input that is no pipeline of the DAG has no known marks: every column is withheld rather than none.
-        IReadOnlyList<string>? hide = feeding is null ? ["*"] : PolicyData.Hidden(input.Policy);
+        // The report is saved and read later by anyone: every environment's hide rules for both actors apply.
+        IReadOnlyList<string>? hide = feeding is null ? ["*"] : PolicyData.HiddenForAnyActor(input.Policy);
         var (columns, rows) = await PreviewSampler
             .SampleAsync(input.Duck, relation, marks, PolicyData.Limit(input.Policy, SampleRows), ct,
                 hide, names).ConfigureAwait(false);

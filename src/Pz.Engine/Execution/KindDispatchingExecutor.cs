@@ -123,7 +123,19 @@ public sealed class KindDispatchingExecutor(
         }
 
         // Profile cells are row values, like a check's samples: a run secret among them is masked.
-        profile = NodeDiagnostics.MaskSecrets(profile, ctx.Secrets) with
+        profile = NodeDiagnostics.MaskSecrets(profile, ctx.Secrets);
+        if (ctx.CheckSamples is { } mask)
+        {
+            // A column policy hides (for any environment or actor) keeps its counts only in what the run records.
+            profile = profile with
+            {
+                Columns = [.. profile.Columns.Select(c => c.Withheld is null && mask.HiddenByPolicy([node.Name, node.Label], c.Name)
+                    ? c with { Min = null, Max = null, P50 = null, Mean = null, TopK = null, Withheld = Pz.Contracts.NodeProfileColumn.WithheldRedacted }
+                    : c)],
+            };
+        }
+
+        profile = profile with
         {
             // What the node marked when it ran: a later reader withholds these even if the marks have since gone.
             Marked = ctx.ProjectMarks ?? [.. Pz.Engine.Preview.PreviewTarget.MarksOf(node, Pz.Engine.Preview.ActorKind.Ai)],
