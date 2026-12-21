@@ -329,6 +329,31 @@ public sealed class CheckExecutorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_json_or_blob_column_is_never_shown_while_the_project_withholds_anything()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, doc json, raw blob, note varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values " +
+            "(1, '{\"email\": \"E-SECRET\"}', 'B-SECRET'::blob, 'shown'), (1, '{\"email\": \"E-SECRET\"}', 'B-SECRET'::blob, 'shown'), " +
+            "(null, '{\"email\": \"E-SECRET\"}', 'B-SECRET'::blob, 'not-shown')");
+
+        var notNull = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("not_null", ["id"], new Dictionary<string, object?>())), Masked(null, "email"), default);
+        var unique = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("unique", ["id", "doc", "raw"], new Dictionary<string, object?>())), Masked(null, "email"), default);
+
+        foreach (var result in new[] { notNull, unique })
+        {
+            Assert.Equal(NodeStatus.Failed, result.Status);
+            Assert.DoesNotContain("SECRET", result.Error!.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("not-shown", result.Error.Message, StringComparison.Ordinal);
+            Assert.Contains("•••", result.Error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("id=null", notNull.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("id=1", unique.Error!.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_freshness_max_of_a_qualified_withheld_column_is_masked()
     {
         await _duck.ExecuteAsync("create table staging.p (id integer, updated_at timestamp)");
@@ -353,6 +378,12 @@ public sealed class CheckExecutorTests : IAsyncLifetime
     [InlineData("info.email", true, "info")]
     [InlineData("info", true, "info")]
     [InlineData("tags", true, "tags")]
+    [InlineData("doc", true, "doc")]
+    [InlineData("raw", true, "raw")]
+    [InlineData("odd", true, "odd")]
+    [InlineData("mood", true, "mood")]
+    [InlineData("ssn", false, "ssn")]
+    [InlineData("staging.p.amount", false, "amount")]
     public void A_check_reference_is_withheld_when_it_does_not_resolve_or_touches_a_withheld_name(
         string reference, bool withheld, string? root)
     {
@@ -363,6 +394,11 @@ public sealed class CheckExecutorTests : IAsyncLifetime
             ["ssn"] = "VARCHAR",
             ["info"] = "STRUCT(email VARCHAR)",
             ["tags"] = "VARCHAR[]",
+            ["doc"] = "JSON",
+            ["raw"] = "BLOB",
+            ["odd"] = "",
+            ["mood"] = "ENUM('a', 'b')",
+            ["amount"] = "DECIMAL(18,2)",
         };
 
         Assert.Equal(withheld, mask.WithholdsReference("p", reference, columns, out var resolved));

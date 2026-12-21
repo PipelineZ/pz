@@ -6,8 +6,9 @@ namespace Pz.Engine.Checks;
 /// <summary>Which values a failing check may show in its sample. A sample ends up in run_results.json, the NDJSON
 /// events and what MCP returns, so it follows the strictest reader: every redacted and every pii column is withheld,
 /// whoever ran the project, and so is every column a <c>hide_columns</c> glob of the environment matches, for either
-/// actor. A <c>custom_sql</c> check's columns are whatever its SQL names them, so its sample is dropped whenever the
-/// project withholds anything at all.</summary>
+/// actor. While the project withholds anything, a sample shows only the columns the check names directly that are
+/// top-level, of a scalar type and not withheld (see <see cref="WithholdsReference"/>); a <c>custom_sql</c> check's
+/// columns are whatever its SQL names them, so its sample is dropped.</summary>
 public sealed class CheckSampleMask
 {
     private readonly Dictionary<string, (HashSet<string> Marks, string? Label)> _pipelines = new(StringComparer.Ordinal);
@@ -35,12 +36,13 @@ public sealed class CheckSampleMask
     public bool WithholdsAnything { get; }
 
     /// <summary>True when a check's column reference as written (<c>email</c>, <c>p.email</c>, <c>email.domain</c>,
-    /// <c>"Email"</c>) must not be shown, or cannot be told apart from one that must not: when it does not resolve to
-    /// one of <paramref name="columns"/> (the staging relation's), when its full path or any segment of it is withheld,
-    /// or when the column it resolves to is. <paramref name="root"/> is the column it resolves to, or null when it
-    /// resolves to none. Matching ignores case, as DuckDB does for identifiers, quoted or not. <paramref name="columns"/>
-    /// maps each column to its DuckDB type: while the project withholds anything, a reference to a nested column
-    /// (struct, list, map, union, array) is withheld too, since a field inside it may be.</summary>
+    /// <c>"Email"</c>) must not be shown. <paramref name="root"/> is the staging column it resolves to (after an optional
+    /// <c>staging</c>, pipeline-name or label qualifier), or null when it resolves to none; matching ignores case, as
+    /// DuckDB does for identifiers, quoted or not. <paramref name="columns"/> maps each column to its DuckDB type.
+    ///
+    /// An unresolved reference is always withheld. While the project withholds anything, a reference is shown only when
+    /// it names a top-level column directly (no field path after it), the column's type is on <see cref="IsScalar"/>'s
+    /// allowlist, and neither the column, the full path nor any segment is withheld under any of its names.</summary>
     public bool WithholdsReference(string pipeline, string reference, IReadOnlyDictionary<string, string> columns, out string? root)
     {
         ArgumentNullException.ThrowIfNull(reference);
@@ -53,11 +55,13 @@ public sealed class CheckSampleMask
         }
 
         var label = _pipelines.TryGetValue(pipeline, out var entry) ? entry.Label : null;
+        var rootIndex = -1;
         for (var i = 0; i < segments.Count; i++)
         {
             if (columns.Keys.FirstOrDefault(c => string.Equals(c, segments[i], StringComparison.OrdinalIgnoreCase)) is { } column)
             {
                 root = column;
+                rootIndex = i;
                 break;
             }
 
@@ -68,27 +72,40 @@ public sealed class CheckSampleMask
             }
         }
 
-        return root is null
-            || WithholdsColumn(pipeline, root, columns.TryGetValue(root, out var type) ? type : null)
+        if (root is null)
+        {
+            return true;
+        }
+
+        var withheld = Withholds(pipeline, root)
             || Withholds(pipeline, string.Join('.', segments))
             || segments.Any(s => Withholds(pipeline, s));
+        return withheld || (WithholdsAnything
+            && (rootIndex != segments.Count - 1 || !IsScalar(columns.TryGetValue(root, out var type) ? type : null)));
     }
 
-    /// <summary>True when the column must not be shown in a check sample: it is withheld, or it is nested while the
-    /// project withholds anything (a nested column can carry a withheld field under any name).</summary>
-    public bool WithholdsColumn(string pipeline, string column, string? type) =>
-        Withholds(pipeline, column) || (WithholdsAnything && (type is null || IsNested(type)));
-
-    /// <summary>A DuckDB type that holds other values: STRUCT, MAP, UNION, LIST, an array (<c>T[]</c>, <c>T[3]</c>)
-    /// or VARIANT.</summary>
-    public static bool IsNested(string type)
+    /// <summary>The DuckDB types whose value a check sample may show while the project withholds anything: integers,
+    /// DECIMAL, FLOAT/DOUBLE, VARCHAR, BOOLEAN, DATE, TIME, TIMESTAMP variants, INTERVAL and UUID. Anything else (JSON,
+    /// BLOB, BIT, nested, enum, an unknown or empty type) can carry a withheld value under another name, so it is
+    /// not shown.</summary>
+    public static bool IsScalar(string? type)
     {
-        ArgumentNullException.ThrowIfNull(type);
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            return false;
+        }
+
         var t = type.Trim().ToUpperInvariant();
-        return t.StartsWith("STRUCT", StringComparison.Ordinal) || t.StartsWith("MAP", StringComparison.Ordinal)
-            || t.StartsWith("UNION", StringComparison.Ordinal) || t.StartsWith("LIST", StringComparison.Ordinal)
-            || t.StartsWith("VARIANT", StringComparison.Ordinal) || t.EndsWith(']');
+        return ScalarTypes.Contains(t)
+            || (t.StartsWith("DECIMAL(", StringComparison.Ordinal) && t.EndsWith(')') && t.IndexOfAny(['[', ' ']) < 0);
     }
+
+    private static readonly HashSet<string> ScalarTypes = new(StringComparer.Ordinal)
+    {
+        "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
+        "DECIMAL", "FLOAT", "DOUBLE", "VARCHAR", "BOOLEAN", "DATE", "TIME", "TIME WITH TIME ZONE", "TIMESTAMP",
+        "TIMESTAMP WITH TIME ZONE", "TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS", "INTERVAL", "UUID",
+    };
 
     private static bool IsQualifier(string segment, string pipeline, string? label) =>
         string.Equals(segment, "staging", StringComparison.OrdinalIgnoreCase)

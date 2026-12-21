@@ -351,9 +351,9 @@ public sealed class CheckExecutor : INodeExecutor
     private static Dictionary<string, string> ByName(List<KeyValuePair<string, string>> columns) =>
         new(columns, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Every column of the staging relation once, each under an explicit alias, a withheld one (by
-    /// <see cref="RunContext.CheckSamples"/>, or as the column a withheld check reference resolves to) as a literal
-    /// put in its place in DuckDB, so a withheld value never reaches this process. Null when a check reference
+    /// <summary>Every column of the staging relation once, each under an explicit alias, any not shown (see
+    /// <see cref="CheckSampleMask.WithholdsReference"/>) as a literal put in its place in DuckDB, so a withheld value
+    /// never reaches this process. Null when a check reference
     /// resolves to no column, so nothing can be said about what it would show: the caller drops the sample.</summary>
     private static async Task<string?> RowProjectionAsync(RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
     {
@@ -364,23 +364,25 @@ public sealed class CheckExecutor : INodeExecutor
             return string.Join(", ", described.Select(c => $"{ArrowInterop.QuoteIdentifier(c.Key)} as {ArrowInterop.QuoteIdentifier(c.Key)}"));
         }
 
-        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // A column is shown when a check reference to it is shown. With nothing withheld anywhere every other column
+        // is shown too; while anything is withheld, nothing else is.
+        var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var reference in def.Check.Columns)
         {
-            if (mask.WithholdsReference(def.PipelineName, reference, columns, out var root))
+            var withheld = mask.WithholdsReference(def.PipelineName, reference, columns, out var root);
+            if (root is null)
             {
-                if (root is null)
-                {
-                    return null;
-                }
-
-                roots.Add(root);
+                return null;
             }
+
+            (withheld ? hidden : shown).Add(root);
         }
 
-        return string.Join(", ", described.Select(c => mask.WithholdsColumn(def.PipelineName, c.Key, c.Value) || roots.Contains(c.Key)
-            ? Hidden(c.Key)
-            : $"{ArrowInterop.QuoteIdentifier(c.Key)} as {ArrowInterop.QuoteIdentifier(c.Key)}"));
+        return string.Join(", ", described.Select(c =>
+            !hidden.Contains(c.Key) && (shown.Contains(c.Key) || (!mask.WithholdsAnything && !mask.Withholds(def.PipelineName, c.Key)))
+                ? $"{ArrowInterop.QuoteIdentifier(c.Key)} as {ArrowInterop.QuoteIdentifier(c.Key)}"
+                : Hidden(c.Key)));
     }
 
     /// <summary>The check's own column references, each once and under an explicit alias (the reference as written),
