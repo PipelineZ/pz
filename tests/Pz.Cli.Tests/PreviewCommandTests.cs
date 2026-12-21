@@ -144,6 +144,34 @@ public sealed class PreviewCommandTests : IDisposable
     }
 
     [Fact]
+    public void A_run_directory_is_read_under_its_own_projects_policy_never_another_projects()
+    {
+        var runDir = Path.Combine(_work, ".pz", "runs", RunOnce());
+        var other = PreviewFixture.Write(Path.Combine(Path.GetTempPath(), "pz-preview-tests", Guid.NewGuid().ToString("N")));
+        try
+        {
+            var (exit, stdout, _) = Pz("preview", "stg_customers", "--run-dir", runDir, "--project", other, "--json");
+
+            Assert.Equal(ExitCodes.ConfigError, exit);
+            var error = JsonDocument.Parse(stdout).RootElement.GetProperty("error");
+            Assert.Equal("PZ0537", error.GetProperty("code").GetString());
+            Assert.Contains("belongs to project", error.GetProperty("message").GetString(), StringComparison.Ordinal);
+
+            // With no --project, the owning project's policy applies: it hides note, so the run shows it masked.
+            File.WriteAllText(Path.Combine(_work, "policy.yml"),
+                "version: 1\nenvironments:\n  dev:\n    human:\n      hide_columns: [\"*.note\"]\n");
+            var owned = Pz("preview", "stg_customers", "--run-dir", runDir, "--env", "dev", "--json");
+            Assert.Equal(ExitCodes.Ok, owned.Exit);
+            Assert.All(JsonDocument.Parse(owned.Stdout).RootElement.GetProperty("rows").EnumerateArray(),
+                r => Assert.Equal("•••", r[3].GetString()));
+        }
+        finally
+        {
+            Directory.Delete(other, recursive: true);
+        }
+    }
+
+    [Fact]
     public void An_agent_is_refused_a_run_directory_no_project_owns()
     {
         var runDir = Path.Combine(_work, ".pz", "runs", RunOnce());

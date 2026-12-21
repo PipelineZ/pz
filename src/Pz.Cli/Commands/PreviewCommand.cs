@@ -87,7 +87,21 @@ internal static partial class PreviewCommand
         try
         {
             var host = new PzHost();
-            var policy = host.ResolvePolicy(args.ProjectDir, PolicyArgs.EnvValue, PolicyArgs.ActorValue);
+
+            // The policy, the marks and the actor always come from the project that owns the data read: a run named
+            // by id belongs to --project; a run directory under some project's .pz/runs (symlinks resolved) belongs to
+            // that project, and --project naming a different project is refused rather than lending its policy.
+            var owner = args.RunDir is null ? args.ProjectDir : OwningProject(args.RunDir);
+            if (args.RunDir is not null && owner is not null
+                && File.Exists(Path.Combine(args.ProjectDir, "project.yml"))
+                && !string.Equals(RealPath(args.ProjectDir), owner, StringComparison.Ordinal))
+            {
+                return Fail(args, new PzError(PzErrorCode.PreviewUnavailable,
+                    $"pz preview: the run directory belongs to project {owner}, not to --project {Path.GetFullPath(args.ProjectDir)}.",
+                    null, null, $"pass --project {owner}, or leave --project out"), ExitCodes.ConfigError);
+            }
+
+            var policy = host.ResolvePolicy(owner ?? args.ProjectDir, PolicyArgs.EnvValue, PolicyArgs.ActorValue);
             if (!policy.Ok)
             {
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(policy.Errors[0]), ExitCodes.ConfigError);
@@ -105,7 +119,6 @@ internal static partial class PreviewCommand
             IReadOnlyList<string>? currentMarks = null;
             if (!args.Fresh)
             {
-                var owner = args.RunDir is null ? args.ProjectDir : OwningProject(args.RunDir);
                 if (owner is not null && File.Exists(Path.Combine(owner, "project.yml")))
                 {
                     currentMarks = (await host.CurrentMarksAsync(owner, actor)).Marks;
