@@ -21,6 +21,15 @@ public sealed record PreviewTarget(string Node, string Relation, IReadOnlyList<s
 {
     public IReadOnlyList<string> PiiColumns { get; init; } = [];
 
+    /// <summary>Every name the relation is known by that a policy rule may be written against: the node's internal
+    /// name (the relation without <c>staging.</c>), its canonical name (<c>connection.entity</c> for a source, unfolded)
+    /// and every index key that points at the same relation. Never empty.</summary>
+    public IReadOnlyList<string> Names { get; init; } = [];
+
+    /// <summary><see cref="Names"/>, or the internal name when the target was built without them.</summary>
+    public IReadOnlyList<string> PolicyNames =>
+        Names.Count > 0 ? Names : [Relation.StartsWith("staging.", StringComparison.Ordinal) ? Relation["staging.".Length..] : Relation];
+
     /// <summary>The columns whose values <paramref name="actor"/> must not see: every redacted column, and for an
     /// AI actor the pii ones too.</summary>
     public IReadOnlyList<string> MaskedFor(ActorKind actor) => Mask(RedactedColumns, PiiColumns, actor);
@@ -55,6 +64,8 @@ public static class PreviewIndex
 
         var nodes = new List<string>();
         var excluded = new List<string>();
+        // Every row of a relation carries all of its names, so a hide rule is judged against each of them whichever
+        // key a caller looked the relation up by.
         // A node is listed under its name and, when it differs and no other node has it as its name, its
         // canonical label too (NodeLabels.Find's rule), so `pz preview raw.orders --run latest` finds the
         // relation `src_raw__orders`.
@@ -71,12 +82,13 @@ public static class PreviewIndex
                     case NodeKind.SourceLoad:
                         var source = (SourceDatasetDef)node.Definition;
                         nodes.Add(NodeRow(key, node.Name, source.Dataset.RedactedColumns,
-                            IntentRules.PiiColumns(source.Source, source.Dataset)));
+                            IntentRules.PiiColumns(source.Source, source.Dataset),
+                            [node.Name, NodeLabels.ForSource(source.Source.Name, source.Dataset.Name), .. Label(node)]));
                         break;
                     case NodeKind.Pipeline:
                         var pipeline = (PipelineDef)node.Definition;
                         nodes.Add(NodeRow(key, node.Name, pipeline.RedactedColumns,
-                            [.. pipeline.ColumnIntents.Where(c => c.Pii).Select(c => c.Name)]));
+                            [.. pipeline.ColumnIntents.Where(c => c.Pii).Select(c => c.Name)], [node.Name, .. Label(node)]));
                         break;
                     case NodeKind.Check:
                         excluded.Add(ExcludedRow(key, "check"));
@@ -93,7 +105,7 @@ public static class PreviewIndex
             .Select(p => ExcludedRow(p.Name, "ephemeral")));
 
         await duck.ExecuteAsync(
-            $"create or replace table {NodesTable} (node varchar, relation varchar, redacted_columns varchar[], pii_columns varchar[])", ct)
+            $"create or replace table {NodesTable} (node varchar, relation varchar, redacted_columns varchar[], pii_columns varchar[], names varchar[])", ct)
             .ConfigureAwait(false);
         await duck.ExecuteAsync($"create or replace table {ExcludedTable} (node varchar, kind varchar)", ct)
             .ConfigureAwait(false);
@@ -124,7 +136,7 @@ public static class PreviewIndex
 
         var name = PzMeta.Escape(node);
         // A run written before pii marks existed has no such column: no pii was declared then.
-        var pii = await HasPiiColumnAsync(duck, ct).ConfigureAwait(false) ? "pii_columns" : "[]::varchar[]";
+        var pii = await HasColumnAsync(duck, "pii_columns", ct).ConfigureAwait(false) ? "pii_columns" : "[]::varchar[]";
         var target = await duck.ScalarAsync<string>(
             $"select coalesce((select to_json({{'relation': relation, 'marks': redacted_columns, 'pii': {pii}}})::varchar " +
             $"from {NodesTable} where node = '{name}' limit 1), '')", ct).ConfigureAwait(false);
@@ -134,7 +146,8 @@ public static class PreviewIndex
             var relation = json.RootElement.GetProperty("relation").GetString()!;
             var marks = json.RootElement.GetProperty("marks").EnumerateArray().Select(m => m.GetString()!).ToList();
             var piiMarks = json.RootElement.GetProperty("pii").EnumerateArray().Select(m => m.GetString()!).ToList();
-            return new PreviewLookup(new PreviewTarget(node, relation, marks) { PiiColumns = piiMarks }, null,
+            var names = await NamesOfAsync(duck, relation, ct).ConfigureAwait(false);
+            return new PreviewLookup(new PreviewTarget(node, relation, marks) { PiiColumns = piiMarks, Names = names }, null,
                 IndexPresent: true);
         }
 
@@ -144,11 +157,34 @@ public static class PreviewIndex
         return new PreviewLookup(null, kind.Length > 0 ? kind : null, IndexPresent: true);
     }
 
-    private static async Task<bool> HasPiiColumnAsync(IDuckSession duck, CancellationToken ct) =>
+    private static async Task<bool> HasColumnAsync(IDuckSession duck, string column, CancellationToken ct) =>
         await duck.ScalarAsync<long>(
             "select count(*) from duckdb_columns() where database_name = current_database() " +
-            "and schema_name = 'pz_meta' and table_name = 'preview_nodes' and column_name = 'pii_columns'", ct)
+            $"and schema_name = 'pz_meta' and table_name = 'preview_nodes' and column_name = '{column}'", ct)
             .ConfigureAwait(false) > 0;
+
+    /// <summary>Every name of <paramref name="relation"/>: its internal name, each index key that points at it and,
+    /// for a run indexed since names were stored, each stored name (the unfolded canonical name among them).</summary>
+    private static async Task<IReadOnlyList<string>> NamesOfAsync(IDuckSession duck, string relation, CancellationToken ct)
+    {
+        var stored = await HasColumnAsync(duck, "names", ct).ConfigureAwait(false) ? "names" : "[]::varchar[]";
+        var json = await duck.ScalarAsync<string>(
+            $"select coalesce(to_json(list_distinct(flatten(list(list_concat([node], {stored})))))::varchar, '[]') " +
+            $"from {NodesTable} where relation = '{PzMeta.Escape(relation)}'", ct).ConfigureAwait(false);
+        using var names = JsonDocument.Parse(json);
+        var all = new SortedSet<string>(StringComparer.Ordinal) { relation["staging.".Length..] };
+        foreach (var name in names.RootElement.EnumerateArray())
+        {
+            if (name.GetString() is { Length: > 0 } text)
+            {
+                all.Add(text);
+            }
+        }
+
+        return [.. all];
+    }
+
+    private static IEnumerable<string> Label(DagNode node) => node.Label is { } label ? [label] : [];
 
     /// <summary>The nodes of the run that have at least one redacted column (or, with
     /// <paramref name="includePii"/>, one marked pii), in name order; null when the file carries no index (an
@@ -166,7 +202,7 @@ public static class PreviewIndex
 
         var names = await duck.ScalarAsync<string>(
             $"select coalesce(to_json(list(node order by node))::varchar, '[]') from {NodesTable} " +
-            (includePii && await HasPiiColumnAsync(duck, ct).ConfigureAwait(false)
+            (includePii && await HasColumnAsync(duck, "pii_columns", ct).ConfigureAwait(false)
                 ? "where len(redacted_columns) > 0 or len(pii_columns) > 0"
                 : "where len(redacted_columns) > 0"), ct).ConfigureAwait(false);
         using var json = JsonDocument.Parse(names);
@@ -186,27 +222,23 @@ public static class PreviewIndex
             return null;
         }
 
-        var nodes = await duck.ScalarAsync<string>(
-            $"select coalesce(to_json(list({{'node': node, 'relation': relation}} order by node))::varchar, '[]') from {NodesTable}", ct)
+        var relations = await duck.ScalarAsync<string>(
+            $"select coalesce(to_json(list(distinct relation order by relation))::varchar, '[]') from {NodesTable}", ct)
             .ConfigureAwait(false);
         var hidden = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        using var json = JsonDocument.Parse(nodes);
+        using var json = JsonDocument.Parse(relations);
         foreach (var entry in json.RootElement.EnumerateArray())
         {
-            var relation = entry.GetProperty("relation").GetString()!;
+            var relation = entry.GetString()!;
             if (!relation.StartsWith("staging.", StringComparison.Ordinal))
             {
                 continue;
             }
 
-            // Hide rules are judged against the node's internal name, the one its relation is named after, never
-            // the key a row is listed under (a label row is an alias of the same relation).
+            // A hide rule is judged against every name of the relation (internal, canonical, each label key); a hidden
+            // column is reported once, under the internal name the relation is called by.
             var node = relation["staging.".Length..];
-            if (!seen.Add(node))
-            {
-                continue;
-            }
+            var names = await NamesOfAsync(duck, relation, ct).ConfigureAwait(false);
 
             try
             {
@@ -217,7 +249,7 @@ public static class PreviewIndex
                     .ConfigureAwait(false);
                 using var names = JsonDocument.Parse(columns);
                 hidden.AddRange(names.RootElement.EnumerateArray().Select(c => c.GetString()!)
-                    .Where(c => ColumnHiding.IsHidden(hide, node, c)).Select(c => $"{node}.{c}"));
+                    .Where(c => ColumnHiding.IsHidden(hide, names, c)).Select(c => $"{node}.{c}"));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -228,11 +260,13 @@ public static class PreviewIndex
         return hidden;
     }
 
-    private static string NodeRow(string key, string node, IReadOnlyList<string> marks, IReadOnlyList<string> pii)
+    private static string NodeRow(string key, string node, IReadOnlyList<string> marks, IReadOnlyList<string> pii,
+        IReadOnlyList<string> names)
     {
         static string List(IReadOnlyList<string> names) =>
             "[" + string.Join(", ", names.Select(m => $"'{PzMeta.Escape(m)}'")) + "]::varchar[]";
-        return $"('{PzMeta.Escape(key)}', 'staging.{PzMeta.Escape(node)}', {List(marks)}, {List(pii)})";
+        return $"('{PzMeta.Escape(key)}', 'staging.{PzMeta.Escape(node)}', {List(marks)}, {List(pii)}, " +
+            $"{List([.. names.Distinct(StringComparer.Ordinal)])})";
     }
 
     private static string ExcludedRow(string node, string kind) => $"('{PzMeta.Escape(node)}', '{kind}')";

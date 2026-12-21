@@ -132,8 +132,20 @@ internal static class PreviewFresh
                     $"node '{failed.Name}' failed.", null, null, null));
             }
 
+            // A hide rule is judged against every name of the node (internal, canonical, label) and the name typed.
+            var policyNames = new List<string> { target.Name, node };
+            if (target.Label is { } label)
+            {
+                policyNames.Add(label);
+            }
+
+            if (target.Definition is SourceDatasetDef sourceDef)
+            {
+                policyNames.Add(NodeLabels.ForSource(sourceDef.Source.Name, sourceDef.Dataset.Name));
+            }
+
             var (columns, rows) = await PreviewSampler.SampleAsync(
-                duck, $"staging.\"{target.Name}\"", marks, limit, ct, Pz.Host.Policy.PolicyData.Hidden(policy), target.Name);
+                duck, $"staging.\"{target.Name}\"", marks, limit, ct, Pz.Host.Policy.PolicyData.Hidden(policy), policyNames);
             return new PreviewResult(node, "fresh", null, columns, rows, TotalRows: null, limit, Sliced: true);
         }
         finally

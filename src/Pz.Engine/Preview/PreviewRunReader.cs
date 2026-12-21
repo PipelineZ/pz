@@ -95,10 +95,10 @@ public static partial class PreviewRunReader
 
             try
             {
-                // Policy is judged against the node's internal name (the relation it owns), never the name the caller
-                // typed: a label is an alias, and a hide rule must hold whichever one was used.
+                // A hide rule is judged against every name of the relation (internal, canonical, each label) plus the
+                // name the caller typed: whichever name a rule was written against, the column stays hidden.
                 var (columns, rows) = await PreviewSampler
-                    .SampleAsync(duck, relation, target.MaskedFor(actor), limit, ct, hide, target.Relation["staging.".Length..])
+                    .SampleAsync(duck, relation, target.MaskedFor(actor), limit, ct, hide, [.. target.PolicyNames, node])
                     .ConfigureAwait(false);
                 var total = await duck.ScalarAsync<long>($"select count(*) from {relation}", ct)
                     .ConfigureAwait(false);
