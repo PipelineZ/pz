@@ -67,7 +67,7 @@ public sealed class PreviewCommandTests : IDisposable
         Assert.Equal(50, root.GetProperty("limit").GetInt32());
         Assert.False(root.GetProperty("sliced").GetBoolean());
         Assert.Equal(
-            ["id/BIGINT/False", "email/VARCHAR/False", "contact/VARCHAR/True", "note/VARCHAR/False"],
+            ["id/BIGINT/False", "email/VARCHAR/True", "contact/VARCHAR/True", "note/VARCHAR/False"],
             root.GetProperty("columns").EnumerateArray().Select(c =>
                 $"{c.GetProperty("name").GetString()}/{c.GetProperty("type").GetString()}/{c.GetProperty("redacted").GetBoolean()}"));
         var rows = root.GetProperty("rows").EnumerateArray().ToList();
@@ -75,10 +75,41 @@ public sealed class PreviewCommandTests : IDisposable
         Assert.All(rows, r =>
         {
             Assert.Equal(JsonValueKind.Number, r[0].ValueKind);
-            Assert.Equal(JsonValueKind.String, r[1].ValueKind);
-            Assert.Contains("@example.com", r[1].GetString(), StringComparison.Ordinal); // marks do not propagate
+            // The source marks email: masked wherever it passes through, though this pipeline does not mark it.
+            Assert.Equal("•••", r[1].GetString());
             Assert.Equal("•••", r[2].GetString());
         });
+    }
+
+    [Fact]
+    public void A_run_read_inside_a_project_that_does_not_compile_now_is_refused_not_shown_unmasked()
+    {
+        var runId = RunOnce();
+        File.WriteAllText(Path.Combine(_work, "pipelines", "zz_broken.sql"), "select * from {{ ref('no_such_pipeline') }}\n");
+
+        var (exit, stdout, _) = Preview("stg_customers", "--run", runId, "--json");
+
+        Assert.Equal(ExitCodes.ConfigError, exit);
+        Assert.Equal("PZ0537", JsonDocument.Parse(stdout).RootElement.GetProperty("error").GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void An_agent_actor_is_masked_as_an_ai_reader_from_the_cli_too()
+    {
+        var runId = RunOnce();
+        File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "stg_customers.yml"),
+            "pipeline: stg_customers\ncolumns:\n  - name: contact\n    redact: true\n  - name: note\n    pii: true\n" +
+            "checks:\n  - not_null: [id]\n");
+
+        var human = Preview("stg_customers", "--run", runId, "--json");
+        var agent = Preview("stg_customers", "--run", runId, "--json", "--actor", "agent");
+
+        Assert.Equal(ExitCodes.Ok, human.Exit);
+        Assert.Equal(ExitCodes.Ok, agent.Exit);
+        bool NoteMasked(string stdout) => JsonDocument.Parse(stdout).RootElement.GetProperty("rows").EnumerateArray()
+            .All(r => r[3].GetString() == "•••");
+        Assert.False(NoteMasked(human.Stdout));
+        Assert.True(NoteMasked(agent.Stdout));
     }
 
     [Fact]

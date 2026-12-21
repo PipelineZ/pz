@@ -93,19 +93,34 @@ internal static partial class PreviewCommand
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(policy.Errors[0]), ExitCodes.ConfigError);
             }
 
+            // The actor the policy resolved (PZ_ACTOR=agent, --actor agent) is the one masked for: an agent sees no pii.
+            var actor = policy.Value!.Actor == Pz.Core.Policy.PolicyActor.Agent
+                ? Pz.Engine.Preview.ActorKind.Ai
+                : Pz.Engine.Preview.ActorKind.Human;
+
+            // A run read inside a project is also masked by what the project marks now, anywhere in it. A run directory
+            // read on its own has no project: what the run recorded applies. A project whose marks cannot be worked out
+            // (it does not compile now) is refused rather than shown unmasked.
+            IReadOnlyList<string>? currentMarks = null;
+            if (!args.Fresh && args.RunDir is null && File.Exists(Path.Combine(args.ProjectDir, "project.yml")))
+            {
+                currentMarks = (await host.CurrentMarksAsync(args.ProjectDir, actor)).Marks;
+                if (currentMarks is null)
+                {
+                    return Fail(args, new PzError(PzErrorCode.PreviewUnavailable,
+                        "pz preview: the project does not compile now, so which columns are marked redact or pii cannot be settled.",
+                        null, null, "fix the project so it compiles, or preview the run directory with --run-dir"), ExitCodes.ConfigError);
+                }
+            }
+
             var outcome = args.Fresh
                 ? await host.PreviewFreshAsync(new PreviewFreshRequest(
                     args.ProjectDir, args.Node, args.Limit, args.Slice ?? DefaultSlice, args.VarsJson,
                     message => Console.Error.WriteLine($"note: {message}"), SharedInputHelpers.PrintAdvisory)
-                    { Policy = policy.Value }, ct)
+                    { Policy = policy.Value, Actor = actor }, ct)
                 : await host.PreviewRunAsync(
                     args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
-                    args.RunId, args.Node, args.Limit, Pz.Engine.Preview.ActorKind.Human, ct, policy.Value,
-                    // Columns marked redact now, anywhere in the project, when there is one that compiles: a run directory
-                    // read on its own is masked by what the run recorded.
-                    args.RunDir is null && File.Exists(Path.Combine(args.ProjectDir, "project.yml"))
-                        ? (await host.CurrentMarksAsync(args.ProjectDir, Pz.Engine.Preview.ActorKind.Human)).Marks
-                        : null);
+                    args.RunId, args.Node, args.Limit, actor, ct, policy.Value, currentMarks);
             if (!outcome.Ok)
             {
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(outcome.Errors[0]),

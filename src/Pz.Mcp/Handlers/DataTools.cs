@@ -160,6 +160,13 @@ internal static partial class DataTools
         try
         {
             var id = ResolveRunId(projectDir, runId, pz, "pz_staging_query");
+            // Before any SQL runs: a query cannot honour marks, so it is refused while the project marks any column
+            // anywhere (ephemeral pipelines and entities included, which the run's index does not know), or cannot say.
+            if (CompiledMarks(pz, projectDir).Marks is not { Count: 0 })
+            {
+                return ToolEnvelope.Errors([MarksUnknown("pz_staging_query")]);
+            }
+
 
             // The refusal of a run with redacted columns is this server's policy, not the host's: a query cannot
             // honour marks, and an agent must never see a column the operator marked.
@@ -170,13 +177,6 @@ internal static partial class DataTools
             if (queried.Value is not { } result)
             {
                 return ToolEnvelope.Errors(queried.Errors);
-            }
-
-            // The run's own index knows only the marks of nodes it recorded: a query cannot honour marks, so it is also
-            // refused when the project marks any column anywhere now (ephemeral pipelines, entities), or cannot say.
-            if (CompiledMarks(pz, projectDir).Marks is not { Count: 0 })
-            {
-                return ToolEnvelope.Errors([MarksUnknown("pz_staging_query")]);
             }
 
             return ToolEnvelope.Ok(json =>

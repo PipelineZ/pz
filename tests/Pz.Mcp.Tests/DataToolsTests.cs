@@ -138,8 +138,7 @@ public class DataToolsTests
 
         var json = await Query(p, "select amount from staging.stg_orders");
 
-        var error = SingleError(json, PzErrorCode.McpStagingQueryRedacted);
-        Assert.Contains("'stg_orders'", error.GetProperty("message").GetString());
+        SingleError(json, PzErrorCode.McpStagingQueryRedacted);
         Assert.False(JsonDocument.Parse(json).RootElement.TryGetProperty("result", out _));
 
         // A person at the CLI is not an AI actor: the same run answers.
@@ -181,9 +180,24 @@ public class DataToolsTests
         await RunProjectAsync(p);
 
         SingleError(await Query(p, "select id from staging.stg_orders"), PzErrorCode.McpStagingQueryRedacted);
+        // No SQL runs at all: a cast that would fail on a marked value cannot echo it.
+        SingleError(await Query(p, "select cast(amount::varchar || 'x' as integer) from staging.stg_orders"),
+            PzErrorCode.McpStagingQueryRedacted);
 
         p.WritePipeline("broken", "select * from {{ ref('no_such_pipeline') }}\n");
         SingleError(await Preview(p, "stg_orders"), PzErrorCode.PreviewUnavailable);
+    }
+
+    [Fact]
+    public async Task StagingQuery_runs_no_sql_once_a_column_is_marked_after_the_run()
+    {
+        using var p = new TempProject();
+        await RunProjectAsync(p);
+        MarkPii(p);
+
+        // A failing cast would put the value in DuckDB's error text: it never runs.
+        SingleError(await Query(p, "select cast('v' || amount::varchar as integer) from staging.stg_orders"),
+            PzErrorCode.McpStagingQueryRedacted);
     }
 
     [Fact]
@@ -440,8 +454,7 @@ public class DataToolsTests
 
         var json = await Query(p, "select amount from staging.stg_orders");
 
-        var error = SingleError(json, PzErrorCode.McpStagingQueryRedacted);
-        Assert.Contains("'stg_orders'", error.GetProperty("message").GetString());
+        SingleError(json, PzErrorCode.McpStagingQueryRedacted);
         Assert.Contains("pz_preview", error.GetProperty("next_step").GetString());
         Assert.DoesNotContain("rows", json);
         Assert.False(JsonDocument.Parse(json).RootElement.TryGetProperty("result", out _));
