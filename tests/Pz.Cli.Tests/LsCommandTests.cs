@@ -35,7 +35,8 @@ public sealed class LsCommandTests : IDisposable
 
         var dataLines = lines.Skip(1).ToArray();
         Assert.StartsWith("source_load", dataLines[0]);
-        Assert.Contains($"{"source_load",-10} {"src_crm__customers",-40} {"-"}", dataLines);
+        // A source load is listed by its canonical name.
+        Assert.Contains($"{"source_load",-10} {"crm.customers",-40} {"-"}", dataLines);
 
         // No artifacts are written by `pz ls` -- it is a read-only reporting verb.
         Assert.False(Directory.Exists(Path.Combine(_work, ".pz")));

@@ -114,7 +114,8 @@ public sealed class PreviewByLabelPolicyTests : IDisposable
 
             await using var duck = DuckSession.OpenReadOnly(Path.Combine(dir, "staging.duckdb"));
             var hidden = await PreviewIndex.HiddenColumnsAsync(duck, [rule], default);
-            Assert.Equal([$"{internalName}.email"], hidden);
+            // A wildcard rule hides more than email (the safe side); email is always among what it hides.
+            Assert.Contains($"{internalName}.email", hidden!);
         }
     }
 

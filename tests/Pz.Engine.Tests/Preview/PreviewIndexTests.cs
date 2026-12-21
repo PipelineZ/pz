@@ -90,7 +90,9 @@ public sealed class PreviewIndexTests
         {
             RedactedColumns = stg.Target!.RedactedColumns,
             PiiColumns = stg.Target.PiiColumns,
+            Names = stg.Target.Names,
         }, stg.Target);
+        Assert.Contains("stg", stg.Target.Names);
         Assert.Equal(["contact"], stg.Target.RedactedColumns);
         Assert.Empty(stg.Target.PiiColumns);
         Assert.Equal(["ssn"], view.Target!.PiiColumns);

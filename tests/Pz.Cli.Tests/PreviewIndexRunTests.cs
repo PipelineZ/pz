@@ -35,7 +35,8 @@ public sealed class PreviewIndexRunTests : IDisposable
 
         var (nodes, excluded) = await ReadIndex(PreviewFixture.LatestRunDir(_work));
 
-        Assert.Equal("out_customers:;src_files__customers:email;stg_customers:contact;v_customers:", nodes);
+        // A source load is indexed under its canonical name too.
+        Assert.Equal("files.customers:email;out_customers:;src_files__customers:email;stg_customers:contact;v_customers:", nodes);
         Assert.Contains("eph_customers:ephemeral", excluded, StringComparison.Ordinal);
         Assert.Contains(":check", excluded, StringComparison.Ordinal);
         Assert.Contains(":sink_write", excluded, StringComparison.Ordinal);
