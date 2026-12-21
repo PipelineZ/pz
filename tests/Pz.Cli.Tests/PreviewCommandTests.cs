@@ -130,6 +130,22 @@ public sealed class PreviewCommandTests : IDisposable
                 r => Assert.Equal("•••", r[3].GetString()));
         }
 
+        File.WriteAllText(Path.Combine(_work, "pipelines", "zz_broken.sql"), "select * from {{ ref('no_such_pipeline') }}\n");
+        var broken = Pz("preview", "stg_customers", "--run-dir", dotted, "--json");
+        Assert.Equal(ExitCodes.ConfigError, broken.Exit);
+        Assert.Equal("PZ0537", JsonDocument.Parse(broken.Stdout).RootElement.GetProperty("error").GetProperty("code").GetString());
+        Assert.DoesNotContain("--run-dir", broken.Stdout, StringComparison.Ordinal);
+    }
+
+    [SkippableFact]
+    public void A_run_directory_reached_through_a_symlink_still_belongs_to_its_project()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "creating a symlink needs a privilege Windows runners may not have");
+        var runDir = Path.Combine(_work, ".pz", "runs", RunOnce());
+        File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "stg_customers.yml"),
+            "pipeline: stg_customers\ncolumns:\n  - name: contact\n    redact: true\n  - name: note\n    redact: true\n" +
+            "checks:\n  - not_null: [id]\n");
+
         // Reached through a symlink, the run still belongs to the project; a project that does not compile refuses it.
         var link = Path.Combine(Path.GetTempPath(), "pz-preview-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateSymbolicLink(link, runDir);
