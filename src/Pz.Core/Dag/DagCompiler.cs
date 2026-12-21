@@ -869,12 +869,9 @@ public static partial class DagCompiler
         return coarse.Count == 0 ? compiled : compiled with { Warnings = [.. compiled.Warnings, .. coarse] };
     }
 
-    /// <summary>Which top-level key in an options bag CanonicalJson.Serialize could not hash -- walked
-    /// lazily, only once serializing the whole bag has already thrown, so the common case (nothing
-    /// unsupported) pays no extra cost. A bad value nested inside a key's own list/mapping still names
-    /// that top-level key, since Serialize(value) recurses into it and throws at the same depth.
-    /// Never returns the value itself (secret hygiene) -- only the key CanonicalJson.Serialize(options)
-    /// as a whole already proved is the problem.</summary>
+    /// <summary>Step 10a: a check with <c>blocks: sink</c> gates every SinkWrite downstream of the node it checks,
+    /// through any chain of pipelines (checks themselves are not followed): the check joins each such sink's
+    /// DependsOn, so a failed check skips the sink (status skipped, <c>blockedBy</c> set by the orchestrator).</summary>
     private static List<DagNode> BlockSinksOnChecks(List<DagNode> nodes)
     {
         var blocking = nodes.Where(n => n.Definition is CheckNodeDef { BlocksSinks: true }).ToList();
@@ -933,6 +930,12 @@ public static partial class DagCompiler
             : n)];
     }
 
+    /// <summary>Which top-level key in an options bag CanonicalJson.Serialize could not hash -- walked
+    /// lazily, only once serializing the whole bag has already thrown, so the common case (nothing
+    /// unsupported) pays no extra cost. A bad value nested inside a key's own list/mapping still names
+    /// that top-level key, since Serialize(value) recurses into it and throws at the same depth.
+    /// Never returns the value itself (secret hygiene) -- only the key CanonicalJson.Serialize(options)
+    /// as a whole already proved is the problem.</summary>
     private static string FindUnsupportedOptionKey(IReadOnlyDictionary<string, object?> options)
     {
         foreach (var (key, value) in options)
