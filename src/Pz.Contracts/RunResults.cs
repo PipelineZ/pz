@@ -59,6 +59,10 @@ public sealed record RunNodeResult
     /// <see cref="Name"/> or the run predates labels; show <see cref="DisplayName"/>.</summary>
     [JsonPropertyName("label")] public string? Label { get; init; }
     [JsonPropertyName("status")] public string Status { get; init; } = "";
+    /// <summary>A <c>severity: warn</c> check that found violations: what it found. The node succeeded.</summary>
+    [JsonPropertyName("warning")] public string? Warning { get; init; }
+    /// <summary>A sink write skipped because a blocking check failed: that check's canonical name.</summary>
+    [JsonPropertyName("blockedBy")] public string? BlockedBy { get; init; }
     [JsonPropertyName("provenance")] public string? Provenance { get; init; }
     [JsonPropertyName("rows")] public long Rows { get; init; }
 

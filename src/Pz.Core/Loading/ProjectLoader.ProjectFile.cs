@@ -303,7 +303,7 @@ public static partial class ProjectLoader
     }
 
     private static readonly string[] KnownEngineKeys =
-        ["threads", "duckdb", "force_universal", "batch_bytes", "check_samples", "breaker", "node_timeout"];
+        ["threads", "duckdb", "force_universal", "batch_bytes", "check_samples", "check_blocks", "breaker", "node_timeout"];
     private static readonly string[] KnownDuckDbKeys = ["memory_limit", "threads", "temp_directory"];
 
     private static EngineConfig ParseEngineConfig(Dictionary<string, object?> engineYaml, string relativePath,
@@ -385,7 +385,25 @@ public static partial class ProjectLoader
             }
         }
 
-        return new EngineConfig(threads, duckDb, forceUniversal, batchBytes, checkSamples, breaker, nodeTimeout);
+        var checkBlocks = CheckSeverity.BlocksNone;
+        if (engineYaml.TryGetValue("check_blocks", out var blocksRaw) && blocksRaw is not (null or ""))
+        {
+            if (blocksRaw is CheckSeverity.BlocksSink or CheckSeverity.BlocksNone)
+            {
+                checkBlocks = (string)blocksRaw;
+            }
+            else
+            {
+                errors.Add(new PzError(PzErrorCode.InvalidEngineConfig,
+                    $"{relativePath}: engine.check_blocks must be sink or none (got '{blocksRaw}').",
+                    relativePath, null, "check_blocks: sink"));
+            }
+        }
+
+        return new EngineConfig(threads, duckDb, forceUniversal, batchBytes, checkSamples, breaker, nodeTimeout)
+        {
+            CheckBlocks = checkBlocks,
+        };
     }
 
     private const int MinBatchBytes = 1024 * 1024;

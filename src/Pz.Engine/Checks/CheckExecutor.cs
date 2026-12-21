@@ -23,6 +23,16 @@ public sealed class CheckExecutor : INodeExecutor
 {
     public async Task<NodeResult> ExecuteAsync(DagNode node, RunContext ctx, CancellationToken ct)
     {
+        var result = await ExecuteCheckAsync(node, ctx, ct).ConfigureAwait(false);
+        // severity: warn -- violations are reported, the node succeeds. A check that could not run at all (a
+        // malformed custom_sql throws, never reaching here) still fails.
+        return result is { Status: NodeStatus.Failed, Error: { } error } && ((CheckNodeDef)node.Definition).Warn
+            ? result with { Status = NodeStatus.Success, Error = null, Warning = error.Message }
+            : result;
+    }
+
+    private static async Task<NodeResult> ExecuteCheckAsync(DagNode node, RunContext ctx, CancellationToken ct)
+    {
         var def = (CheckNodeDef)node.Definition;
         var check = def.Check;
         var relation = $"staging.{ArrowInterop.QuoteQualified(def.PipelineName)}";

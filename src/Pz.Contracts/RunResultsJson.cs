@@ -110,6 +110,8 @@ public static class RunResultsJson
         json.WriteString("name", node.Name);
         if (node.Label is { } label && label != node.Name) { json.WriteString("label", label); }
         json.WriteString("status", node.Status);
+        if (node.Warning is { } warning) { json.WriteString("warning", warning); }
+        if (node.BlockedBy is { } blockedBy) { json.WriteString("blockedBy", blockedBy); }
         if (node.Provenance is { } provenance) { json.WriteString("provenance", provenance); }
         json.WriteNumber("rows", node.Rows);
         json.WriteNumber("durationMs", node.DurationMs);

@@ -38,6 +38,8 @@
         "name": { "type": "string" },
         "label": { "type": "string", "description": "The node's canonical name (raw.orders, orders:not_null(id)); absent when it equals name or the run predates labels." },
         "status": { "enum": ["success", "failed", "skipped"] },
+        "warning": { "type": "string", "description": "A severity: warn check that found violations: what it found. The node succeeded." },
+        "blockedBy": { "type": "string", "description": "A sink write skipped because a blocking check (blocks: sink) failed: that check's canonical name." },
         "provenance": { "enum": ["reused", "carried_forward"] },
         "rows": { "type": "integer" },
         "durationMs": { "type": "integer" },

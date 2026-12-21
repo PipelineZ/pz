@@ -102,6 +102,15 @@ public sealed record NodeResult(NodeId Id, NodeKind Kind, string Name, NodeStatu
     /// outside a dispatch.</summary>
     public string? Label { get; init; }
 
+    /// <summary>A <c>severity: warn</c> check that found violations: what it found (the message a failing check would
+    /// carry). The node itself succeeded. Written as <c>warning</c> to run_results.json and node_completed; null
+    /// otherwise.</summary>
+    public string? Warning { get; init; }
+
+    /// <summary>A sink write skipped because a blocking check (<c>blocks: sink</c>) failed: that check's canonical
+    /// name. Written as <c>blockedBy</c> to run_results.json and node_completed; null otherwise.</summary>
+    public string? BlockedBy { get; init; }
+
     public static NodeResult Skipped(DagNode node) =>
         new(node.Id, node.Kind, node.Name, NodeStatus.Skipped, 0, TimeSpan.Zero, null);
 

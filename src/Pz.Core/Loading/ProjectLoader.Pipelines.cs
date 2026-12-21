@@ -302,12 +302,51 @@ public static partial class ProjectLoader
         }
 
         var sampleValues = checkValueDict is not null ? TryGetBool(checkValueDict, "sample_values") : null;
+        // severity/blocks are reserved like sample_values: stripped from Options, so they never reach a check type's
+        // option validation or the NodeId (adding `severity: warn` to a check keeps its id and its history).
         var options = checkValueDict is not null
-            ? checkValueDict.Where(kv => kv.Key is not ("column" or "columns" or "sample_values"))
+            ? checkValueDict.Where(kv => kv.Key is not ("column" or "columns" or "sample_values" or "severity" or "blocks"))
                 .ToDictionary(kv => kv.Key, kv => kv.Value)
             : new Dictionary<string, object?>();
 
-        return new CheckDef(checkType, columns, options, sampleValues);
+        var severity = CheckSeverity.Error;
+        string? blocks = null;
+        if (checkValueDict is not null && checkValueDict.TryGetValue("severity", out var severityRaw))
+        {
+            if (severityRaw is CheckSeverity.Error or CheckSeverity.Warn)
+            {
+                severity = (string)severityRaw;
+            }
+            else
+            {
+                errors.Add(new PzError(PzErrorCode.InvalidCheck,
+                    $"pipeline '{pipelineName}': {checkType} check 'severity' must be error or warn (got '{severityRaw}').",
+                    relativePath, null, "severity: warn"));
+            }
+        }
+
+        if (checkValueDict is not null && checkValueDict.TryGetValue("blocks", out var blocksRaw))
+        {
+            if (blocksRaw is CheckSeverity.BlocksSink or CheckSeverity.BlocksNone)
+            {
+                blocks = (string)blocksRaw;
+            }
+            else
+            {
+                errors.Add(new PzError(PzErrorCode.InvalidCheck,
+                    $"pipeline '{pipelineName}': {checkType} check 'blocks' must be sink or none (got '{blocksRaw}').",
+                    relativePath, null, "blocks: sink"));
+            }
+        }
+
+        if (severity == CheckSeverity.Warn && blocks == CheckSeverity.BlocksSink)
+        {
+            errors.Add(new PzError(PzErrorCode.InvalidCheck,
+                $"pipeline '{pipelineName}': a {checkType} check with severity: warn cannot block sinks.",
+                relativePath, null, "drop `blocks: sink`, or make the check `severity: error`"));
+        }
+
+        return new CheckDef(checkType, columns, options, sampleValues) { Severity = severity, Blocks = blocks };
     }
 
     private const string SidecarColumnsHint =

@@ -71,4 +71,13 @@ public sealed record CdcOrigin(string Source, string Dataset);
 /// resolved <c>perCheckOverride ?? projectDefault ?? true</c> opt-out flag -- a *runtime execution*
 /// flag consumed only by <see cref="Pz.Engine.Checks.CheckExecutor"/>, deliberately excluded from that
 /// canonical-hash input so toggling it never changes a NodeId or golden compile output.</summary>
-public sealed record CheckNodeDef(string PipelineName, CheckDef Check, bool SampleValues = true);
+public sealed record CheckNodeDef(string PipelineName, CheckDef Check, bool SampleValues = true)
+{
+    /// <summary><c>severity: warn</c>: violations are reported on a check that succeeds.</summary>
+    public bool Warn { get; init; }
+
+    /// <summary>The resolved <c>blocks: sink</c> (the check's own, else <c>engine.check_blocks</c>, for an error-severity
+    /// check only): every sink write downstream of the checked pipeline depends on this check, so a failing check
+    /// skips them. Not part of any NodeId.</summary>
+    public bool BlocksSinks { get; init; }
+}

@@ -135,6 +135,16 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
         }
 
         writer.WriteString("status", NodeResultJson.StatusName(node.Status));
+        // A warn check's findings on a node that succeeded, and the blocking check that held a sink back.
+        if (node.Warning is { } warning)
+        {
+            writer.WriteString("warning", warning);
+        }
+
+        if (node.BlockedBy is { } blockedBy)
+        {
+            writer.WriteString("blockedBy", blockedBy);
+        }
 
         // Omitted entirely when null, so a normally-executed node writes no `provenance` key.
         if (NodeResultJson.ProvenanceName(node.Provenance) is { } provenance)

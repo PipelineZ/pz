@@ -215,6 +215,8 @@ and recorded into this retry's results) even though such nodes lie outside the e
 | `name` | string | Node name. |
 | `label` | string | Optional (append-only addition). The node's canonical name, as on `node_started`; absent when it equals `name`. |
 | `status` | string | `success` \| `failed` \| `skipped`. |
+| `warning` | string | Optional (append-only addition). A `severity: warn` check that found violations: what it found, the message a failing check would carry. The node's `status` is `success`. Show it as a warning. |
+| `blockedBy` | string | Optional (append-only addition). A `SinkWrite` with `status: skipped` because a blocking check (`blocks: sink`) failed: that check's canonical name. |
 | `rows` | number | Rows moved by this node. |
 | `durationMs` | number | Wall-clock duration of this node, in milliseconds. |
 | `errorCode` | string \| null | `PZ####` error code, present only when `status` is `failed`. |

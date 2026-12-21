@@ -744,8 +744,14 @@ public static partial class DagCompiler
                 // -> true. Deliberately not part of `canonical` above -- a runtime execution flag, not
                 // compile output.
                 var sampleValues = check.SampleValues ?? project.Engine.CheckSamples;
+                var warn = check.Severity == CheckSeverity.Warn;
                 nodes.Add(new DagNode(id, NodeKind.Check, name, [pipelineNodeIds[pipeline.Name]], null,
-                    new CheckNodeDef(pipeline.Name, check, sampleValues))
+                    new CheckNodeDef(pipeline.Name, check, sampleValues)
+                    {
+                        Warn = warn,
+                        // A warn check never blocks: a project default of `sink` applies to error checks only.
+                        BlocksSinks = !warn && (check.Blocks ?? project.Engine.CheckBlocks) == CheckSeverity.BlocksSink,
+                    })
                 {
                     Label = label,
                 });
@@ -815,6 +821,11 @@ public static partial class DagCompiler
             throw new PzValidationException(sinkOptionErrors);
         }
 
+        // 10a. Blocking checks: every sink write downstream of a blocking check's pipeline (its own sinks and the sinks
+        //      of every pipeline that ref()s it, transitively) depends on the check, so a failing check skips them.
+        //      Added after every NodeId is computed: an edge never changes an id.
+        nodes = BlockSinksOnChecks(nodes);
+
         // 10b. The (read x write) pairing matrices over the finished node list; see CheckDeliveryMatrices.
         CheckDeliveryMatrices(nodes, (sink, output) => project.Pipelines
             .OrderBy(p => p.Name, StringComparer.Ordinal)
@@ -864,6 +875,64 @@ public static partial class DagCompiler
     /// that top-level key, since Serialize(value) recurses into it and throws at the same depth.
     /// Never returns the value itself (secret hygiene) -- only the key CanonicalJson.Serialize(options)
     /// as a whole already proved is the problem.</summary>
+    private static List<DagNode> BlockSinksOnChecks(List<DagNode> nodes)
+    {
+        var blocking = nodes.Where(n => n.Definition is CheckNodeDef { BlocksSinks: true }).ToList();
+        if (blocking.Count == 0)
+        {
+            return nodes;
+        }
+
+        var children = new Dictionary<NodeId, List<DagNode>>();
+        foreach (var node in nodes.Where(n => n.Kind != NodeKind.Check))
+        {
+            foreach (var parent in node.DependsOn)
+            {
+                if (!children.TryGetValue(parent, out var list))
+                {
+                    children[parent] = list = [];
+                }
+
+                list.Add(node);
+            }
+        }
+
+        var gatesBySink = new Dictionary<NodeId, List<NodeId>>();
+        foreach (var check in blocking)
+        {
+            var seen = new HashSet<NodeId>();
+            var queue = new Queue<NodeId>(check.DependsOn);
+            while (queue.Count > 0)
+            {
+                foreach (var child in children.GetValueOrDefault(queue.Dequeue()) ?? [])
+                {
+                    if (!seen.Add(child.Id))
+                    {
+                        continue;
+                    }
+
+                    if (child.Kind == NodeKind.SinkWrite)
+                    {
+                        if (!gatesBySink.TryGetValue(child.Id, out var gates))
+                        {
+                            gatesBySink[child.Id] = gates = [];
+                        }
+
+                        gates.Add(check.Id);
+                    }
+                    else
+                    {
+                        queue.Enqueue(child.Id);
+                    }
+                }
+            }
+        }
+
+        return [.. nodes.Select(n => gatesBySink.TryGetValue(n.Id, out var gates)
+            ? n with { DependsOn = [.. n.DependsOn, .. gates.Where(g => !n.DependsOn.Contains(g))] }
+            : n)];
+    }
+
     private static string FindUnsupportedOptionKey(IReadOnlyDictionary<string, object?> options)
     {
         foreach (var (key, value) in options)
