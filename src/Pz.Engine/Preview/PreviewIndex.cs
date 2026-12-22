@@ -219,6 +219,19 @@ public static class PreviewIndex
         return [.. json.RootElement.EnumerateArray().Select(n => n.GetString()!)];
     }
 
+    /// <summary>Every column name the run marked on any node it indexed: redacted for everyone, plus pii for an AI actor.
+    /// A marked column can pass through a node that does not mark it again, so a preview masks the whole set.</summary>
+    public static async Task<IReadOnlyList<string>> RunMarksAsync(IDuckSession duck, ActorKind actor, CancellationToken ct)
+    {
+        var pii = actor == ActorKind.Ai && await HasColumnAsync(duck, "pii_columns", ct).ConfigureAwait(false);
+        var names = await duck.ScalarAsync<string>(
+            "select coalesce(to_json(list(distinct c))::varchar, '[]') from (" +
+            $"select unnest(redacted_columns) as c from {NodesTable}" +
+            (pii ? $" union all select unnest(pii_columns) as c from {NodesTable}" : "") + ")", ct).ConfigureAwait(false);
+        using var json = JsonDocument.Parse(names);
+        return [.. json.RootElement.EnumerateArray().Select(n => n.GetString()!)];
+    }
+
     /// <summary>The <c>node.column</c> names of the run's staged nodes that <paramref name="hide"/> hides; null when the
     /// file carries no index (an older pz), so the caller cannot tell.</summary>
     public static async Task<IReadOnlyList<string>?> HiddenColumnsAsync(

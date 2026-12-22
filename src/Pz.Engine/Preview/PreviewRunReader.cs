@@ -125,8 +125,11 @@ public static partial class PreviewRunReader
             {
                 // A hide rule is judged against every name of the relation (internal, canonical, each label) plus the
                 // name the caller typed: whichever name a rule was written against, the column stays hidden.
+                // Masked by every column the run marked on any node (a marked column can pass through this one
+                // unmarked) and by what the project marks now.
+                var runMarks = await PreviewIndex.RunMarksAsync(duck, actor, ct).ConfigureAwait(false);
                 var (columns, rows) = await PreviewSampler
-                    .SampleAsync(duck, relation, [.. target.MaskedFor(actor), .. currentMarks ?? []], limit, ct, hide, [.. target.PolicyNames, node])
+                    .SampleAsync(duck, relation, [.. target.MaskedFor(actor), .. runMarks, .. currentMarks ?? []], limit, ct, hide, [.. target.PolicyNames, node])
                     .ConfigureAwait(false);
                 var total = await duck.ScalarAsync<long>($"select count(*) from {relation}", ct)
                     .ConfigureAwait(false);

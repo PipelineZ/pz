@@ -221,6 +221,70 @@ public sealed class PreviewCommandTests : IDisposable
         }
     }
 
+    private void MarkNotePii(string extra = "") => File.WriteAllText(
+        Path.Combine(_work, "pipelines", "configs", "stg_customers.yml"),
+        "pipeline: stg_customers\ncolumns:\n  - name: contact\n    redact: true\n  - name: note\n    pii: true\n" +
+        "checks:\n  - not_null: [id]\n" + extra);
+
+    [Fact]
+    public void Validate_reads_unsaved_buffers_with_overlay_and_writes_nothing()
+    {
+        string Overlay(string sql)
+        {
+            var file = Path.Combine(_work, "..", Guid.NewGuid().ToString("N") + ".json");
+            File.WriteAllText(file, JsonSerializer.Serialize(new
+            {
+                files = new[] { new { path = "pipelines/v_customers.sql", content = sql } },
+            }));
+            return file;
+        }
+
+        var clean = Pz("validate", "--project", _work, "--json", "--overlay", Overlay("select id, note from {{ ref('stg_customers') }}\n"));
+        var broken = Pz("validate", "--project", _work, "--json", "--overlay", Overlay("select id from {{ ref('no_such_pipeline') }}\n"));
+
+        Assert.Equal(ExitCodes.Ok, clean.Exit);
+        Assert.NotEqual(ExitCodes.Ok, broken.Exit);
+        Assert.Contains("no_such_pipeline", broken.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("PZ0619", clean.Stdout + broken.Stdout, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(_work, ".pz", "target", "schemas.json")));
+    }
+
+    [Fact]
+    public void Pz_profile_withholds_pii_from_an_agent()
+    {
+        MarkNotePii("profile: full\n");
+        RunOnce();
+
+        static JsonElement Note(string stdout) => JsonDocument.Parse(stdout).RootElement.GetProperty("profile")
+            .GetProperty("columns").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "note");
+        var human = Pz("profile", "latest", "stg_customers", "--project", _work, "--json");
+        var agent = Pz("profile", "latest", "stg_customers", "--project", _work, "--json", "--actor", "agent");
+
+        Assert.Equal(ExitCodes.Ok, human.Exit);
+        Assert.Equal(ExitCodes.Ok, agent.Exit);
+        static bool Has(JsonElement c, string field) =>
+            c.TryGetProperty(field, out var v) && v.ValueKind is not JsonValueKind.Null;
+        Assert.False(Has(Note(human.Stdout), "withheld"));
+        Assert.True(Has(Note(human.Stdout), "max"));
+        Assert.True(Has(Note(agent.Stdout), "withheld"));
+        Assert.False(Has(Note(agent.Stdout), "max"));
+    }
+
+    [Fact]
+    public void Pz_staging_query_refuses_an_agent_before_any_sql_while_a_column_is_marked()
+    {
+        var runId = RunOnce();
+
+        var human = Pz("staging", "query", "--run", runId, "--sql", "select note from staging.stg_customers",
+            "--project", _work, "--json");
+        var agent = Pz("staging", "query", "--run", runId, "--sql", "select cast(note || 'x' as integer) from staging.stg_customers",
+            "--project", _work, "--json", "--actor", "agent");
+
+        Assert.Equal(ExitCodes.Ok, human.Exit);
+        Assert.Equal(ExitCodes.ConfigError, agent.Exit);
+        Assert.Equal("PZ0612", JsonDocument.Parse(agent.Stdout).RootElement.GetProperty("error").GetProperty("code").GetString());
+    }
+
     [Fact]
     public void Source_node_redacts_its_contract_marks()
     {
@@ -272,6 +336,8 @@ public sealed class PreviewCommandTests : IDisposable
             var root = JsonDocument.Parse(stdout).RootElement;
             Assert.Equal(JsonValueKind.Null, root.GetProperty("runId").ValueKind);
             Assert.Equal(50, root.GetProperty("rows").GetArrayLength());
+            // The source marks email: the run's index carries that mark, so it stays masked where it passes through.
+            Assert.All(root.GetProperty("rows").EnumerateArray(), r => Assert.Equal("•••", r[1].GetString()));
         }
         finally
         {

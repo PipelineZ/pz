@@ -43,10 +43,11 @@ internal static class ProfileCommand
             command.Options.Add(option);
         }
 
-        command.SetAction((parseResult, ct) => ExecuteAsync(
+        PolicyArgs.AddTo(command);
+        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => ExecuteAsync(
             parseResult.GetValue(runArgument)!, parseResult.GetValue(targetArgument)!, parseResult.GetValue(historyOption),
             parseResult.GetValue(jsonOption), parseResult.GetValue(recomputeOption),
-            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(), ct));
+            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(), ct)));
         return command;
     }
 
@@ -72,7 +73,7 @@ internal static class ProfileCommand
 
         // policy.yml's hide_columns apply to a profile as to a preview: a hidden column's min, max and top values stay out.
         var host = new PzHost();
-        var policy = host.ResolvePolicy(projectDir, null, null);
+        var policy = host.ResolvePolicy(projectDir, PolicyArgs.EnvValue, PolicyArgs.ActorValue);
         if (!policy.Ok)
         {
             if (json)
@@ -84,7 +85,11 @@ internal static class ProfileCommand
             return ExitCodes.ConfigError;
         }
 
-        var (marks, nodes) = await host.CurrentMarksAsync(projectDir, Pz.Engine.Preview.ActorKind.Human).ConfigureAwait(false);
+        // Masked for the actor the policy resolved (PZ_ACTOR=agent): an agent sees no pii values.
+        var actor = policy.Value!.Actor == Pz.Core.Policy.PolicyActor.Agent
+            ? Pz.Engine.Preview.ActorKind.Ai
+            : Pz.Engine.Preview.ActorKind.Human;
+        var (marks, nodes) = await host.CurrentMarksAsync(projectDir, actor).ConfigureAwait(false);
         var result = await host.ReadProfileAsync(backends.Artifacts,
             new ProfileQuery(run, node, column, history, recompute,
                 RunDir: run == "latest" ? LatestRunDir(backends.Artifacts, projectDir) : Path.Combine(projectDir, ".pz", "runs", run))
@@ -95,7 +100,7 @@ internal static class ProfileCommand
                 Withhold = marks,
                 CountsOnly = marks is null,
                 CurrentNodes = nodes,
-                RecordedMarksFor = Pz.Engine.Preview.ActorKind.Human,
+                RecordedMarksFor = actor,
             },
             ct);
         if (result.Value is not { } report)
