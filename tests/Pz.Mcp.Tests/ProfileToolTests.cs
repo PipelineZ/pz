@@ -166,15 +166,17 @@ public class ProfileToolTests
     public async Task A_node_no_longer_in_the_project_is_answered_with_counts_only()
     {
         using var p = new TempProject();
-        p.WritePipeline("extra", "select id, amount from {{ source('raw', 'orders') }}\n");
+        p.WritePipeline("extra", "select id, amount from {{ ref('stg_orders') }}\n");
         Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
         File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "extra.yml"), "pipeline: extra\nprofile: full\n");
-        var run = JsonDocument.Parse(await ExecutionTools.RunAsync(p.Dir, ["extra"], false, false, Services(), CancellationToken.None));
-        Assert.Equal("success", run.RootElement.GetProperty("result").GetProperty("status").GetString());
+        var runJson = await ExecutionTools.RunAsync(p.Dir, ["orders_out", "extra"], false, false, Services(), CancellationToken.None);
+        Assert.True(JsonDocument.Parse(runJson).RootElement.TryGetProperty("result", out var run), runJson);
+        Assert.Equal("success", run.GetProperty("status").GetString());
         File.Delete(Path.Combine(p.Dir, "pipelines", "extra.sql"));
         File.Delete(Path.Combine(p.Dir, "pipelines", "configs", "extra.yml"));
 
-        var result = JsonDocument.Parse(await Profile(p, "extra")).RootElement.GetProperty("result");
+        var json = await Profile(p, "extra");
+        Assert.True(JsonDocument.Parse(json).RootElement.TryGetProperty("result", out var result), json);
 
         Assert.True(result.GetProperty("counts_only").GetBoolean());
     }

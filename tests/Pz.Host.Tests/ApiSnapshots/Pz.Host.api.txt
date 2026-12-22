@@ -402,9 +402,12 @@ sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy
   System.Boolean Equals(Pz.Host.ProfileQuery other)
   System.Void Deconstruct(ref System.String Run, ref System.String Node, ref System.String Column, ref System.Int32 History, ref System.Boolean Recompute, ref System.String RunDir, ref System.Boolean CountsOnlyWhenRedacted)
   ctor(System.String Run, System.String Node, System.String Column = null, System.Int32 History = 0, System.Boolean Recompute = false, System.String RunDir = null, System.Boolean CountsOnlyWhenRedacted = false)
+  property Pz.Engine.Preview.ActorKind? RecordedMarksFor { get; init; }
   property Pz.Host.Policy.PolicyScope Policy { get; init; }
+  property System.Boolean CountsOnly { get; init; }
   property System.Boolean CountsOnlyWhenRedacted { get; init; }
   property System.Boolean Recompute { get; init; }
+  property System.Collections.Generic.IReadOnlyCollection<System.String> CurrentNodes { get; init; }
   property System.Collections.Generic.IReadOnlyCollection<System.String> Withhold { get; init; }
   property System.Int32 History { get; init; }
   property System.String Column { get; init; }
@@ -444,6 +447,7 @@ sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy
   property System.String ProjectDir { get; }
   static Pz.Core.Model.PzProject AnchorTo(Pz.Core.Model.PzProject project, System.String projectDir)
   static System.Collections.Generic.Dictionary<System.String, System.String> SnapshotEnvironment()
+  static field System.String OverlayConnectorNotice
 [Experimental] sealed class Pz.Host.PzHost
   Pz.Contracts.Diagnostic CheckDocsCoverage(Pz.Host.DocsCoverage coverage, System.Double minPercent)
   Pz.Host.DocsOutput RenderDocs(Pz.Contracts.Manifest manifest, Pz.Host.DocsOptions options = null)
@@ -462,7 +466,7 @@ sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy
   Pz.Host.StateStores OpenState(Pz.Core.Model.StateConfig state, System.String projectName, System.Collections.Generic.IReadOnlyList<Pz.Core.Model.ConnectionDef> connections, System.String projectDir, System.String runId = null, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.Manifest>> AnalyzeAsync(System.String projectDir, Pz.Host.AnalyzeOptions options = null, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewFreshAsync(Pz.Host.PreviewFreshRequest request, System.Threading.CancellationToken ct)
-  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, Pz.Engine.Preview.ActorKind actor, System.Threading.CancellationToken ct, Pz.Host.Policy.PolicyScope policy = null)
+  System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, Pz.Engine.Preview.ActorKind actor, System.Threading.CancellationToken ct, Pz.Host.Policy.PolicyScope policy = null, System.Collections.Generic.IReadOnlyCollection<System.String> currentMarks = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.PreviewResult>> PreviewRunAsync(System.String runDir, System.String runId, System.String node, System.Int32 limit, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Contracts.ProfileReport>> ReadProfileAsync(Pz.Engine.Artifacts.IRunArtifactStore store, Pz.Host.ProfileQuery query, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.HostResult<Pz.Engine.Staging.StagingQueryResult>> QueryStagingAsync(System.String runDir, System.String runId, System.String sql, System.Int32 limit, System.Boolean refuseRedactedRuns, Pz.Engine.Preview.ActorKind actor, System.Threading.CancellationToken ct, Pz.Host.Policy.PolicyScope policy = null)
@@ -474,6 +478,7 @@ sealed class Pz.Host.Policy.StatePolicy.Check : System.IEquatable<Pz.Host.Policy
   System.Threading.Tasks.Task<Pz.Host.HostResult<System.Byte[]>> RunMetadataAsync(System.String projectDir, System.String runId = null, System.Threading.CancellationToken ct = null)
   System.Threading.Tasks.Task<Pz.Host.HostResult<System.Collections.Generic.IReadOnlyList<Pz.Contracts.ConnectorListing>>> ListConnectorsAsync(System.String projectDir, System.String varsJson, System.Action<Pz.Host.HostMessage> onMessage, System.Threading.CancellationToken ct)
   System.Threading.Tasks.Task<Pz.Host.RegistryLease> OpenRegistryAsync(Pz.Core.Model.PzProject project, System.String projectDir, Pz.Host.RegistryOptions options, System.Threading.CancellationToken ct)
+  System.Threading.Tasks.Task<System.ValueTuple<System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>>> CurrentMarksAsync(System.String projectDir, Pz.Engine.Preview.ActorKind actor)
   ctor(Pz.Host.HostOptions options = null)
   static Pz.Core.Validation.PzError UnknownCode(System.String code)
   static Pz.Host.ExplainResult Explain(System.String code, System.Boolean all)

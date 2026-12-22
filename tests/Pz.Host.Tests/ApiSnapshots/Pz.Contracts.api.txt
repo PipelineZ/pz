@@ -648,6 +648,8 @@ sealed class Pz.Contracts.NodeProfile : System.IEquatable<Pz.Contracts.NodeProfi
   property System.Boolean? Sampled { get; init; }
   property System.Collections.Generic.Dictionary<System.String, System.Text.Json.JsonElement> Extra { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Contracts.NodeProfileColumn> Columns { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Marked { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> MarkedRedacted { get; init; }
   property System.Int64 DurationMs { get; init; }
   property System.Int64? RowCount { get; init; }
   property System.String Mode { get; init; }
