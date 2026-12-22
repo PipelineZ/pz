@@ -11,7 +11,7 @@
 
   <ItemGroup>
     <PackageReference Include="Scriban" Version="7.2.5" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
 </Project>
