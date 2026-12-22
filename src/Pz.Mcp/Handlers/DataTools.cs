@@ -237,21 +237,9 @@ internal static partial class DataTools
             // declared at a source() call site, which only the compiled DAG carries; a project that does not compile
             // right now shows counts only.
             var (pii, currentNodes) = CompiledMarks(pz, projectDir);
-            IReadOnlyCollection<string> withhold =
-            [
-                .. project.Pipelines.SelectMany(p => p.ColumnIntents.Where(c => c.Pii).Select(c => c.Name)),
-                .. project.Connections.SelectMany(c => c.Datasets.SelectMany(d => Pz.Core.Model.IntentRules.PiiColumns(c, d))),
-                .. pii ?? [],
-            ];
             var report = await pz.ReadProfileAsync(store,
-                new ProfileQuery(runId ?? "latest", node, column, history ?? 0, CountsOnlyWhenRedacted: true)
-                {
-                    Policy = AgentPolicy(projectDir, pz),
-                    Withhold = withhold,
-                    CountsOnly = pii is null,
-                    RecordedMarksFor = Pz.Engine.Preview.ActorKind.Ai,
-                    CurrentNodes = currentNodes,
-                }, ct)
+                ProfileQuery.For(runId ?? "latest", node, column, history ?? 0, Pz.Engine.Preview.ActorKind.Ai,
+                    AgentPolicy(projectDir, pz), pii, currentNodes), ct)
                 .ConfigureAwait(false);
             if (report.Value is not { } value)
             {

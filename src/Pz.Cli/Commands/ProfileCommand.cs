@@ -91,17 +91,8 @@ internal static class ProfileCommand
             : Pz.Engine.Preview.ActorKind.Human;
         var (marks, nodes) = await host.CurrentMarksAsync(projectDir, actor).ConfigureAwait(false);
         var result = await host.ReadProfileAsync(backends.Artifacts,
-            new ProfileQuery(run, node, column, history, recompute,
-                RunDir: run == "latest" ? LatestRunDir(backends.Artifacts, projectDir) : Path.Combine(projectDir, ".pz", "runs", run))
-            {
-                Policy = policy.Value,
-                // A column marked redact since the run is withheld too; a project that does not compile now, or a node
-                // no longer in it, is shown with counts only.
-                Withhold = marks,
-                CountsOnly = marks is null,
-                CurrentNodes = nodes,
-                RecordedMarksFor = actor,
-            },
+            ProfileQuery.For(run, node, column, history, actor, policy.Value, marks, nodes, recompute,
+                run == "latest" ? LatestRunDir(backends.Artifacts, projectDir) : Path.Combine(projectDir, ".pz", "runs", run)),
             ct);
         if (result.Value is not { } report)
         {

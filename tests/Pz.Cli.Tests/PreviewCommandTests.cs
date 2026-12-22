@@ -271,6 +271,25 @@ public sealed class PreviewCommandTests : IDisposable
     }
 
     [Fact]
+    public void Pz_profile_gives_an_agent_counts_only_when_a_renamed_copy_of_a_marked_column_carries_no_mark()
+    {
+        // contact is lower(email): the source marks email, nothing marks contact.
+        File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "stg_customers.yml"),
+            "pipeline: stg_customers\nprofile: full\n");
+        RunOnce();
+
+        static JsonElement Root(string stdout) => JsonDocument.Parse(stdout).RootElement;
+        static JsonElement Contact(string stdout) => Root(stdout).GetProperty("profile").GetProperty("columns")
+            .EnumerateArray().Single(c => c.GetProperty("name").GetString() == "contact");
+        var agent = Pz("profile", "latest", "stg_customers", "--project", _work, "--json", "--actor", "agent");
+
+        Assert.Equal(ExitCodes.Ok, agent.Exit);
+        Assert.True(Root(agent.Stdout).TryGetProperty("counts_only", out var countsOnly) && countsOnly.GetBoolean(), agent.Stdout);
+        Assert.False(Contact(agent.Stdout).TryGetProperty("max", out var max) && max.ValueKind is not JsonValueKind.Null);
+        Assert.DoesNotContain("@example.com", agent.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Pz_staging_query_refuses_an_agent_before_any_sql_while_a_column_is_marked()
     {
         var runId = RunOnce();

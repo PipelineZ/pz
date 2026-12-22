@@ -31,6 +31,25 @@ public sealed record ProfileQuery(string Run, string Node, string? Column = null
     /// <summary>The nodes (names and labels) of the project as it compiles now, or null to skip the check. A node the
     /// run recorded that is no longer in it is answered with counts only: its current marks are unknown.</summary>
     public IReadOnlyCollection<string>? CurrentNodes { get; init; }
+
+    /// <summary>The one way a reader asks for a profile (the CLI's <c>pz profile</c> and MCP's <c>pz_profile</c> both
+    /// use it, so their masking cannot drift): masked for <paramref name="actor"/> by the policy, by what the project
+    /// marks now (<paramref name="currentMarks"/>, null when it does not compile: counts only) and by what the run
+    /// recorded; a node no longer in <paramref name="currentNodes"/> is counts only; an AI actor gets counts only for
+    /// a run in which any profile withheld a column, since a renamed copy of a marked column carries no mark.</summary>
+    public static ProfileQuery For(string run, string node, string? column, int history,
+        Pz.Engine.Preview.ActorKind actor, Pz.Host.Policy.PolicyScope? policy,
+        IReadOnlyCollection<string>? currentMarks, IReadOnlyCollection<string>? currentNodes,
+        bool recompute = false, string? runDir = null) =>
+        new(run, node, column, history, recompute, runDir,
+            CountsOnlyWhenRedacted: actor == Pz.Engine.Preview.ActorKind.Ai)
+        {
+            Policy = policy,
+            Withhold = currentMarks,
+            CountsOnly = currentMarks is null,
+            RecordedMarksFor = actor,
+            CurrentNodes = currentNodes,
+        };
 }
 
 public sealed partial class PzHost
