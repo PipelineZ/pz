@@ -181,6 +181,29 @@ public class ProfileToolTests
         Assert.True(result.GetProperty("counts_only").GetBoolean());
     }
 
+    [Theory]
+    [InlineData("select id, amount, amount as spend from {{ ref('stg_orders') }}\n")]
+    [InlineData("select id, amount as spend from {{ ref('stg_orders') }}\n")]
+    public async Task A_renamed_copy_of_a_pii_column_is_answered_with_counts_only(string sql)
+    {
+        using var p = new TempProject();
+        Sidecar(p, "columns:\n  - name: amount\n    pii: true\n");
+        p.WritePipeline("spend", sql);
+        File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "spend.yml"), "pipeline: spend\nprofile: full\n");
+        var runJson = await ExecutionTools.RunAsync(p.Dir, ["orders_out", "spend"], false, false, Services(), CancellationToken.None);
+        Assert.True(JsonDocument.Parse(runJson).RootElement.TryGetProperty("result", out var run), runJson);
+        Assert.Equal("success", run.GetProperty("status").GetString());
+
+        var json = await Profile(p, "spend");
+        var result = JsonDocument.Parse(json).RootElement.GetProperty("result");
+
+        Assert.True(result.GetProperty("counts_only").GetBoolean(), json);
+        var spend = result.GetProperty("profile").GetProperty("columns").EnumerateArray()
+            .Single(c => c.GetProperty("name").GetString() == "spend");
+        Assert.False(spend.TryGetProperty("max", out var max) && max.ValueKind is not JsonValueKind.Null, json);
+        Assert.DoesNotContain("\"20\"", json, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_column_narrows_the_answer()
     {

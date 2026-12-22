@@ -35,8 +35,9 @@ public sealed record ProfileQuery(string Run, string Node, string? Column = null
     /// <summary>The one way a reader asks for a profile (the CLI's <c>pz profile</c> and MCP's <c>pz_profile</c> both
     /// use it, so their masking cannot drift): masked for <paramref name="actor"/> by the policy, by what the project
     /// marks now (<paramref name="currentMarks"/>, null when it does not compile: counts only) and by what the run
-    /// recorded; a node no longer in <paramref name="currentNodes"/> is counts only; an AI actor gets counts only for
-    /// a run in which any profile withheld a column, since a renamed copy of a marked column carries no mark.</summary>
+    /// recorded; a node no longer in <paramref name="currentNodes"/> is counts only; an AI actor gets counts only
+    /// while the project marks any column now, the run marked any, or the policy hides any: a renamed copy of a marked
+    /// column carries no mark.</summary>
     public static ProfileQuery For(string run, string node, string? column, int history,
         Pz.Engine.Preview.ActorKind actor, Pz.Host.Policy.PolicyScope? policy,
         IReadOnlyCollection<string>? currentMarks, IReadOnlyCollection<string>? currentNodes,
@@ -106,7 +107,13 @@ public sealed partial class PzHost
                 || (query.CurrentNodes is { } current
                     && !current.Contains(node.Name, StringComparer.Ordinal)
                     && !(node.Label is { } recordedLabel && current.Contains(recordedLabel, StringComparer.Ordinal)));
-            var countsOnly = query.CountsOnly || unknown || (query.CountsOnlyWhenRedacted
+            // An AI actor reads no cell value at all while anything is marked or hidden: a renamed copy of a marked
+            // column carries no mark and no withheld flag, so nothing finer is safe (the pz_staging_query rule).
+            var aiWhileMasking = query.RecordedMarksFor == Pz.Engine.Preview.ActorKind.Ai
+                && (query.Withhold is { Count: > 0 }
+                    || run.Nodes.Any(n => n.Profile?.Marked is { Count: > 0 })
+                    || Pz.Host.Policy.PolicyData.Hidden(query.Policy) is not null);
+            var countsOnly = query.CountsOnly || unknown || aiWhileMasking || (query.CountsOnlyWhenRedacted
                 && run.Nodes.Any(n => n.Profile is { } p && p.Columns.Any(c => c.Withheld is not null)));
             if (countsOnly)
             {
