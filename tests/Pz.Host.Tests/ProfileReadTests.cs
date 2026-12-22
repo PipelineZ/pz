@@ -77,9 +77,9 @@ public sealed class ProfileReadTests
 
         var report = (await Read(new ProfileQuery("latest", "stg") { RecordedMarksFor = actor, Withhold = [] }, run)).Value!;
 
-        Assert.False(report.CountsOnly);
+        // A human is shown pii and the unmarked columns; an AI actor gets counts only while the run marked anything.
+        Assert.Equal(actor == Pz.Engine.Preview.ActorKind.Ai, report.CountsOnly);
         Assert.Null(report.Profile.Columns.Single(c => c.Name == "email").Min);
-        // A human is shown pii; an AI actor is not.
         Assert.Equal(actor == Pz.Engine.Preview.ActorKind.Human, report.Profile.Columns.Single(c => c.Name == "city").Min is not null);
     }
 
