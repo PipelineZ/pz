@@ -531,7 +531,8 @@ be attempted.
    reads `run_results.json` and runs nothing; `history` adds the node's earlier runs and the change against the
    run before, which is how a drop in rows or a jump in nulls shows up. min, max, median and frequent values are
    withheld for a `redact: true` column, and a run in which any profile withheld a column is answered with
-   counts only.
+   counts only. Since pz 0.30.0 the answer is counts only whenever the project marks any column (`redact` or
+   `pii`, on any node), the run marked any, or the policy hides any.
 
    `--allow-data` is a capability of its own, independent of `--allow-run`: these tools put rows of your
    data into the agent's context and so into its model provider, and an operator may want an agent that
