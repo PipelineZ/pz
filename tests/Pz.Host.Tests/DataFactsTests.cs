@@ -59,11 +59,17 @@ public sealed class DataFactsTests : IDisposable
         return (result, events.ToString(), runResults, JsonDocument.Parse(runResults));
     }
 
-    private static JsonElement Node(JsonDocument doc, string kind, string? nameContains = null) =>
-        doc.RootElement.GetProperty("nodes").EnumerateArray()
-            .Single(n => n.GetProperty("kind").GetString() == kind
-                && (nameContains is null || (n.TryGetProperty("label", out var l) ? l.GetString()! : n.GetProperty("name").GetString()!)
-                    .Contains(nameContains, StringComparison.Ordinal)));
+    private static JsonElement Node(JsonDocument doc, string kind, string? nameContains = null)
+    {
+        var nodes = doc.RootElement.GetProperty("nodes").EnumerateArray().ToList();
+        static string Shown(JsonElement n) =>
+            n.TryGetProperty("label", out var l) ? l.GetString()! : n.GetProperty("name").GetString()!;
+        var matches = nodes.Where(n => n.GetProperty("kind").GetString() == kind
+            && (nameContains is null || Shown(n).Contains(nameContains, StringComparison.Ordinal))).ToList();
+        Assert.True(matches.Count == 1,
+            $"{kind} {nameContains}: {string.Join(", ", nodes.Select(n => $"{n.GetProperty("kind").GetString()} {Shown(n)}"))}");
+        return matches[0];
+    }
 
     [Fact]
     public async Task Every_check_type_reports_what_it_measured_with_its_bound_on_pass_and_on_fail()
@@ -102,7 +108,7 @@ public sealed class DataFactsTests : IDisposable
         Assert.Equal(1, accepted.GetProperty("observed").GetProperty("value").GetInt64());
         Assert.False(accepted.GetProperty("observed").GetProperty("passed").GetBoolean());
 
-        var custom = Node(doc, "Check", "custom_sql").GetProperty("observed");
+        var custom = Node(doc, "Check", "no_negative_ids").GetProperty("observed");
         Assert.Equal("violating_rows", custom.GetProperty("metric").GetString());
         Assert.Equal(0, custom.GetProperty("value").GetInt64());
         Assert.True(custom.GetProperty("passed").GetBoolean());
@@ -252,10 +258,10 @@ public sealed class DataFactsTests : IDisposable
         Assert.DoesNotContain("2026-12-22", runResults, StringComparison.Ordinal);
         Assert.DoesNotContain("2026-12-22", events, StringComparison.Ordinal);
 
-        // The store advanced from the in-memory candidate: a second run with no new rows loads nothing.
+        // The store advanced from the in-memory candidate: a second run with no new rows writes nothing.
         Assert.Contains("2026-12-22", File.ReadAllText(Path.Combine(dir, ".pz", "state", "watermarks.json")), StringComparison.Ordinal);
         var (_, _, _, second) = await RunAsync(dir);
-        Assert.Equal(0, Node(second, "SourceLoad").GetProperty("rows").GetInt64());
+        Assert.Equal(0, Node(second, "SinkWrite").GetProperty("rows").GetInt64());
     }
 
     [Fact]
@@ -277,7 +283,7 @@ public sealed class DataFactsTests : IDisposable
         var dir = Project("columns:\n  - { name: happened_at, event_time: true }\n");
         // A second pipeline that fails at run time, so the run has something to retry while the sink succeeded.
         File.WriteAllText(Path.Combine(dir, "pipelines", "boom.sql"),
-            "select cast(status as integer) as n from {{ source('raw', 'events') }}\n");
+            "select cast(status as integer) as n from {{ ref('events') }}\n");
         var (first, _, _, firstDoc) = await RunAsync(dir);
         Assert.Equal(RunExit.NodeFailures, first.Value!.Exit);
         Assert.Equal("2026-12-22T23:59:01.000000Z", Node(firstDoc, "SinkWrite").GetProperty("dataAsOf").GetProperty("max").GetString());

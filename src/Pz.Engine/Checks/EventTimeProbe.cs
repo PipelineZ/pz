@@ -57,7 +57,8 @@ internal static class EventTimeProbe
         var isDate = type == "DATE";
         var temporal = isDate || Timestamps.Contains(type);
         // A withheld or unusable column is counted only: max() is never selected.
-        var latestExpr = withheld || !temporal ? "null"
+        // A bare NULL is DuckDB's NULL type, which the string reader does not take: typed as varchar.
+        var latestExpr = withheld || !temporal ? "cast(null as varchar)"
             : isDate ? $"cast(max({column}) as varchar)"
             : type is "TIMESTAMP" or "TIMESTAMP WITH TIME ZONE" ? $"cast(epoch_us(max({column})) as varchar)"
             : $"cast(epoch_us(cast(max({column}) as timestamp)) as varchar)";
