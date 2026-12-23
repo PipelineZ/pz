@@ -52,7 +52,10 @@ internal static class PreviewFresh
             dag = DagCompiler.Compile(project, renderCtx, [], sqlAst);
         }
 
-        var target = dag.Nodes.FirstOrDefault(n => n.Name == node) ?? throw new PzValidationException([
+        // A project that reads and writes the same entity has a sink named like the source's label; preview means
+        // the rows, so the source load wins here.
+        var target = dag.Nodes.FirstOrDefault(n => n.Kind == NodeKind.SourceLoad && n.Label == node)
+            ?? NodeLabels.Find(dag.Nodes, node) ?? throw new PzValidationException([
             new PzError(PzErrorCode.SelectorNoMatch, $"no node named '{node}' in this project.", null, null,
                 "pick a node name from `pz ls`")]);
         if (target.Kind is NodeKind.Check or NodeKind.SinkWrite)
@@ -78,12 +81,7 @@ internal static class PreviewFresh
         }
 
         dag = ReadOnlyRun.AsSnapshots(dag);
-        var marks = target.Kind == NodeKind.SourceLoad
-            ? PreviewTarget.Mask(((SourceDatasetDef)target.Definition).Dataset.RedactedColumns,
-                IntentRules.PiiColumns(((SourceDatasetDef)target.Definition).Source,
-                    ((SourceDatasetDef)target.Definition).Dataset), actor)
-            : PreviewTarget.Mask(((PipelineDef)target.Definition).RedactedColumns,
-                [.. ((PipelineDef)target.Definition).ColumnIntents.Where(c => c.Pii).Select(c => c.Name)], actor);
+        var marks = PreviewTarget.MarksOf(target, actor);
 
         var tempRoot = Path.Combine(Path.GetTempPath(), "pz-preview", Guid.NewGuid().ToString("N"));
         try
@@ -129,8 +127,20 @@ internal static class PreviewFresh
                     $"node '{failed.Name}' failed.", null, null, null));
             }
 
+            // A hide rule is judged against every name of the node (internal, canonical, label) and the name typed.
+            var policyNames = new List<string> { target.Name, node };
+            if (target.Label is { } label)
+            {
+                policyNames.Add(label);
+            }
+
+            if (target.Definition is SourceDatasetDef sourceDef)
+            {
+                policyNames.Add(NodeLabels.ForSource(sourceDef.Source.Name, sourceDef.Dataset.Name));
+            }
+
             var (columns, rows) = await PreviewSampler.SampleAsync(
-                duck, $"staging.\"{target.Name}\"", marks, limit, ct, Pz.Host.Policy.PolicyData.Hidden(policy), target.Name);
+                duck, $"staging.\"{target.Name}\"", marks, limit, ct, Pz.Host.Policy.PolicyData.Hidden(policy), policyNames);
             return new PreviewResult(node, "fresh", null, columns, rows, TotalRows: null, limit, Sliced: true);
         }
         finally

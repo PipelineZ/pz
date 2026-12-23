@@ -36,6 +36,7 @@
         "id": { "type": "string" },
         "kind": { "enum": ["SourceLoad", "Pipeline", "Check", "SinkWrite"] },
         "name": { "type": "string" },
+        "label": { "type": "string", "description": "The node's canonical name (raw.orders, orders:not_null(id)); absent when it equals name or the run predates labels." },
         "status": { "enum": ["success", "failed", "skipped"] },
         "provenance": { "enum": ["reused", "carried_forward"] },
         "rows": { "type": "integer" },

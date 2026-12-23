@@ -108,6 +108,7 @@ public static class RunResultsJson
         json.WriteString("id", node.Id);
         json.WriteString("kind", node.Kind);
         json.WriteString("name", node.Name);
+        if (node.Label is { } label && label != node.Name) { json.WriteString("label", label); }
         json.WriteString("status", node.Status);
         if (node.Provenance is { } provenance) { json.WriteString("provenance", provenance); }
         json.WriteNumber("rows", node.Rows);

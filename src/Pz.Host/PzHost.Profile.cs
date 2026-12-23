@@ -32,7 +32,7 @@ public sealed partial class PzHost
             }
 
             var run = runs[index];
-            var node = run.Nodes.FirstOrDefault(n => n.Name == query.Node);
+            var node = Pz.Core.Dag.NodeLabels.FindRecorded(run.Nodes, query.Node, n => n.Name, n => n.Label);
             if (node is null)
             {
                 return Refused($"run '{run.RunId}' has no node named '{query.Node}'", "pick a node name from `pz ls`");
@@ -48,7 +48,7 @@ public sealed partial class PzHost
                         "read the recorded profile without --recompute");
                 }
 
-                profile = await ProfileRecompute.RunAsync(query.RunDir, query.Node, ct).ConfigureAwait(false);
+                profile = await ProfileRecompute.RunAsync(query.RunDir, node.Name, ct).ConfigureAwait(false);
             }
 
             if (profile is null)
@@ -66,7 +66,7 @@ public sealed partial class PzHost
             }
 
             var earlier = runs.Skip(index + 1)
-                .Select(r => (Run: r, Profile: r.Nodes.FirstOrDefault(n => n.Name == query.Node)?.Profile))
+                .Select(r => (Run: r, Profile: r.Nodes.FirstOrDefault(n => n.Id == node.Id || n.Name == node.Name)?.Profile))
                 .Where(x => x.Profile is not null)
                 .ToList();
             var delta = earlier.Count > 0 && !recomputed ? ProfileDelta.Compare(earlier[0].Profile, profile) : null;

@@ -82,6 +82,10 @@ public sealed record RunRequest
     /// Off, the report carries counts, schemas and checks only.</summary>
     public bool Samples { get; init; }
 
+    /// <summary>Who started the run: an AI actor (MCP) never sees <c>pii: true</c> values in the change report's
+    /// samples, as in every preview. Default human.</summary>
+    public Pz.Engine.Preview.ActorKind Actor { get; init; } = Pz.Engine.Preview.ActorKind.Human;
+
     /// <summary>The effects hash (<c>sha256:...</c>, from <c>pz plan --json</c>) a person approved. The run recomputes the
     /// effects of its selection before any source is read and is refused (PZ0625) when they differ; policy.yml
     /// approval strategies (PZ0623) are satisfied only by a matching hash. Null: no approval given.</summary>

@@ -64,7 +64,7 @@ internal static class LsCommand
             Console.WriteLine($"{"kind",-10} {"name",-40} {"tags"}");
             foreach (var node in rows)
             {
-                Console.WriteLine($"{KindName(node.Kind),-10} {node.Name,-40} {FormatTags(node)}");
+                Console.WriteLine($"{KindName(node.Kind),-10} {node.DisplayName,-40} {FormatTags(node)}");
             }
 
             return ExitCodes.Ok;

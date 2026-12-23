@@ -8,9 +8,11 @@ namespace Pz.Contracts;
 /// analysed) is a leaf upstream and has no consumers downstream through it.</summary>
 public static class LineageGraph
 {
-    /// <summary>The name a person uses for a node: <c>connection.entity</c> for a source or sink, else its name.</summary>
+    /// <summary>The name a person uses for a node: its <see cref="ManifestNode.Label"/>, else <c>connection.entity</c>
+    /// for a source or sink, else its name.</summary>
     public static string DisplayName(ManifestNode node) =>
-        node.Connection is { Length: > 0 } c && node.Entity is { Length: > 0 } e ? $"{c}.{e}" : node.Name;
+        node.Label is { Length: > 0 } label ? label
+        : node.Connection is { Length: > 0 } c && node.Entity is { Length: > 0 } e ? $"{c}.{e}" : node.Name;
 
     /// <summary>The nodes a reference can mean: matched by id, then by <see cref="ManifestNode.Name"/>, then by
     /// <see cref="DisplayName"/>. Several matches are ordered pipeline, source load, sink write.</summary>

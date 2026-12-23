@@ -99,6 +99,7 @@ public sealed class RunOrchestrator(INodeExecutor executor, RunContext ctx)
         var resultsOrdered = new List<NodeResult>();
         var terminal = new HashSet<NodeId>();
         var anyFailed = false;
+        var labels = dag.Nodes.ToDictionary(n => n.Id, n => n.DisplayName);
 
         var semaphore = new SemaphoreSlim(options.MaxConcurrency);
         var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -119,6 +120,11 @@ public sealed class RunOrchestrator(INodeExecutor executor, RunContext ctx)
 
         void RecordTerminal(NodeResult result)
         {
+            if (result.Label is null && labels.TryGetValue(result.Id, out var label))
+            {
+                result = result with { Label = label };
+            }
+
             bool recorded;
             lock (gate)
             {

@@ -14,8 +14,8 @@ public static class PreviewSampler
 
     public static Task<(IReadOnlyList<PreviewColumn> Columns, IReadOnlyList<IReadOnlyList<PreviewCell>> Rows)>
         SampleAsync(IDuckSession duck, string relation, IReadOnlyList<string> redacted, int limit, CancellationToken ct,
-            IReadOnlyList<string>? hide = null, string? node = null) =>
-        SampleFromAsync(duck, relation, redacted, limit, ct, hide, node);
+            IReadOnlyList<string>? hide = null, IReadOnlyCollection<string>? names = null) =>
+        SampleFromAsync(duck, relation, redacted, limit, ct, hide, names);
 
     /// <summary>The first <paramref name="limit"/> rows of a query, in its own order, cells formatted as
     /// <see cref="SampleAsync"/> formats them. The query is the inside of a subquery, so only a single
@@ -28,14 +28,14 @@ public static class PreviewSampler
 
     private static async Task<(IReadOnlyList<PreviewColumn> Columns, IReadOnlyList<IReadOnlyList<PreviewCell>> Rows)>
         SampleFromAsync(IDuckSession duck, string from, IReadOnlyList<string> redacted, int limit, CancellationToken ct,
-            IReadOnlyList<string>? hide = null, string? node = null)
+            IReadOnlyList<string>? hide = null, IReadOnlyCollection<string>? names = null)
     {
         var marks = redacted.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var described = await QueryStringsAsync(duck,
             $"select column_name, column_type from (describe select * from {from})", ct).ConfigureAwait(false);
         var columns = described
             .Select(r => new PreviewColumn(r[0]!, r[1]!,
-                marks.Contains(r[0]!) || (hide is { Count: > 0 } && node is not null && ColumnHiding.IsHidden(hide, node, r[0]!))))
+                marks.Contains(r[0]!) || (hide is { Count: > 0 } && names is { Count: > 0 } && ColumnHiding.IsHidden(hide, names, r[0]!))))
             .ToList();
 
         var select = string.Join(", ", columns.Select(c => c.Redacted

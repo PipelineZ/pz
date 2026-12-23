@@ -162,6 +162,7 @@ internal static class ExecutionTools
         stderr.CompileDone();
         var request = new RunRequest
         {
+            Actor = Pz.Engine.Preview.ActorKind.Ai,
             Mode = sandbox ? RunMode.Sandbox : RunMode.Run,
             Slice = slice,
             Compare = compare,
@@ -227,6 +228,7 @@ internal static class ExecutionTools
 
         var request = new RunRequest
         {
+            Actor = Pz.Engine.Preview.ActorKind.Ai,
             FullRefresh = fullRefresh,
             ApprovedPlan = approvedPlan,
             Retry = plan.Plan,

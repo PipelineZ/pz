@@ -45,6 +45,7 @@ internal static class EnvelopeJson
             json.WriteStartObject();
             json.WriteString("id", node.Id.Value);
             json.WriteString("name", node.Name);
+            json.WriteString("label", node.DisplayName);
             json.WriteString("kind", node.Kind.ToString());
             json.WriteStartArray("dependsOn");
             foreach (var dep in node.DependsOn)

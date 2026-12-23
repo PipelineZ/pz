@@ -22,6 +22,16 @@ public sealed record DagNode(NodeId Id, NodeKind Kind, string Name, IReadOnlyLis
     /// the file. False when pz rewrote it (a <c>watermark()</c> comparison, inlined ephemerals). Not part of the
     /// NodeId.</summary>
     public bool SqlIsVerbatimRender { get; init; }
+
+    /// <summary>The node's canonical name: what the author wrote, and what every verb that takes a node accepts
+    /// next to <see cref="Name"/>. A source load is <c>&lt;connection&gt;.&lt;entity&gt;</c>, a pipeline its name, a
+    /// sink write <c>&lt;connection&gt;.&lt;entity&gt;</c>, a check <c>&lt;pipeline&gt;:&lt;type&gt;(&lt;columns&gt;)</c> (a
+    /// <c>custom_sql</c> check <c>&lt;pipeline&gt;:&lt;name&gt;</c>). Null means "same as <see cref="Name"/>". Not part
+    /// of the NodeId: renaming how a node is shown invalidates no retry reuse and no watermark.</summary>
+    public string? Label { get; init; }
+
+    /// <summary><see cref="Label"/>, or <see cref="Name"/> when no label was set.</summary>
+    public string DisplayName => Label ?? Name;
 }
 
 /// <summary>Definition for SourceLoad. <see cref="Hints"/> is what the dataset's single reading

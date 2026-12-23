@@ -412,6 +412,7 @@ internal static partial class ManifestBuilder
                 _ => node.Kind.ToString().ToLowerInvariant(),
             },
             Name = node.Name,
+            Label = node.DisplayName,
             DependsOn = [.. node.DependsOn.Select(d => d.Value).OrderBy(v => v, StringComparer.Ordinal)],
             Tags = node.Definition is PipelineDef p ? p.Tags : [],
             OutputSchema = schemas is not null && schemas.TryGetValue(node.Id, out var columns)

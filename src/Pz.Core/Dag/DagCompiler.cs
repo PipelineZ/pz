@@ -660,7 +660,10 @@ public static partial class DagCompiler
                 var id = NodeId.Compute(string.Join('\n', canonicalParts));
                 sourceNodeIds[(source.Name, dataset.Name)] = id;
                 nodes.Add(new DagNode(id, NodeKind.SourceLoad, stagingName,
-                    [], null, new SourceDatasetDef(source, effectiveDataset, hints)));
+                    [], null, new SourceDatasetDef(source, effectiveDataset, hints))
+                {
+                    Label = NodeLabels.ForSource(source.Name, dataset.Name),
+                });
             }
         }
 
@@ -706,6 +709,7 @@ public static partial class DagCompiler
 
         // 9. Check nodes — one per check on a non-ephemeral pipeline, depending on that pipeline.
         var checkNames = new HashSet<string>(StringComparer.Ordinal);
+        var checkLabels = new HashSet<string>(StringComparer.Ordinal);
         foreach (var pipeline in project.Pipelines.Where(p => p.Materialization != "ephemeral"))
         {
             foreach (var check in pipeline.Checks)
@@ -727,6 +731,13 @@ public static partial class DagCompiler
                     name = $"{conventionalName}_{n}";
                 }
 
+                var label = NodeLabels.ForCheck(pipeline.Name, check);
+                var conventionalLabel = label;
+                for (var n = 2; !checkLabels.Add(label); n++)
+                {
+                    label = $"{conventionalLabel}#{n}";
+                }
+
                 var canonical = string.Join('\n', "check", pipeline.Name, CheckIdentity.Canonical(check));
                 var id = NodeId.Compute(canonical);
                 // Per-check override wins over the project default in BOTH directions; absent from both
@@ -734,7 +745,10 @@ public static partial class DagCompiler
                 // compile output.
                 var sampleValues = check.SampleValues ?? project.Engine.CheckSamples;
                 nodes.Add(new DagNode(id, NodeKind.Check, name, [pipelineNodeIds[pipeline.Name]], null,
-                    new CheckNodeDef(pipeline.Name, check, sampleValues)));
+                    new CheckNodeDef(pipeline.Name, check, sampleValues))
+                {
+                    Label = label,
+                });
             }
         }
 

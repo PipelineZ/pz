@@ -44,6 +44,7 @@ Fired once per node, when the executor begins running it.
 | `nodeId` | string | Stable content-hash node id (matches `run_results.json`'s `nodes[].id`). |
 | `kind` | string | `SourceLoad` \| `Pipeline` \| `Check` \| `SinkWrite`. |
 | `name` | string | The node's declared name. |
+| `label` | string | Optional (append-only addition). The node's canonical name, what the author wrote and what every pz verb accepts: `raw.orders` for the source load `src_raw__orders`, `orders:not_null(id,email)` for a check. Absent when it equals `name` (pipelines, sink writes). Show `label ?? name`. The same value is written to `run_results.json`'s `nodes[].label`. |
 
 ## `node_progress`
 
@@ -212,6 +213,7 @@ and recorded into this retry's results) even though such nodes lie outside the e
 | `nodeId` | string | Node id. |
 | `kind` | string | `SourceLoad` \| `Pipeline` \| `Check` \| `SinkWrite`. |
 | `name` | string | Node name. |
+| `label` | string | Optional (append-only addition). The node's canonical name, as on `node_started`; absent when it equals `name`. |
 | `status` | string | `success` \| `failed` \| `skipped`. |
 | `rows` | number | Rows moved by this node. |
 | `durationMs` | number | Wall-clock duration of this node, in milliseconds. |
