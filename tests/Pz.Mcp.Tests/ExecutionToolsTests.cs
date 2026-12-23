@@ -59,6 +59,30 @@ public class ExecutionToolsTests
     }
 
     [Fact]
+    public async Task A_sandbox_envelope_and_its_change_report_carry_no_cell_value_while_the_project_marks_a_column()
+    {
+        using var p = new TempProject();
+        File.WriteAllText(Path.Combine(p.Dir, "data", "orders.csv"), "id,amount\n1,987654\n");
+        Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
+        File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "stg_orders.yml"),
+            "pipeline: stg_orders\ncolumns:\n  - { name: id, pii: true }\n" +
+            "checks:\n  - accepted_values: { column: amount, values: [1] }\n");
+
+        var envelope = await ExecutionTools.RunAsync(
+            p.Dir, flowNames: [], all: true, fullRefresh: false, RealServices(), CancellationToken.None,
+            sandbox: true, slice: 10, allowRun: true, allowData: false);
+
+        // Without --allow-data the report has no sink samples: the check's message is the one place a cell could be.
+        var result = JsonDocument.Parse(envelope).RootElement.GetProperty("result");
+        var report = File.ReadAllText(Path.Combine(
+            p.Dir, ".pz", "sandbox", result.GetProperty("run_id").GetString()!, "change_report.json"));
+        Assert.Contains("unexpected_rows=1 rows", envelope, StringComparison.Ordinal);
+        Assert.Contains("unexpected_rows=1 rows", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("987654", envelope, StringComparison.Ordinal);
+        Assert.DoesNotContain("987654", report, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_real_run_is_refused_without_allow_run_and_slice_or_compare_need_a_sandbox()
     {
         using var p = new TempProject();

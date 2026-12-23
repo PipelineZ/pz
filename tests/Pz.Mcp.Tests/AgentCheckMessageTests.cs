@@ -30,7 +30,7 @@ public class AgentCheckMessageTests
         foreach (var text in new[] { now, then })
         {
             Assert.DoesNotContain("2026-07-20", text, StringComparison.Ordinal);
-            Assert.Contains("age_seconds=withheld seconds of 4 rows, bound max 86400", text, StringComparison.Ordinal);
+            Assert.Contains("check failed: age_seconds=withheld seconds of 4 rows, bound max 86400", text, StringComparison.Ordinal);
         }
     }
 

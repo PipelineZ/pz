@@ -445,29 +445,8 @@ internal static class ExecutionTools
     /// <summary>A check's failure message quotes cell values (a sample, a newest value). The agent gets it only when it
     /// may read cell values and the run masked nothing; otherwise the counts the check measured, the pz_profile
     /// counts-only rule. Every other node's message is unchanged.</summary>
-    internal static string AgentMessage(string kind, string message, Pz.Contracts.CheckObserved? observed, bool cellValues)
-    {
-        if (kind != "Check" || (cellValues && observed?.Masked is not true))
-        {
-            return message;
-        }
-
-        const string Why = "the message is withheld from the agent while the project marks or hides columns";
-        if (observed is null)
-        {
-            return $"check failed ({Why})";
-        }
-
-        var counts = observed.CountsOnly();
-        var value = counts.Value is { } v ? v.ToString(System.Globalization.CultureInfo.InvariantCulture) : "withheld";
-        var bound = string.Join(", ", new[]
-        {
-            counts.Bound.Min is { } min ? $"min {min}" : null,
-            counts.Bound.Max is { } max ? $"max {max}" : null,
-        }.Where(b => b is not null));
-        var rows = counts.Rows is { } r ? $" of {r} rows" : "";
-        return $"check failed: {counts.Metric}={value} {counts.Unit}{rows}, bound {bound} ({Why})";
-    }
+    internal static string AgentMessage(string kind, string message, Pz.Contracts.CheckObserved? observed, bool cellValues) =>
+        kind == "Check" ? Pz.Engine.Checks.DataFactsMask.CheckMessage(message, observed, countsOnly: !cellValues) : message;
 
     /// <param name="cellValues">False: a value derived from a cell (a freshness age, a newest value) is left out of the
     /// data facts and only their counts are written.</param>

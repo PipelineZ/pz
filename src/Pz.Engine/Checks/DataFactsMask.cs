@@ -22,15 +22,19 @@ public static class DataFactsMask
         }
 
         var names = Names(node);
-        var masked = mask is not { WithholdsAnything: false } ? true : (bool?)null;
+        // Sticky: a fact recorded under a mask keeps its flag, and a value CountsOnly() removed is never restored.
+        var withholds = mask is not { WithholdsAnything: false };
         var observed = result.CheckObserved is { } o
             ? (Withholds(mask, node, o.Metric == CheckObserved.MetricAgeSeconds, names) ? o.CountsOnly() : o) with
             {
-                Masked = masked,
+                Masked = o.Masked is true || withholds ? true : null,
             }
             : null;
         var dataAsOf = result.DataAsOf is { } d
-            ? (mask is null || mask.WithholdsValueOf(d.Column, names) ? d.CountsOnly() : d) with { Masked = masked }
+            ? (mask is null || mask.WithholdsValueOf(d.Column, names) ? d.CountsOnly() : d) with
+            {
+                Masked = d.Masked is true || withholds ? true : null,
+            }
             : null;
         return result with { CheckObserved = observed, DataAsOf = dataAsOf };
     }
@@ -45,4 +49,32 @@ public static class DataFactsMask
         SinkOutputDef sink => [sink.Output.Input, node.Name, node.Label],
         _ => [node.Name, node.Label],
     };
+
+    /// <summary>A check's failure or warning message quotes cell values (a sample, a newest value). With
+    /// <paramref name="countsOnly"/> set, or when the fact was recorded under a mask, the reader gets the counts the
+    /// check measured instead: the pz_profile counts-only rule, for the agent and for anything an agent may read.</summary>
+    public static string CheckMessage(string message, CheckObserved? observed, bool countsOnly)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        if (!countsOnly && observed?.Masked is not true)
+        {
+            return message;
+        }
+
+        const string Why = "the message is withheld while the project marks or hides columns";
+        if (observed is null)
+        {
+            return $"check failed ({Why})";
+        }
+
+        var counts = observed.CountsOnly();
+        var value = counts.Value is { } v ? v.ToString(System.Globalization.CultureInfo.InvariantCulture) : "withheld";
+        var bound = string.Join(", ", new[]
+        {
+            counts.Bound.Min is { } min ? $"min {min}" : null,
+            counts.Bound.Max is { } max ? $"max {max}" : null,
+        }.Where(b => b is not null));
+        var rows = counts.Rows is { } r ? $" of {r} rows" : "";
+        return $"check {(counts.Passed ? "passed" : "failed")}: {counts.Metric}={value} {counts.Unit}{rows}, bound {bound} ({Why})";
+    }
 }

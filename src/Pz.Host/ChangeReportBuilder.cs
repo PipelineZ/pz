@@ -157,6 +157,10 @@ internal static class ChangeReportBuilder
             });
         }
 
+        // An agent reads the report (pz_run's envelope, change_report.json): while the project marks or hides anything
+        // a check's message is its counts, as everywhere else an agent reads a check.
+        var agentCountsOnly = input.Actor == ActorKind.Ai
+            && (input.Marks is not { All.Count: 0 } || PolicyData.HiddenForAnyActor(input.Policy).Count > 0);
         var checks = input.RealDag.Nodes.Where(n => n.Kind == NodeKind.Check)
             .OrderBy(n => n.Name, StringComparer.Ordinal)
             .Select(n =>
@@ -171,7 +175,9 @@ internal static class ChangeReportBuilder
                         NodeStatus.Failed => "failed",
                         _ => "skipped",
                     },
-                    Message = r?.Error?.Message,
+                    Message = r?.Error?.Message is { } message
+                        ? Pz.Engine.Checks.DataFactsMask.CheckMessage(message, r.CheckObserved, agentCountsOnly)
+                        : null,
                 };
             })
             .ToList();
