@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pipelinez.dev/schemas/connections/v1.json",
+  "title": "pz connections.yml",
+  "description": "Every place the project talks to. A connection is a place with credentials, an entity is a thing in that place, and read: or write: says how data moves. Connector settings sit flat on the connection and may read the environment with ${NAME}.",
+  "type": "object",
+  "properties": {
+    "outputs": { "deprecated": true, "not": {}, "description": "Retired: declare each place as a top-level connection." }
+  },
+  "additionalProperties": { "$ref": "#/$defs/connection" },
+  "$defs": {
+    "connection": {
+      "type": "object",
+      "description": "A connection. Keys other than the ones listed are the connector's own settings.",
+      "required": ["connector"],
+      "properties": {
+        "connector": { "type": "string", "description": "The connector, for example localfiles, postgres, sqlserver, http." },
+        "entities": {
+          "type": "object",
+          "description": "The things in this place, named the way the place names them (dbo.orders, in/orders.csv).",
+          "additionalProperties": { "$ref": "#/$defs/entity" }
+        },
+        "max_concurrency": { "type": "integer", "minimum": 1, "description": "Nodes that may use this connection at once." },
+        "rate_limit": {
+          "type": "object",
+          "description": "Requests this connection may make.",
+          "additionalProperties": false,
+          "required": ["requests_per_minute"],
+          "properties": {
+            "requests_per_minute": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+            "burst": { "type": "integer", "minimum": 1, "maximum": 1000000 }
+          }
+        },
+        "retry": { "$ref": "#/$defs/retry" },
+        "allow_unsigned_extensions": { "type": "boolean", "description": "Let this connection load unsigned DuckDB extensions." },
+        "description": { "type": "string", "description": "What this place is." },
+        "owner": { "type": "string", "description": "Who answers for it." }
+      }
+    },
+    "entity": {
+      "type": "object",
+      "description": "An entity: how it is read, how it is written, and what it is.",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "read": { "$ref": "#/$defs/read" },
+        "write": { "$ref": "#/$defs/write" },
+        "description": { "type": "string" },
+        "owner": { "type": "string" },
+        "columns": {
+          "type": "array",
+          "description": "Documentation of the entity's columns.",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "type": { "type": "string" },
+              "description": { "type": "string" },
+              "pii": { "type": "boolean", "description": "Masked in previews and samples." }
+            }
+          }
+        }
+      }
+    },
+    "read": {
+      "type": ["object", "null"],
+      "description": "How source() reads this entity. Keys other than the ones listed are the connector's read options.",
+      "properties": {
+        "columns": {
+          "type": "object",
+          "description": "The columns contract: column name to type, or { type, redact, pointer, description, pii }.",
+          "additionalProperties": {
+            "anyOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["type"],
+                "additionalProperties": false,
+                "properties": {
+                  "type": { "type": "string" },
+                  "redact": { "type": "boolean", "description": "Masked in previews, samples and errors." },
+                  "pointer": { "type": "string", "description": "JSON pointer into the record, for example /customer/id." },
+                  "description": { "type": "string" },
+                  "pii": { "type": "boolean" }
+                }
+              }
+            ]
+          }
+        },
+        "sync": { "$ref": "#/$defs/sync" },
+        "retry": { "$ref": "#/$defs/retry" },
+        "variant": { "type": "array", "items": { "type": "string" }, "uniqueItems": true, "description": "Landed JSON text columns to turn into VARIANT." },
+        "profile": { "$ref": "#/$defs/profile" },
+        "incremental": { "deprecated": true, "not": {}, "description": "Retired: use sync: { mode: incremental, cursor: <column> }." },
+        "schema": { "deprecated": true, "not": {}, "description": "Retired: the entity name is the object name (dbo.orders)." },
+        "table": { "deprecated": true, "not": {}, "description": "Retired: the entity name is the object name (dbo.orders)." },
+        "rate_limit": { "not": {}, "description": "rate_limit is set on the connection, not on a read." }
+      }
+    },
+    "sync": {
+      "type": "object",
+      "description": "How much a read takes each run.",
+      "properties": {
+        "mode": { "enum": ["auto", "incremental", "cdc"] },
+        "cursor": { "type": "string", "description": "incremental: the column that only grows." },
+        "max_window": { "description": "incremental: the most one run reads past the watermark." },
+        "initial": { "description": "incremental: where the first run starts." },
+        "until": { "description": "incremental: where reading stops (now catches up)." },
+        "slot": { "type": "string", "description": "cdc: the replication slot." }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["mode"], "properties": { "mode": { "const": "incremental" } } },
+          "then": { "required": ["cursor"], "propertyNames": { "enum": ["mode", "cursor", "max_window", "initial", "until"] } }
+        },
+        {
+          "if": { "required": ["mode"], "properties": { "mode": { "const": "cdc" } } },
+          "then": { "propertyNames": { "enum": ["mode", "slot"] } }
+        },
+        {
+          "if": { "required": ["mode"], "properties": { "mode": { "const": "auto" } } },
+          "then": { "propertyNames": { "enum": ["mode"] } }
+        }
+      ]
+    },
+    "write": {
+      "type": ["object", "null"],
+      "description": "How sink() writes this entity. Keys other than the ones listed are the connector's write options.",
+      "properties": {
+        "strategy": { "enum": ["replace", "append", "merge"], "description": "Default append." },
+        "keys": { "type": ["string", "array"], "items": { "type": "string" }, "description": "merge: the key columns." },
+        "duplicates": { "enum": ["accept", "fail", "latest"], "description": "What to do with repeated keys or rows." },
+        "order_by": { "type": ["string", "array"], "items": { "type": "string" }, "description": "duplicates: latest keeps the row with the highest of these." },
+        "on_delete": { "enum": ["delete", "soft", "ignore"], "description": "merge from CDC: what a deleted source row does." },
+        "schema_policy": { "enum": ["fail_on_change", "additive", "evolve"], "description": "What a changed output schema does. Default fail_on_change." },
+        "retry": { "$ref": "#/$defs/retry" }
+      }
+    },
+    "retry": {
+      "type": "object",
+      "description": "Retry a failed call.",
+      "additionalProperties": false,
+      "properties": {
+        "max_attempts": { "type": "integer", "minimum": 1 },
+        "base_delay": { "$ref": "#/$defs/duration" },
+        "max_delay": { "$ref": "#/$defs/duration" }
+      }
+    },
+    "profile": {
+      "description": "Column profile of this node: true, false, basic, full, or a mapping.",
+      "anyOf": [
+        { "type": "boolean" },
+        { "enum": ["off", "basic", "full"] },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "enum": ["basic", "full"] },
+            "columns": { "type": "array", "items": { "type": "string" }, "description": "Profile only these columns." },
+            "exclude": { "type": "array", "items": { "type": "string" }, "description": "Profile every column but these." },
+            "top_k": { "type": "integer", "minimum": 0 },
+            "top_k_max_distinct": { "type": "integer", "minimum": 1, "maximum": 10000 },
+            "sample": { "type": "integer", "minimum": 1 }
+          }
+        }
+      ]
+    },
+    "duration": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h|d)$", "description": "An integer and a unit: ms, s, m, h or d, for example 2s." }
+  }
+}

@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://pipelinez.dev/schemas/connections/v1.json
 # Every place this project talks to. A connection is a place with credentials; an entity is a thing
 # in that place, named the way that place names it; the direction is the function you call --
 # source() to read, sink() to write.

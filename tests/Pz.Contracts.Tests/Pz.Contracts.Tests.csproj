@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Pz.Contracts\Pz.Contracts.csproj" />
+    <!-- The authoring schemas are checked against the loaders' own key sets and the shipped templates. -->
+    <ProjectReference Include="..\..\src\Pz.Core\Pz.Core.csproj" />
   </ItemGroup>
 
 </Project>
