@@ -213,8 +213,11 @@ public sealed class CheckExecutor : INodeExecutor
             return Pass(node, observed);
         }
 
-        var maxText = ctx.CheckSamples is { } mask && mask.WithholdsReference(def.PipelineName, def.Check.Columns[0],
-                ByName(await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false)), out _)
+        // While the project marks or hides anything the newest value is not printed at all, as a custom_sql check's
+        // sample is not: a renamed copy of a marked column carries no mark, and the message reaches every reader.
+        var maxText = ctx.CheckSamples is { } mask && (mask.WithholdsAnything
+                || mask.WithholdsReference(def.PipelineName, def.Check.Columns[0],
+                    ByName(await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false)), out _))
             ? PreviewSampler.Redacted
             : await ctx.Duck.ScalarAsync<string>(
                 $"select coalesce(cast(max({column}) as varchar), 'null (no rows or all-null column)') from {relation}", ct)

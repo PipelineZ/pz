@@ -390,6 +390,42 @@ public sealed class CheckExecutorTests : IAsyncLifetime
         Assert.DoesNotContain("2026-07-20", result.Error!.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_freshness_max_is_not_printed_while_the_project_marks_any_other_column()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, updated_at timestamp, email varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values (1, timestamp '2026-07-20 09:14:00', 'a@x.com')");
+        var ctx = TimeCtx(ClockAt(new DateTime(2026, 7, 22, 12, 0, 0, DateTimeKind.Utc))) with
+        {
+            CheckSamples = Masked(null, "email").CheckSamples,
+        };
+
+        var result = await new CheckExecutor().ExecuteAsync(CheckNode("p", Freshness("updated_at", "24h")), ctx, default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.DoesNotContain("2026-07-20", result.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("max_age=24h", result.Error.Message, StringComparison.Ordinal);
+        // The column itself is not marked: the observed age and newest value stay, flagged by the run's masked bit.
+        Assert.Equal("2026-07-20T09:14:00.000000Z", result.CheckObserved!.Latest);
+    }
+
+    [Fact]
+    public async Task Every_check_records_what_it_measured()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, status varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values (1, 'a'), (1, null), (2, 'zz')");
+
+        var notNull = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("not_null", ["status"], new Dictionary<string, object?>())), _ctx, default);
+        var unique = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("unique", ["id"], new Dictionary<string, object?>())), _ctx, default);
+        var accepted = await new CheckExecutor().ExecuteAsync(CheckNode("p", AcceptedValues("status", ["a"])), _ctx, default);
+
+        Assert.Equal((1L, 3L, false), (notNull.CheckObserved!.Value!.Value, notNull.CheckObserved.Rows!.Value, notNull.CheckObserved.Passed));
+        Assert.Equal(("duplicate_keys", 1L), (unique.CheckObserved!.Metric, unique.CheckObserved.Value!.Value));
+        Assert.Equal(("unexpected_rows", 1L), (accepted.CheckObserved!.Metric, accepted.CheckObserved.Value!.Value));
+    }
+
     [Theory]
     [InlineData("t.ssn", true, null)]
     [InlineData("nope", true, null)]

@@ -270,4 +270,37 @@ public sealed class DataFactsTests : IDisposable
         Assert.Contains("watermark withheld", events, StringComparison.Ordinal);
         Assert.DoesNotContain("2026-12-22", events, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task A_retry_records_a_carried_forward_sinks_data_as_of_under_the_current_marks()
+    {
+        var dir = Project("columns:\n  - { name: happened_at, event_time: true }\n");
+        // A second pipeline that fails at run time, so the run has something to retry while the sink succeeded.
+        File.WriteAllText(Path.Combine(dir, "pipelines", "boom.sql"),
+            "select cast(status as integer) as n from {{ source('raw', 'events') }}\n");
+        var (first, _, _, firstDoc) = await RunAsync(dir);
+        Assert.Equal(RunExit.NodeFailures, first.Value!.Exit);
+        Assert.Equal("2026-12-22T23:59:01.000000Z", Node(firstDoc, "SinkWrite").GetProperty("dataAsOf").GetProperty("max").GetString());
+
+        // The column is marked after the first run: intent, so no node id changes and the sink is carried forward.
+        File.WriteAllText(Path.Combine(dir, "pipelines", "configs", "events.yml"),
+            "pipeline: events\ncolumns:\n  - { name: happened_at, event_time: true, pii: true }\n");
+        var opened = new PzHost().Open(dir);
+        Assert.True(opened.Ok, string.Join("; ", opened.Errors));
+        await using var session = opened.Value!;
+        var planned = await session.PlanRetryAsync(new RetryOptions(false), CancellationToken.None);
+        Assert.True(planned.Ok, string.Join("; ", planned.Errors));
+        var events = new StringWriter();
+        var retry = await session.RunAsync(new RunRequest { Retry = planned.Value!.Plan },
+            new RunObserver(() => new JsonRenderer(events)), CancellationToken.None);
+        var runResults = File.ReadAllText(Path.Combine(dir, ".pz", "runs", retry.Value!.RunId!, "run_results.json"));
+
+        var sink = Node(JsonDocument.Parse(runResults), "SinkWrite");
+        Assert.Equal("carried_forward", sink.GetProperty("provenance").GetString());
+        var dataAsOf = sink.GetProperty("dataAsOf");
+        Assert.Equal("marked", dataAsOf.GetProperty("withheld").GetString());
+        Assert.True(dataAsOf.GetProperty("masked").GetBoolean());
+        Assert.DoesNotContain("2026-12-22T23:59:01", runResults, StringComparison.Ordinal);
+        Assert.DoesNotContain("2026-12-22T23:59:01", events.ToString(), StringComparison.Ordinal);
+    }
 }

@@ -445,6 +445,15 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
                 : null,
         };
 
+        // A carried-forward sink's facts were recorded under that run's marks: this run records them under its own.
+        if (carriedForward is not null)
+        {
+            var byId = fullDag.Nodes.ToDictionary(n => n.Id);
+            carriedForward = [.. carriedForward.Select(r => byId.TryGetValue(r.Id, out var n)
+                ? Pz.Engine.Checks.DataFactsMask.Apply(r, n, runCtx.CheckSamples)
+                : r with { CheckObserved = r.CheckObserved?.CountsOnly(), DataAsOf = r.DataAsOf?.CountsOnly() })];
+        }
+
         var options = new RunOptions(project.Engine.Threads, failFast, selection, project.Name, carriedForward,
             runActivity);
         RunResult result;

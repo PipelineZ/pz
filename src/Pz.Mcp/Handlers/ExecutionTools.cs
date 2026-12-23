@@ -341,7 +341,7 @@ internal static class ExecutionTools
 
         if (outcome.Sandbox is { } sandbox)
         {
-            return RenderSandbox(outcome, sandbox);
+            return RenderSandbox(outcome, sandbox, DataTools.AgentSeesCellValues(pz, projectDir));
         }
 
         try
@@ -385,7 +385,7 @@ internal static class ExecutionTools
 
     /// <summary>A sandbox run is not in the run store, so its envelope is built from the outcome: the nodes, the
     /// change report (compact, as the report object) and the usual exit code, notices and warnings.</summary>
-    private static string RenderSandbox(McpRunOutcome outcome, RunOutcome sandbox) =>
+    private static string RenderSandbox(McpRunOutcome outcome, RunOutcome sandbox, bool cellValues) =>
         ToolEnvelope.Ok(json =>
         {
             json.WriteStartObject("result");
@@ -410,7 +410,8 @@ internal static class ExecutionTools
                 {
                     json.WriteStartObject("error");
                     json.WriteString("code", error.Code);
-                    json.WriteString("message", error.Message);
+                    json.WriteString("message",
+                        AgentMessage(node.Kind.ToString(), error.Message, node.CheckObserved, cellValues));
                     json.WriteEndObject();
                 }
 
@@ -441,6 +442,33 @@ internal static class ExecutionTools
             : stores.Artifacts.ReadAllNewestFirst()
                 .FirstOrDefault(r => string.Equals(r.RunId, runId, StringComparison.Ordinal));
 
+    /// <summary>A check's failure message quotes cell values (a sample, a newest value). The agent gets it only when it
+    /// may read cell values and the run masked nothing; otherwise the counts the check measured, the pz_profile
+    /// counts-only rule. Every other node's message is unchanged.</summary>
+    internal static string AgentMessage(string kind, string message, Pz.Contracts.CheckObserved? observed, bool cellValues)
+    {
+        if (kind != "Check" || (cellValues && observed?.Masked is not true))
+        {
+            return message;
+        }
+
+        const string Why = "the message is withheld from the agent while the project marks or hides columns";
+        if (observed is null)
+        {
+            return $"check failed ({Why})";
+        }
+
+        var counts = observed.CountsOnly();
+        var value = counts.Value is { } v ? v.ToString(System.Globalization.CultureInfo.InvariantCulture) : "withheld";
+        var bound = string.Join(", ", new[]
+        {
+            counts.Bound.Min is { } min ? $"min {min}" : null,
+            counts.Bound.Max is { } max ? $"max {max}" : null,
+        }.Where(b => b is not null));
+        var rows = counts.Rows is { } r ? $" of {r} rows" : "";
+        return $"check failed: {counts.Metric}={value} {counts.Unit}{rows}, bound {bound} ({Why})";
+    }
+
     /// <param name="cellValues">False: a value derived from a cell (a freshness age, a newest value) is left out of the
     /// data facts and only their counts are written.</param>
     private static void WriteRun(Utf8JsonWriter json, PriorRun run, bool cellValues)
@@ -464,7 +492,7 @@ internal static class ExecutionTools
             {
                 json.WriteStartObject("error");
                 json.WriteString("code", error.Code);
-                json.WriteString("message", error.Message);
+                json.WriteString("message", AgentMessage(node.Kind, error.Message, node.CheckObserved, cellValues));
                 if (error.Class is { } errorClass)
                 {
                     json.WriteString("class", errorClass);

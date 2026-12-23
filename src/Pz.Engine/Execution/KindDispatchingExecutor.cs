@@ -104,14 +104,7 @@ public sealed class KindDispatchingExecutor(
         result = await ProfileAsync(node, ctx, result, ct).ConfigureAwait(false);
         result = await WithholdWatermarkAsync(node, ctx, result, ct).ConfigureAwait(false);
         result = await DataAsOfAsync(node, ctx, result, ct).ConfigureAwait(false);
-        // Tells a reader that applies the AI counts-only rule (px) that the project masked anything when this ran.
-        return ctx.CheckSamples is { WithholdsAnything: true }
-            ? result with
-            {
-                CheckObserved = result.CheckObserved is { } o ? o with { Masked = true } : null,
-                DataAsOf = result.DataAsOf is { } d ? d with { Masked = true } : null,
-            }
-            : result;
+        return Checks.DataFactsMask.Apply(result, node, ctx.CheckSamples);
     }
 
     /// <summary>A succeeded SourceLoad's candidate watermark whose cursor column is marked or hidden (the strictest
