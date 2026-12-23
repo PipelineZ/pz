@@ -7,6 +7,95 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-23
+
+### Breaking
+
+- **A source load is shown by its canonical name.** `pz ls`, the console and the live tree name a source load
+  `crm.customers` instead of `src_crm__customers`; the id, the internal name and every selector that took it are
+  unchanged. Migration: a script that parsed `pz ls` for `src_*` names reads the id with `pz ls --json`, or matches
+  the canonical name.
+- **`hide_columns` matches more.** A rule hides a column if it matches any name of the relation (internal,
+  canonical, each label), ignoring case, and also compared folded (every character outside `[A-Za-z0-9_*]` as `_`),
+  so `orders.*` now also hides `orders_daily`. Migration: none needed for safety; narrow a rule that now hides a
+  column you want shown.
+- **Marks apply across the project.** A column marked `redact: true` or `pii: true` on any node (a source, an
+  entity, an ephemeral pipeline) is masked by name in every preview, check sample and recorded profile, also where
+  it passes through a pipeline that does not mark it again; before, a mark applied to its own node only. A run read
+  inside a project is also masked by what is marked now, and is refused (`PZ0537`) while the project does not
+  compile. `pz preview --actor agent` masks pii as `pz_preview` does. A `--run-dir` under a project's `.pz/runs`
+  (symlinks resolved) takes its policy, marks and actor from that project (a different `--project` is refused); an
+  agent is refused a run directory no project owns. Migration: none needed for safety; rename a column downstream,
+  or drop the upstream mark, if it should be shown.
+
+### Added
+
+- **Canonical node names.** Every node carries a `label` next to its name: `raw.orders` for a source load,
+  `lake.orders_curated` for a sink write, `orders_enriched:not_null(id,email)` for a check. Selectors, `pz run`,
+  `pz preview` and `pz profile` accept either; `label` is in the manifest, `run_results.json`, `node_started` and
+  `node_completed`.
+- **Unsaved editor buffers (`--overlay`).** `pz validate`, `compile` and `ls` take `--overlay <file|->`, a
+  JSON document `{"files":[{"path","content"}]}` laid over the project on disk (`content: null` deletes a file); the
+  Pz.Host API takes it as `AnalyzeOptions.Overlay`, `OpenOptions.Overlay` and `CompileSqlOptions.Overlay`. An overlay
+  changes what SQL is compiled and shown, never security posture: extensions, connectors, state and policy come from
+  the saved files, buffers render `env()` and `${...}` as placeholders, may not loop or assign, and are dry-compiled
+  with DuckDB external access off. No connector is opened with buffer settings: `validate` skips the connectors'
+  own config checks under an overlay (with a notice). `run`, `retry`, `plan`, `preview`, `restore`, `connectors` and
+  `validate --fix/--connect` refuse an overlay with `PZ0619`.
+- **`pz compile <node>...`** prints the SQL a node will run without running it (`--json`:
+  `{nodes:[{id,name,label,kind,file,sql,verbatim,note}],notices}`); `PzHost.CompileSql` does the same.
+- **The language server analyses as you type** (300 ms after the last edit, over every open buffer) and goes to the
+  definition of `ref()`, `source()` and `sink()`.
+- **Blocking and warn checks.** A check takes `severity: error|warn` and `blocks: sink|none`; `engine.check_blocks:
+  sink` makes every error check block by default. A failed blocking check skips every sink write downstream of what
+  it checks (`status: skipped`, `blockedBy`); a warn check that finds violations succeeds with `warning`. Both are in
+  `run_results.json` and `node_completed`. `severity: warn` with `blocks: sink` is `PZ0113`.
+- **Typed vars.** `vars: { n: { type: integer, default: 10, description: ..., options: [...] } }` with types string,
+  integer, number, boolean and date; defaults and `--vars` values are coerced and checked (`PZ0138`). The manifest
+  lists `vars[]`; a var whose default reads the environment, or whose name looks like a credential, is `withheld`.
+- **JSON Schemas for editors** at `https://pipelinez.dev/schemas/{project,connections,pipeline_config,policy}/v1.json`;
+  every template starts with a `yaml-language-server` modeline.
+
+### Security
+
+- YamlDotNet 18.1.2 (GHSA-r5w3-c3gf-w53h: recursive node hashing could exhaust the stack). pz also refuses YAML
+  nested more than 64 levels deep (aliases included) as malformed YAML (PZ0101) before mapping it.
+- The CLI masks for the actor the policy resolves (`PZ_ACTOR=agent` or `--actor agent`), as the MCP tools do:
+  `pz preview` and `pz profile` (which gains `--env` and `--actor`) withhold pii from an agent, and `pz staging
+  query` refuses an agent before any SQL runs while any column is marked anywhere in the project (`PZ0612`).
+  A run-mode preview masks every column the run marked on any node, not only the previewed node's own marks.
+- An agent reads profile cell values (min, max, median, top values) only while nothing in the project is marked
+  or hidden: otherwise `pz_profile` and `pz profile --actor agent` answer with counts only, since a renamed copy
+  of a marked column carries no mark.
+- A warn check's `warning`, profile cell values and retry reasons pass the run secret set, like error messages;
+  profile values are masked whole before they are cut, and a column that held a run secret loses its mean.
+- An MCP sandbox run's change report and `pz_profile` mask `pii: true` columns and policy-hidden columns, as every
+  preview does.
+- **A failing check's sample shows less while masking is in use.** When the project marks any column `redact: true`
+  or `pii: true`, or policy.yml has any `hide_columns` rule (for either actor), a sample shows a value only for a
+  column the check names directly that is top-level, of a scalar type and not withheld under any name; every other
+  column is `•••`, put in place in DuckDB before the value reaches pz. A `custom_sql` check's sample is dropped, and a
+  `freshness` check on a withheld column does not print its max.
+- `connector_log` events and connector notices pass the run secret set.
+- `pz profile` applies policy.yml `hide_columns`.
+- `policy.yml` is always read as saved: no caller can pick up an unsaved buffer of it.
+- A profile records the columns its node marked `redact` or `pii` when the run compiled (`marked` in
+  `run_results.json`). `pz_profile` (MCP) withholds the union of those and of what is marked now (including pii
+  declared at a `source()` call site), and answers with counts only when it cannot tell: a profile without
+  `marked`, a node no longer in the project, or a project that does not compile at the moment. A sandbox change
+  report whose input is not a pipeline withholds every column. A connector line is withheld whole when the run's
+  secrets are unknown.
+- Masking keys on column names across the whole project: a column marked `redact` or `pii` on any node (ephemeral
+  pipelines, entities and reads included) is withheld in every check sample and recorded as `marked` (and
+  `markedRedacted`) on every profile; a column marked `redact` anywhere keeps counts only in every recorded profile.
+  A column any environment's `hide_columns` rule hides keeps counts only in a recorded profile.
+- `pz profile` also withholds columns marked `redact` since the run, and shows counts only when the project does
+  not compile or the node is no longer in it. A sandbox change report masks `pii` columns whoever started the run
+  and applies every environment's hide rules: the report is read later by anyone.
+- A typed var read from the environment is masked in its coerced form.
+- `pz_preview` of a run is refused while the project does not compile, and `pz_staging_query` is refused, before
+  any SQL runs, while any column is marked anywhere in the project.
+
 ## [0.29.0] - 2026-12-20
 
 ### Breaking
