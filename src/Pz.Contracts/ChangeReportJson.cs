@@ -125,6 +125,7 @@ public static class ChangeReportWriter
                 if (wm.From is { } from) { json.WriteString("from", from); }
                 if (wm.To is { } to) { json.WriteString("to", to); }
                 json.WriteBoolean("sliced", wm.Sliced);
+                if (wm.Withheld is { } withheld) { json.WriteString("withheld", withheld); }
                 json.WriteEndObject();
             }
 

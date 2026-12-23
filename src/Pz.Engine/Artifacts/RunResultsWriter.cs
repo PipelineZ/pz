@@ -196,7 +196,18 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
             writer.WriteStartObject("watermark");
             writer.WriteString("cursor", wm.Cursor);
             writer.WriteString("type", wm.TypeName);
-            writer.WriteString("value", wm.Value);
+            // A marked cursor's value is a row value: only the run's own staging keeps it.
+            // An explicit null (not an absent key) so an older reader still parses the run and only skips the value.
+            if (node.WatermarkWithheld)
+            {
+                writer.WriteNull("value");
+                writer.WriteString("withheld", Pz.Contracts.DataFactsJson.WithheldMarked);
+            }
+            else
+            {
+                writer.WriteString("value", wm.Value);
+            }
+
             writer.WriteEndObject();
         }
 
@@ -213,6 +224,17 @@ public sealed class RunResultsWriter(RunPaths paths, string startedAtIso, TimePr
         if (node.Profile is { } profile)
         {
             Pz.Contracts.NodeProfileJson.Write(writer, profile);
+        }
+
+        // Data facts, appended last so documents without them stay byte-identical.
+        if (node.CheckObserved is { } checkObserved)
+        {
+            Pz.Contracts.DataFactsJson.WriteObserved(writer, checkObserved);
+        }
+
+        if (node.DataAsOf is { } dataAsOf)
+        {
+            Pz.Contracts.DataFactsJson.WriteDataAsOf(writer, dataAsOf);
         }
 
         writer.WriteEndObject();

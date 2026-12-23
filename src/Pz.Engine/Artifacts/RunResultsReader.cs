@@ -6,7 +6,12 @@ namespace Pz.Engine.Artifacts;
 /// <summary>The persisted slice identity of a prior run's SourceLoad: the JSON <c>watermark</c>
 /// object's cursor/type/value. No runId — the reusing run stamps its own when re-materializing a
 /// <see cref="Pz.Engine.State.Watermark"/> from this.</summary>
-public sealed record PriorWatermark(string Cursor, string Type, string Value);
+public sealed record PriorWatermark(string Cursor, string Type, string Value)
+{
+    /// <summary>True when the run withheld the value (its cursor column is marked): <see cref="Value"/> is empty and
+    /// only the run's own staging (<c>pz_meta.watermark_candidates</c>) holds it.</summary>
+    public bool Withheld { get; init; }
+}
 
 /// <summary>The persisted <c>error</c> object of a prior run's failed node, read back so the MCP result
 /// envelope can say WHY a node failed instead of a bare "failed" status.</summary>
@@ -29,6 +34,12 @@ public sealed record PriorNode(string Id, string Name, string Status,
     /// <summary>The file's <c>label</c>: the node's canonical name, null when absent (equal to the name, or a run
     /// written before labels).</summary>
     public string? Label { get; init; }
+
+    /// <summary>The file's <c>dataAsOf</c>: a carried-forward sink keeps what it recorded when it wrote.</summary>
+    public Pz.Contracts.DataAsOf? DataAsOf { get; init; }
+
+    /// <summary>The file's <c>observed</c>: what a check measured.</summary>
+    public Pz.Contracts.CheckObserved? CheckObserved { get; init; }
 }
 
 /// <summary>The prior run <see cref="RunResultsReader.ReadLatest"/> found: <see cref="Status"/> is
@@ -128,10 +139,12 @@ public static class RunResultsReader
                 {
                     var cursor = wmElement.GetProperty("cursor").GetString();
                     var type = wmElement.GetProperty("type").GetString();
-                    var value = wmElement.GetProperty("value").GetString();
+                    var withheld = wmElement.TryGetProperty("withheld", out var withheldEl)
+                        && withheldEl.ValueKind == JsonValueKind.String;
+                    var value = withheld ? "" : wmElement.TryGetProperty("value", out var valueEl) ? valueEl.GetString() : null;
                     if (cursor is not null && type is not null && value is not null)
                     {
-                        watermark = new PriorWatermark(cursor, type, value);
+                        watermark = new PriorWatermark(cursor, type, value) { Withheld = withheld };
                     }
                 }
 
@@ -167,6 +180,12 @@ public static class RunResultsReader
                     watermark, observed, error, provenance, profile)
                 {
                     Label = node.TryGetProperty("label", out var label) ? label.GetString() : null,
+                    DataAsOf = node.TryGetProperty("dataAsOf", out var dataAsOfEl)
+                        ? Pz.Contracts.DataFactsJson.ReadDataAsOf(dataAsOfEl)
+                        : null,
+                    CheckObserved = node.TryGetProperty("observed", out var observedEl)
+                        ? Pz.Contracts.DataFactsJson.ReadObserved(observedEl)
+                        : null,
                 });
             }
 

@@ -52,7 +52,7 @@ internal static class IntentParser
         return text;
     }
 
-    /// <summary>A <c>columns:</c> list of <c>{ name, description, pii }</c> entries; with
+    /// <summary>A <c>columns:</c> list of <c>{ name, description, pii, event_time }</c> entries; with
     /// <paramref name="allowType"/> an entry may also carry a documented <c>type</c>, with
     /// <paramref name="allowRedact"/> a <c>redact</c> mark. Every problem is reported; entries that were refused
     /// are left out. <paramref name="redacted"/> collects the names marked <c>redact: true</c>.</summary>
@@ -77,7 +77,7 @@ internal static class IntentParser
             return intents;
         }
 
-        var allowed = new List<string> { "name", "description", "pii" };
+        var allowed = new List<string> { "name", "description", "pii", "event_time" };
         if (allowType)
         {
             allowed.Add("type");
@@ -125,6 +125,23 @@ internal static class IntentParser
                 continue;
             }
 
+            if (entry.TryGetValue("event_time", out var eventTime) && eventTime is not bool)
+            {
+                errors.Add(Shape($"column '{name}': 'event_time' must be true or false"));
+                continue;
+            }
+
+            if (eventTime is true && intents.FirstOrDefault(c => c.EventTime) is { } other)
+            {
+                errors.Add(new PzError(PzErrorCode.IntentInvalid,
+                    $"{file}: {where}: columns '{other.Name}' and '{name}' are both marked event_time; one column says " +
+                    "when a row's event happened.", file, null, $"keep event_time: true on '{other.Name}' or '{name}', not both")
+                {
+                    Range = YamlPositions.ValueRange(entry, "event_time"),
+                });
+                continue;
+            }
+
             var before = errors.Count;
             var description = Text(entry, "description", $"{where}: column '{name}'", file, errors);
             if (errors.Count > before)
@@ -138,7 +155,11 @@ internal static class IntentParser
             }
 
             intents.Add(new ColumnIntent(name, entry.TryGetValue("type", out var type) ? type?.ToString() : null,
-                description, pii is true) { NameRange = YamlPositions.ValueRange(entry, "name") });
+                description, pii is true)
+            {
+                NameRange = YamlPositions.ValueRange(entry, "name"),
+                EventTime = eventTime is true,
+            });
         }
 
         if (intents.Any(c => c.Type is not null) && intents.Any(c => c.Type is null))

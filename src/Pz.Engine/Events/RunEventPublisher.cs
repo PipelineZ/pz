@@ -95,6 +95,8 @@ public sealed class RunEventPublisher(
             Label = result.Label is { } label && label != result.Name ? label : null,
             Warning = result.Warning,
             BlockedBy = result.BlockedBy,
+            Observed = result.CheckObserved,
+            DataAsOf = result.DataAsOf,
         });
 
     /// <summary>Maps the connector's <see cref="Pz.Connectors.Abstractions.RemoteStats"/> onto the BCL-only

@@ -826,6 +826,9 @@ public static partial class DagCompiler
         //      Added after every NodeId is computed: an edge never changes an id.
         nodes = BlockSinksOnChecks(nodes);
 
+        // 10a'. Event-time columns: what each sink reports its data as of. Intent only, after every NodeId.
+        nodes = ResolveEventTimes(nodes, project);
+
         // 10b. The (read x write) pairing matrices over the finished node list; see CheckDeliveryMatrices.
         CheckDeliveryMatrices(nodes, (sink, output) => project.Pipelines
             .OrderBy(p => p.Name, StringComparer.Ordinal)
@@ -867,6 +870,135 @@ public static partial class DagCompiler
 
         var coarse = CoarseWatermarkFormatWarnings(compiled, ordered);
         return coarse.Count == 0 ? compiled : compiled with { Warnings = [.. compiled.Warnings, .. coarse] };
+    }
+
+    /// <summary>Step 10a': each sink's event-time column. Declared (<c>event_time: true</c> on the sink entity's columns or
+    /// the written pipeline's sidecar columns) wins; two different declared names for one sink are PZ0150. Otherwise the
+    /// column of the written pipeline's freshness check (one distinct, unqualified column), otherwise the one distinct
+    /// name among the incremental cursors and declared event times upstream of the written pipeline. More than one
+    /// candidate at a step is no answer at that step: pz never guesses between columns.</summary>
+    private static List<DagNode> ResolveEventTimes(List<DagNode> nodes, PzProject project)
+    {
+        if (!nodes.Any(n => n.Definition is SinkOutputDef))
+        {
+            return nodes;
+        }
+
+        var byId = nodes.ToDictionary(n => n.Id);
+        var pipelinesByName = nodes.Where(n => n.Definition is PipelineDef).ToDictionary(n => n.Name, StringComparer.Ordinal);
+        var errors = new List<PzError>();
+        var resolved = new List<DagNode>(nodes.Count);
+        foreach (var node in nodes)
+        {
+            if (node.Definition is not SinkOutputDef sink)
+            {
+                resolved.Add(node);
+                continue;
+            }
+
+            var input = sink.Output.Input;
+            var pipeline = pipelinesByName.GetValueOrDefault(input)?.Definition as PipelineDef;
+            var entityIntent = sink.Sink.EntityIntents.TryGetValue(sink.Output.Name, out var intent) ? intent.Columns : [];
+            var declared = Distinct(EventTimeNames(entityIntent).Concat(EventTimeNames(pipeline?.ColumnIntents ?? [])));
+            EventTimeColumn? eventTime = null;
+            if (declared.Count > 1)
+            {
+                errors.Add(new PzError(PzErrorCode.IntentInvalid,
+                    $"sink '{node.Name}' has two event_time columns ('{declared[0]}' on one side, '{declared[1]}' on the " +
+                    $"other): connections.yml entity '{sink.Output.Name}' and pipeline '{input}' must agree.",
+                    pipeline?.FilePath, null, "mark event_time: true on one column, on the entity or on the pipeline"));
+            }
+            else if (declared.Count == 1)
+            {
+                eventTime = new EventTimeColumn(declared[0], EventTimeColumn.Declared);
+            }
+            else
+            {
+                var freshness = Distinct(nodes
+                    .Where(n => n.Definition is CheckNodeDef c && c.PipelineName == input && c.Check.Type == "freshness")
+                    .Select(n => ((CheckNodeDef)n.Definition).Check.Columns[0]));
+                if (freshness.Count == 1 && IsPlainColumn(freshness[0]))
+                {
+                    eventTime = new EventTimeColumn(freshness[0], EventTimeColumn.FreshnessCheck);
+                }
+                else if (freshness.Count == 0 && pipelinesByName.TryGetValue(input, out var pipelineNode))
+                {
+                    var upstream = Distinct(UpstreamEventTimes(pipelineNode, byId));
+                    if (upstream.Count == 1)
+                    {
+                        eventTime = new EventTimeColumn(upstream[0], EventTimeColumn.Upstream);
+                    }
+                }
+            }
+
+            if (eventTime is not null && string.Equals(pipeline?.Materialization, "view", StringComparison.OrdinalIgnoreCase))
+            {
+                eventTime = eventTime.IsDeclared ? eventTime with { OverView = true } : null;
+            }
+
+            resolved.Add(eventTime is null ? node : node with { Definition = sink with { EventTime = eventTime } });
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new PzValidationException(errors);
+        }
+
+        return resolved;
+
+        static IEnumerable<string> EventTimeNames(IEnumerable<ColumnIntent> columns) =>
+            columns.Where(c => c.EventTime).Select(c => c.Name);
+
+        static List<string> Distinct(IEnumerable<string> names) =>
+            [.. names.Distinct(StringComparer.OrdinalIgnoreCase)];
+
+        static bool IsPlainColumn(string reference) => reference.Length > 0 && !reference.Contains('.') && reference[0] != '"';
+    }
+
+    /// <summary>Every incremental cursor and declared event time on the nodes the pipeline reads from, transitively
+    /// (source loads and pipelines; checks are not followed).</summary>
+    private static IEnumerable<string> UpstreamEventTimes(DagNode pipeline, Dictionary<NodeId, DagNode> byId)
+    {
+        var seen = new HashSet<NodeId>();
+        var queue = new Queue<NodeId>(pipeline.DependsOn);
+        while (queue.Count > 0)
+        {
+            var id = queue.Dequeue();
+            if (!seen.Add(id) || !byId.TryGetValue(id, out var node))
+            {
+                continue;
+            }
+
+            switch (node.Definition)
+            {
+                case SourceDatasetDef source:
+                    if (source.Dataset.SyncMode?.Incremental is { } incremental)
+                    {
+                        yield return incremental.Cursor;
+                    }
+
+                    foreach (var column in IntentRules.EntityColumns(source.Source, source.Dataset).Where(c => c.EventTime))
+                    {
+                        yield return column.Name;
+                    }
+
+                    break;
+                case PipelineDef upstream:
+                    foreach (var column in upstream.ColumnIntents.Where(c => c.EventTime))
+                    {
+                        yield return column.Name;
+                    }
+
+                    break;
+                default:
+                    continue;
+            }
+
+            foreach (var dependency in node.DependsOn)
+            {
+                queue.Enqueue(dependency);
+            }
+        }
     }
 
     /// <summary>Step 10a: a check with <c>blocks: sink</c> gates every SinkWrite downstream of the node it checks,

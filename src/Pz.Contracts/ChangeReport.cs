@@ -109,6 +109,9 @@ public sealed record ChangeWatermark
     [JsonPropertyName("from")] public string? From { get; init; }
     [JsonPropertyName("to")] public string? To { get; init; }
     [JsonPropertyName("sliced")] public bool Sliced { get; init; }
+    /// <summary><c>marked</c> when the cursor column is marked redact or pii, or hidden by policy: <see cref="From"/> and
+    /// <see cref="To"/> are then absent.</summary>
+    [JsonPropertyName("withheld")] public string? Withheld { get; init; }
 }
 
 /// <summary>A state write the real run would make and the sandbox did not: <c>watermark_advance</c>,

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Apache.Arrow;
 using Pz.Connectors.Abstractions.Batches;
+using Pz.Contracts;
 using Pz.Core.Dag;
 using Pz.Core.Loading;
 using Pz.Core.Validation;
@@ -105,12 +106,13 @@ public sealed class CheckExecutor : INodeExecutor
     {
         var duck = ctx.Duck;
         var predicate = NotNullPredicate(def);
-        var violations = await duck.ScalarAsync<long>(
-            $"select count(*) from {relation} where {predicate}", ct).ConfigureAwait(false);
+        var (violations, total) = await CountsAsync(duck,
+            $"select count(*) filter (where {predicate}), count(*) from {relation}", ct).ConfigureAwait(false);
+        var observed = Zero(CheckObserved.MetricNullRows, CheckObserved.UnitRows, violations, total);
 
         if (violations == 0)
         {
-            return Pass(node);
+            return Pass(node, observed);
         }
 
         // The sample query itself is skipped when opted out -- not
@@ -118,18 +120,18 @@ public sealed class CheckExecutor : INodeExecutor
         // formatted into the message that run_results.json/NDJSON both derive from.
         if (!def.SampleValues)
         {
-            return FailSuppressed(node, def, violations);
+            return FailSuppressed(node, def, violations, observed);
         }
 
         var rows = await RowProjectionAsync(ctx, def, relation, ct).ConfigureAwait(false);
         if (rows is null)
         {
-            return FailSuppressed(node, def, violations, SamplesWithheld);
+            return FailSuppressed(node, def, violations, observed, SamplesWithheld);
         }
 
         var sample = await SampleAsync(duck, $"select {rows} from {relation} where {predicate} limit 5", ct)
             .ConfigureAwait(false);
-        return Fail(node, def, violations, sample);
+        return Fail(node, def, violations, sample, observed);
     }
 
     /// <summary>violations = count of key groups with count(*) &gt; 1. Uses an explicit
@@ -139,29 +141,30 @@ public sealed class CheckExecutor : INodeExecutor
     {
         var duck = ctx.Duck;
         var dupeGroups = UniqueGroups(def, relation);
-        var violations = await duck.ScalarAsync<long>($"select count(*) from ({dupeGroups}) q", ct)
-            .ConfigureAwait(false);
+        var (violations, total) = await CountsAsync(duck,
+            $"select (select count(*) from ({dupeGroups}) q), (select count(*) from {relation})", ct).ConfigureAwait(false);
+        var observed = Zero(CheckObserved.MetricDuplicateKeys, CheckObserved.UnitKeys, violations, total);
 
         if (violations == 0)
         {
-            return Pass(node);
+            return Pass(node, observed);
         }
 
         if (!def.SampleValues)
         {
-            return FailSuppressed(node, def, violations);
+            return FailSuppressed(node, def, violations, observed);
         }
 
         var keys = await ReferenceProjectionAsync(ctx, def, relation, ct).ConfigureAwait(false);
         if (keys is null)
         {
-            return FailSuppressed(node, def, violations, SamplesWithheld);
+            return FailSuppressed(node, def, violations, observed, SamplesWithheld);
         }
 
         var groupBy = string.Join(", ", def.Check.Columns.Select(ArrowInterop.QuoteQualified));
         var sample = await SampleAsync(duck,
             $"select {keys} from {relation} group by {groupBy} having count(*) > 1 limit 5", ct).ConfigureAwait(false);
-        return Fail(node, def, violations, sample);
+        return Fail(node, def, violations, sample, observed);
     }
 
     /// <summary>options {min?, max?} (absent = unbounded); violations = 1 when count(*) falls
@@ -171,15 +174,19 @@ public sealed class CheckExecutor : INodeExecutor
         DagNode node, IDuckSession duck, CheckNodeDef def, string relation, CancellationToken ct)
     {
         var count = await duck.ScalarAsync<long>($"select count(*) from {relation}", ct).ConfigureAwait(false);
-        var min = ParseBound(def.Check.Options, "min");
-        var max = ParseBound(def.Check.Options, "max");
-
-        if ((min is null || count >= min) && (max is null || count <= max))
+        var bound = new FactBound { Min = ParseBound(def.Check.Options, "min"), Max = ParseBound(def.Check.Options, "max") };
+        var observed = new CheckObserved
         {
-            return Pass(node);
+            Metric = CheckObserved.MetricRowCount, Unit = CheckObserved.UnitRows, Value = count, Bound = bound,
+            Passed = bound.Holds(count),
+        };
+
+        if (observed.Passed)
+        {
+            return Pass(node, observed);
         }
 
-        return Fail(node, def, 1, $"row_count={count}");
+        return Fail(node, def, 1, $"row_count={count}", observed);
     }
 
     /// <summary>violations = 1 when max(column) is null (no rows -- emptiness
@@ -199,19 +206,54 @@ public sealed class CheckExecutor : INodeExecutor
         var violations = await ctx.Duck.ScalarAsync<long>(
             $"select count(*) from (select max({column}) as m from {relation}) q " +
             $"where q.m is null or q.m < timestamp '{cutoffLiteral}'", ct).ConfigureAwait(false);
+        var observed = await FreshnessObservedAsync(ctx, def, relation, maxAge, violations == 0, ct).ConfigureAwait(false);
 
         if (violations == 0)
         {
-            return Pass(node);
+            return Pass(node, observed);
         }
 
-        var maxText = ctx.CheckSamples is { } mask && mask.WithholdsReference(def.PipelineName, def.Check.Columns[0],
-                ByName(await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false)), out _)
+        // While the project marks or hides anything the newest value is not printed at all, as a custom_sql check's
+        // sample is not: a renamed copy of a marked column carries no mark, and the message reaches every reader.
+        var maxText = ctx.CheckSamples is { } mask && (mask.WithholdsAnything
+                || mask.WithholdsReference(def.PipelineName, def.Check.Columns[0],
+                    ByName(await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false)), out _))
             ? PreviewSampler.Redacted
             : await ctx.Duck.ScalarAsync<string>(
                 $"select coalesce(cast(max({column}) as varchar), 'null (no rows or all-null column)') from {relation}", ct)
                 .ConfigureAwait(false);
-        return Fail(node, def, 1, $"max({def.Check.Columns[0]})={maxText}, max_age={maxAgeRaw}");
+        return Fail(node, def, 1, $"max({def.Check.Columns[0]})={maxText}, max_age={maxAgeRaw}", observed);
+    }
+
+    /// <summary>A freshness check's age: the run's time minus the newest value, in whole seconds, and that value. Both are
+    /// withheld when the column is (see <see cref="EventTimeProbe"/>). A probe that fails (a value DuckDB cannot turn
+    /// into epoch microseconds) records the verdict without them: the fact never fails the check.</summary>
+    private static async Task<CheckObserved> FreshnessObservedAsync(
+        RunContext ctx, CheckNodeDef def, string relation, TimeSpan maxAge, bool passed, CancellationToken ct)
+    {
+        var observed = new CheckObserved
+        {
+            Metric = CheckObserved.MetricAgeSeconds, Unit = CheckObserved.UnitSeconds,
+            Bound = new FactBound { Max = (long)maxAge.TotalSeconds }, Passed = passed,
+        };
+        try
+        {
+            var probe = await EventTimeProbe.RunAsync(ctx, def.PipelineName, def.Check.Columns[0], relation, ct)
+                .ConfigureAwait(false);
+            return observed with
+            {
+                Rows = probe.Rows,
+                Value = probe.LatestUtc is { } latest
+                    ? (long)Math.Floor((ctx.EffectiveTime.GetUtcNow().UtcDateTime - latest).TotalSeconds)
+                    : null,
+                Latest = probe.Latest,
+                Withheld = probe.Withheld ? DataFactsJson.WithheldMarked : null,
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return observed;
+        }
     }
 
     /// <summary>violations = count of ROWS whose column value is non-null and
@@ -226,27 +268,28 @@ public sealed class CheckExecutor : INodeExecutor
         var column = ArrowInterop.QuoteQualified(def.Check.Columns[0]);
         var predicate = AcceptedValuesPredicate(def);
 
-        var violations = await duck.ScalarAsync<long>(
-            $"select count(*) from {relation} where {predicate}", ct).ConfigureAwait(false);
+        var (violations, total) = await CountsAsync(duck,
+            $"select count(*) filter (where {predicate}), count(*) from {relation}", ct).ConfigureAwait(false);
+        var observed = Zero(CheckObserved.MetricUnexpectedRows, CheckObserved.UnitRows, violations, total);
         if (violations == 0)
         {
-            return Pass(node);
+            return Pass(node, observed);
         }
 
         if (!def.SampleValues)
         {
-            return FailSuppressed(node, def, violations);
+            return FailSuppressed(node, def, violations, observed);
         }
 
         var values = await ReferenceProjectionAsync(ctx, def, relation, ct).ConfigureAwait(false);
         if (values is null)
         {
-            return FailSuppressed(node, def, violations, SamplesWithheld);
+            return FailSuppressed(node, def, violations, observed, SamplesWithheld);
         }
 
         var sample = await SampleAsync(duck,
             $"select distinct {values} from {relation} where {predicate} limit 5", ct).ConfigureAwait(false);
-        return Fail(node, def, violations, sample);
+        return Fail(node, def, violations, sample, observed);
     }
 
     /// <summary>The user's SQL runs VERBATIM (no templating)
@@ -264,24 +307,25 @@ public sealed class CheckExecutor : INodeExecutor
         var countQuery = $"select count(*) from ({sql}) q";
         ctx.PublishNodeSql(node, countQuery);
         var violations = await duck.ScalarAsync<long>(countQuery, ct).ConfigureAwait(false);
+        var observed = Zero(CheckObserved.MetricViolatingRows, CheckObserved.UnitRows, violations, null);
         if (violations == 0)
         {
-            return Pass(node);
+            return Pass(node, observed);
         }
 
         if (!def.SampleValues)
         {
-            return FailSuppressed(node, def, violations);
+            return FailSuppressed(node, def, violations, observed);
         }
 
         // Its columns are whatever the SQL names them, so a withheld column could come back under any alias.
         if (ctx.CheckSamples is { WithholdsAnything: true })
         {
-            return FailSuppressed(node, def, violations, SamplesWithheld);
+            return FailSuppressed(node, def, violations, observed, SamplesWithheld);
         }
 
         var sample = await SampleAsync(duck, $"select * from ({sql}) q limit 5", ct).ConfigureAwait(false);
-        return Fail(node, def, violations, sample);
+        return Fail(node, def, violations, sample, observed);
     }
 
     /// <summary>YAML scalar -> typed DuckDB literal. Only loader-shaped scalars arrive here
@@ -310,28 +354,48 @@ public sealed class CheckExecutor : INodeExecutor
         return NodeResult.Failed(node, error);
     }
 
-    private static NodeResult Pass(DagNode node) =>
-        new(node.Id, node.Kind, node.Name, NodeStatus.Success, 0, TimeSpan.Zero, null);
+    private static NodeResult Pass(DagNode node, CheckObserved observed) =>
+        new(node.Id, node.Kind, node.Name, NodeStatus.Success, 0, TimeSpan.Zero, null) { CheckObserved = observed };
 
-    private static NodeResult Fail(DagNode node, CheckNodeDef def, long violations, string sample)
+    /// <summary>A count that must be zero: <c>bound.max = 0</c>, with the relation's rows when they mean anything.</summary>
+    private static CheckObserved Zero(string metric, string unit, long value, long? rows) => new()
+    {
+        Metric = metric, Unit = unit, Value = value, Rows = rows, Bound = new FactBound { Max = 0 }, Passed = value == 0,
+    };
+
+    /// <summary>Two counts from one aggregate statement (a violation count and the relation's rows).</summary>
+    private static async Task<(long First, long Second)> CountsAsync(IDuckSession duck, string sql, CancellationToken ct)
+    {
+        var rows = await PreviewSampler.QueryStringsAsync(duck,
+            $"select cast(a as varchar), cast(b as varchar) from ({sql}) q(a, b)", ct).ConfigureAwait(false);
+        return (long.Parse(rows[0][0]!, CultureInfo.InvariantCulture), long.Parse(rows[0][1]!, CultureInfo.InvariantCulture));
+    }
+
+    private static NodeResult Fail(DagNode node, CheckNodeDef def, long violations, string sample, CheckObserved observed)
     {
         var message = $"check {def.Check.Type} failed on staging.{def.PipelineName}: " +
             $"{violations} violation(s); sample: {sample}";
         var error = new PzError(PzErrorCode.CheckFailed, message, null, null, null);
-        return new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Failed, violations, TimeSpan.Zero, error);
+        return new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Failed, violations, TimeSpan.Zero, error)
+        {
+            CheckObserved = observed,
+        };
     }
 
     /// <summary>The PII opt-out path -- violation COUNT still shown,
     /// no per-row VALUES. Since <see cref="NodeResult.Error"/> is the sole source both
     /// <c>RunResultsWriter</c> (run_results.json) and <c>RunEventPublisher</c> (the NDJSON event stream)
     /// read the failure message from, suppressing the sample here suppresses it from both.</summary>
-    private static NodeResult FailSuppressed(DagNode node, CheckNodeDef def, long violations,
+    private static NodeResult FailSuppressed(DagNode node, CheckNodeDef def, long violations, CheckObserved observed,
         string reason = "samples disabled")
     {
         var message = $"check {def.Check.Type} failed on staging.{def.PipelineName}: " +
             $"{violations} violation(s) ({reason})";
         var error = new PzError(PzErrorCode.CheckFailed, message, null, null, null);
-        return new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Failed, violations, TimeSpan.Zero, error);
+        return new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Failed, violations, TimeSpan.Zero, error)
+        {
+            CheckObserved = observed,
+        };
     }
 
     private const string SamplesWithheld = "samples withheld: the project withholds columns";

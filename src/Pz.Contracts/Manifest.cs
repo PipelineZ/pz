@@ -148,6 +148,33 @@ public sealed record ManifestNode
     /// <summary>Where each output column comes from, column by column (pipeline and sink-write nodes). Set only
     /// when output schemas are bound; null in a manifest file. Analysis only.</summary>
     [JsonPropertyName("lineage")] public NodeLineage? Lineage { get; init; }
+    /// <summary>A check node: what it measures and the bound it holds, the same metric, unit and bound its
+    /// run_results <c>observed</c> reports. Analysis only.</summary>
+    [JsonPropertyName("check")] public ManifestCheck? Check { get; init; }
+    /// <summary>A sink-write node with an event-time column: the column its run_results <c>dataAsOf</c> reports and how
+    /// it was chosen. Null when the sink reports no data watermark. Analysis only.</summary>
+    [JsonPropertyName("eventTime")] public ManifestEventTime? EventTime { get; init; }
+}
+
+/// <summary>A check as declared: its type, the columns it names, the metric its runs report with unit and bound, its
+/// severity (<c>error</c> or <c>warn</c>) and whether a failure blocks the sinks downstream.</summary>
+public sealed record ManifestCheck
+{
+    [JsonPropertyName("type")] public string Type { get; init; } = "";
+    [JsonPropertyName("columns")] public IReadOnlyList<string> Columns { get; init; } = [];
+    [JsonPropertyName("metric")] public string Metric { get; init; } = "";
+    [JsonPropertyName("unit")] public string Unit { get; init; } = "";
+    [JsonPropertyName("bound")] public FactBound Bound { get; init; } = new();
+    [JsonPropertyName("severity")] public string Severity { get; init; } = "error";
+    [JsonPropertyName("blocks")] public bool Blocks { get; init; }
+}
+
+/// <summary>A sink's event-time column: <see cref="Source"/> is <c>declared</c>, <c>freshness_check</c> or
+/// <c>upstream</c>, as in <see cref="DataAsOf.Source"/>.</summary>
+public sealed record ManifestEventTime
+{
+    [JsonPropertyName("column")] public string Column { get; init; } = "";
+    [JsonPropertyName("source")] public string Source { get; init; } = "";
 }
 
 /// <summary>A declared connection. <see cref="Settings"/> holds only location settings as text: an option the

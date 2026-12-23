@@ -9,6 +9,11 @@ namespace Pz.Core.Model;
 public sealed record ColumnIntent(string Name, string? Type = null, string? Description = null, bool Pii = false)
 {
     public PzSpan? NameRange { get; init; }
+
+    /// <summary><c>event_time: true</c>: the column says when each row's event happened, so a sink that writes it
+    /// reports the newest value as its data's "as of" (<c>dataAsOf</c> in run_results.json). At most one per list.
+    /// Like the rest of intent, never part of a NodeId.</summary>
+    public bool EventTime { get; init; }
 }
 
 /// <summary>What connections.yml says about one entity, whichever directions it declares (or none).</summary>
@@ -48,6 +53,7 @@ public static class IntentRules
                 Type = first.Type ?? intent.Type,
                 Description = first.Description ?? intent.Description,
                 Pii = first.Pii || intent.Pii,
+                EventTime = first.EventTime || intent.EventTime,
             };
         }
 

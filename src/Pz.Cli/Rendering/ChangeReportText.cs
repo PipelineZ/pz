@@ -35,7 +35,9 @@ internal static class ChangeReportText
             var line = $"  source  {source.Name}  {source.RowsLanded.ToString(CultureInfo.InvariantCulture)} rows landed  {source.ReadShape}";
             if (source.Watermark is { } wm)
             {
-                line += $"  watermark {wm.Column}  {wm.From ?? "none"} -> {wm.To ?? "unchanged"} (sliced)";
+                line += wm.Withheld is not null
+                    ? $"  watermark {wm.Column}  (withheld: the column is marked) (sliced)"
+                    : $"  watermark {wm.Column}  {wm.From ?? "none"} -> {wm.To ?? "unchanged"} (sliced)";
             }
 
             lines.Add(line);

@@ -54,7 +54,8 @@
                   "column": { "type": "string" },
                   "from": { "type": "string" },
                   "to": { "type": "string" },
-                  "sliced": { "type": "boolean" }
+                  "sliced": { "type": "boolean" },
+                  "withheld": { "const": "marked", "description": "The cursor column is marked redact or pii, or hidden by policy: from and to are absent." }
                 }
               },
               "sync_state": { "const": "untouched" }

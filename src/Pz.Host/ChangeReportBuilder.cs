@@ -33,6 +33,10 @@ internal static class ChangeReportBuilder
         ChangeReportInputs input, CompareOutcome? compare, CancellationToken ct)
     {
         var results = input.Results.ToDictionary(r => r.Id);
+        // An agent reads the report (pz_run's envelope, change_report.json): while the project marks or hides anything
+        // it gets counts only, as everywhere else an agent reads a check or a watermark (pz_state).
+        var agentCountsOnly = input.Actor == ActorKind.Ai
+            && (input.Marks is not { All.Count: 0 } || PolicyData.HiddenForAnyActor(input.Policy).Count > 0);
         var sinks = input.RealDag.Nodes.Where(n => n.Definition is SinkOutputDef)
             .OrderBy(n => ((SinkOutputDef)n.Definition).Sink.Name, StringComparer.Ordinal)
             .ThenBy(n => ((SinkOutputDef)n.Definition).Output.Name, StringComparer.Ordinal)
@@ -102,12 +106,20 @@ internal static class ChangeReportBuilder
             {
                 var key = WatermarkStore.Key(def.Source.Name, def.Dataset.Name);
                 var candidate = result?.WatermarkCandidate;
+                var column = candidate?.Cursor ?? incremental.Cursor;
+                // A cursor value is a row value: withheld for a marked or hidden cursor column, as in run_results.json.
+                var withheld = agentCountsOnly
+                    || (input.Marks?.All.Contains(column, StringComparer.OrdinalIgnoreCase) ?? true)
+                    || (result?.WatermarkWithheld ?? false)
+                    || (PolicyData.HiddenForAnyActor(input.Policy) is { Count: > 0 } hide
+                        && ColumnHiding.IsHidden(hide, [node.Name, node.Label], column));
                 watermark = new ChangeWatermark
                 {
-                    Column = candidate?.Cursor ?? incremental.Cursor,
-                    From = input.State.Watermarks.Get(key)?.Value,
-                    To = candidate?.Value,
+                    Column = column,
+                    From = withheld ? null : input.State.Watermarks.Get(key)?.Value,
+                    To = withheld ? null : candidate?.Value,
                     Sliced = true,
+                    Withheld = withheld ? DataFactsJson.WithheldMarked : null,
                 };
                 stateOps.Add(new ChangeStateOp { Op = "watermark_advance", Target = key, WouldApply = candidate is not null });
             }
@@ -164,7 +176,9 @@ internal static class ChangeReportBuilder
                         NodeStatus.Failed => "failed",
                         _ => "skipped",
                     },
-                    Message = r?.Error?.Message,
+                    Message = r?.Error?.Message is { } message
+                        ? Pz.Engine.Checks.DataFactsMask.CheckMessage(message, r.CheckObserved, agentCountsOnly)
+                        : null,
                 };
             })
             .ToList();

@@ -9,6 +9,9 @@ namespace Pz.Engine.Execution;
 /// have no DAG nodes, so every node this executor sees is table- or view-materialized.</summary>
 public sealed class PipelineExecutor : INodeExecutor
 {
+    /// <summary>What a <c>node_sql</c> event shows in place of a watermark value whose cursor column is marked.</summary>
+    internal const string WithheldLiteral = "NULL /* watermark withheld: the cursor column is marked */";
+
     public async Task<NodeResult> ExecuteAsync(DagNode node, RunContext ctx, CancellationToken ct)
     {
         var def = (PipelineDef)node.Definition;
@@ -20,6 +23,7 @@ public sealed class PipelineExecutor : INodeExecutor
         // else NULL, which makes the compiler's NULL-guard arm (<expr> IS NULL OR ...) true and passes
         // every row. Empty WatermarkSubstitutions (the common case) leaves the SQL byte-untouched.
         var sql = node.RenderedSql!;
+        var published = sql;
         foreach (var sub in node.WatermarkSubstitutions)
         {
             Watermark? stored = ctx.FullRefresh
@@ -40,13 +44,19 @@ public sealed class PipelineExecutor : INodeExecutor
             }
 
             var literal = stored is null ? "NULL" : CursorLiterals.Typed(stored.TypeName, stored.Value);
+            // A marked cursor's value is a row value: --log-sql shows a placeholder where the statement has it.
+            // No mask: nothing is known about what is marked, so the value is withheld (fail closed).
+            var withheld = stored is not null && (ctx.CheckSamples is not { } mask || mask.WithholdsValueOf(stored.Cursor,
+                [StagingName.ForSourceLoad(sub.SourceName, sub.Dataset), $"{sub.SourceName}.{sub.Dataset}"]));
+            published = published.Replace($"'{sub.Sentinel}'", withheld ? WithheldLiteral : literal, StringComparison.Ordinal);
             sql = sql.Replace($"'{sub.Sentinel}'", literal, StringComparison.Ordinal);
         }
 
-        // Built once and executed as published, so --log-sql shows the exact string DuckDB receives.
+        // Built once and executed as published, so --log-sql shows the exact string DuckDB receives (but for a
+        // withheld watermark value).
         var prefix = $"CREATE OR REPLACE {relationKind} staging.{node.Name} AS (";
         var statement = $"{prefix}{sql})";
-        ctx.PublishNodeSql(node, statement);
+        ctx.PublishNodeSql(node, $"{prefix}{published})");
         try
         {
             await ctx.Duck.ExecuteAsync(statement, ct).ConfigureAwait(false);

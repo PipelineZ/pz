@@ -58,7 +58,8 @@
               "name": { "type": "string" },
               "type": { "type": "string" },
               "description": { "type": "string" },
-              "pii": { "type": "boolean", "description": "Masked in previews and samples." }
+              "pii": { "type": "boolean", "description": "Masked in previews and samples." },
+              "event_time": { "type": "boolean", "description": "When each row's event happened: a sink writing this entity reports the newest value as dataAsOf. At most one column." }
             }
           }
         }

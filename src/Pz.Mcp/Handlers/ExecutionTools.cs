@@ -318,7 +318,7 @@ internal static class ExecutionTools
             return ToolEnvelope.Ok(json =>
             {
                 json.WriteStartObject("result");
-                WriteRun(json, run);
+                WriteRun(json, run, DataTools.AgentSeesCellValues(pz, projectDir));
                 json.WriteEndObject();
             });
         }
@@ -341,7 +341,7 @@ internal static class ExecutionTools
 
         if (outcome.Sandbox is { } sandbox)
         {
-            return RenderSandbox(outcome, sandbox);
+            return RenderSandbox(outcome, sandbox, DataTools.AgentSeesCellValues(pz, projectDir));
         }
 
         try
@@ -359,7 +359,7 @@ internal static class ExecutionTools
                 json.WriteStartObject("result");
                 if (run is not null)
                 {
-                    WriteRun(json, run);
+                    WriteRun(json, run, DataTools.AgentSeesCellValues(pz, projectDir));
                 }
 
                 json.WriteNumber("exit_code", outcome.ExitCode);
@@ -385,7 +385,7 @@ internal static class ExecutionTools
 
     /// <summary>A sandbox run is not in the run store, so its envelope is built from the outcome: the nodes, the
     /// change report (compact, as the report object) and the usual exit code, notices and warnings.</summary>
-    private static string RenderSandbox(McpRunOutcome outcome, RunOutcome sandbox) =>
+    private static string RenderSandbox(McpRunOutcome outcome, RunOutcome sandbox, bool cellValues) =>
         ToolEnvelope.Ok(json =>
         {
             json.WriteStartObject("result");
@@ -410,7 +410,8 @@ internal static class ExecutionTools
                 {
                     json.WriteStartObject("error");
                     json.WriteString("code", error.Code);
-                    json.WriteString("message", error.Message);
+                    json.WriteString("message",
+                        AgentMessage(node.Kind.ToString(), error.Message, node.CheckObserved, cellValues));
                     json.WriteEndObject();
                 }
 
@@ -441,7 +442,15 @@ internal static class ExecutionTools
             : stores.Artifacts.ReadAllNewestFirst()
                 .FirstOrDefault(r => string.Equals(r.RunId, runId, StringComparison.Ordinal));
 
-    private static void WriteRun(Utf8JsonWriter json, PriorRun run)
+    /// <summary>A check's failure message quotes cell values (a sample, a newest value). The agent gets it only when it
+    /// may read cell values and the run masked nothing; otherwise the counts the check measured, the pz_profile
+    /// counts-only rule. Every other node's message is unchanged.</summary>
+    internal static string AgentMessage(string kind, string message, Pz.Contracts.CheckObserved? observed, bool cellValues) =>
+        kind == "Check" ? Pz.Engine.Checks.DataFactsMask.CheckMessage(message, observed, countsOnly: !cellValues) : message;
+
+    /// <param name="cellValues">False: a value derived from a cell (a freshness age, a newest value) is left out of the
+    /// data facts and only their counts are written.</param>
+    private static void WriteRun(Utf8JsonWriter json, PriorRun run, bool cellValues)
     {
         json.WriteString("run_id", run.RunId);
         json.WriteString("status", run.Status);
@@ -462,7 +471,7 @@ internal static class ExecutionTools
             {
                 json.WriteStartObject("error");
                 json.WriteString("code", error.Code);
-                json.WriteString("message", error.Message);
+                json.WriteString("message", AgentMessage(node.Kind, error.Message, node.CheckObserved, cellValues));
                 if (error.Class is { } errorClass)
                 {
                     json.WriteString("class", errorClass);
@@ -474,6 +483,19 @@ internal static class ExecutionTools
                 }
 
                 json.WriteEndObject();
+            }
+
+            // Additive: the data facts, counts only unless the agent may read cell values (and the run masked nothing).
+            if (node.CheckObserved is { } observed)
+            {
+                Pz.Contracts.DataFactsJson.WriteObserved(json,
+                    cellValues && observed.Masked is not true ? observed : observed.CountsOnly());
+            }
+
+            if (node.DataAsOf is { } dataAsOf)
+            {
+                Pz.Contracts.DataFactsJson.WriteDataAsOf(json,
+                    cellValues && dataAsOf.Masked is not true ? dataAsOf : dataAsOf.CountsOnly());
             }
 
             json.WriteEndObject();

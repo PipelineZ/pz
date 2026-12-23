@@ -353,6 +353,26 @@ internal static partial class DataTools
         new(PzErrorCode.StagingQueryOptionsInvalid, $"pz_staging_query: {rule}.", null, null,
             "pass one SELECT over the run's tables, named staging.<name>; `select * from duckdb_tables()` lists them");
 
+    /// <summary>Whether the agent may read a recorded value derived from a cell (a freshness check's age and newest
+    /// value, a sink's data as of): only while the project compiles now, marks no column and its policy hides none for
+    /// the agent. Otherwise counts only, the <c>pz_profile</c> rule.</summary>
+    internal static bool AgentSeesCellValues(PzHost pz, string projectDir)
+    {
+        if (CompiledMarks(pz, projectDir).Marks is not { Count: 0 })
+        {
+            return false;
+        }
+
+        try
+        {
+            return AgentPolicy(projectDir, pz).Rules is not { HideColumns.Count: > 0 };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Every column any compiled node marks redacted or pii, and every node's name and label, or nulls when the
     /// project does not compile.</summary>
     private static (List<string>? Marks, List<string>? Nodes) CompiledMarks(PzHost pz, string projectDir)

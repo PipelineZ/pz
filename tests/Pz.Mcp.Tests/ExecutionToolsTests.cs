@@ -59,6 +59,62 @@ public class ExecutionToolsTests
     }
 
     [Fact]
+    public async Task A_sandbox_envelope_and_its_change_report_carry_no_cell_value_while_the_project_marks_a_column()
+    {
+        using var p = new TempProject();
+        File.WriteAllText(Path.Combine(p.Dir, "data", "orders.csv"), "id,amount\n1,987654\n");
+        Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
+        File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "stg_orders.yml"),
+            "pipeline: stg_orders\ncolumns:\n  - { name: id, pii: true }\n" +
+            "checks:\n  - accepted_values: { column: amount, values: [1] }\n");
+
+        var envelope = await ExecutionTools.RunAsync(
+            p.Dir, flowNames: [], all: true, fullRefresh: false, RealServices(), CancellationToken.None,
+            sandbox: true, slice: 10, allowRun: true, allowData: false);
+
+        // Without --allow-data the report has no sink samples: the check's message is the one place a cell could be.
+        var result = JsonDocument.Parse(envelope).RootElement.GetProperty("result");
+        var report = File.ReadAllText(Path.Combine(
+            p.Dir, ".pz", "sandbox", result.GetProperty("run_id").GetString()!, "change_report.json"));
+        Assert.Contains("unexpected_rows=1 rows", envelope, StringComparison.Ordinal);
+        Assert.Contains("unexpected_rows=1 rows", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("987654", envelope, StringComparison.Ordinal);
+        Assert.DoesNotContain("987654", report, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_sandbox_change_report_withholds_watermark_values_from_the_agent_while_anything_is_marked()
+    {
+        using var p = new TempProject();
+        File.WriteAllText(Path.Combine(p.Dir, "data", "orders.csv"), "id,amount\n41234,10\n");
+        // A typed read contract: an incremental cursor needs its type.
+        File.WriteAllText(Path.Combine(p.Dir, "connections.yml"),
+            "raw:\n  connector: localfiles\n  entities:\n    orders:\n      read:\n        path: data/orders.csv\n" +
+            "        format: csv\n        columns:\n          id: bigint\n          amount: bigint\n" +
+            "out:\n  connector: localfiles\n  root: out\n");
+        p.WritePipeline("stg_orders",
+            "select id, amount\nfrom {{ source('raw', 'orders') }}\nwhere id > {{ watermark('raw', 'orders') }}\n");
+        p.WritePipeline("orders_out",
+            "INSERT INTO {{ sink('out', 'orders_out', format: 'csv', strategy: 'append', duplicates: 'accept') }}\n" +
+            "select * from {{ ref('stg_orders') }}\n");
+        Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
+        File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "stg_orders.yml"),
+            "pipeline: stg_orders\ncolumns:\n  - { name: amount, pii: true }\n");
+
+        var envelope = await ExecutionTools.RunAsync(
+            p.Dir, flowNames: [], all: true, fullRefresh: false, RealServices(), CancellationToken.None,
+            sandbox: true, slice: 10, allowRun: true, allowData: false);
+
+        Assert.True(JsonDocument.Parse(envelope).RootElement.GetProperty("ok").GetBoolean(), envelope);
+        var report = JsonDocument.Parse(envelope).RootElement.GetProperty("result").GetProperty("change_report");
+        var watermark = report.GetProperty("effects").GetProperty("sources")[0].GetProperty("watermark");
+        Assert.Equal("id", watermark.GetProperty("column").GetString());
+        Assert.Equal("marked", watermark.GetProperty("withheld").GetString());
+        Assert.False(watermark.TryGetProperty("to", out _));
+        Assert.DoesNotContain("41234", envelope, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_real_run_is_refused_without_allow_run_and_slice_or_compare_need_a_sandbox()
     {
         using var p = new TempProject();

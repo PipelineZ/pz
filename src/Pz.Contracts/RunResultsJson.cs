@@ -13,6 +13,8 @@ namespace Pz.Contracts;
 [JsonSerializable(typeof(RunResults))]
 [JsonSerializable(typeof(RunDiagnostic))]
 [JsonSerializable(typeof(NodeProfile))]
+[JsonSerializable(typeof(CheckObserved))]
+[JsonSerializable(typeof(DataAsOf))]
 [JsonSerializable(typeof(Manifest))]
 [JsonSerializable(typeof(StateView))]
 [JsonSerializable(typeof(ChangeReport))]
@@ -200,7 +202,15 @@ public static class RunResultsJson
             json.WriteStartObject("watermark");
             json.WriteString("cursor", wm.Cursor);
             json.WriteString("type", wm.Type);
-            json.WriteString("value", wm.Value);
+            if (wm.Withheld is { } withheld)
+            {
+                json.WriteNull("value");
+                json.WriteString("withheld", withheld);
+            }
+            else
+            {
+                json.WriteString("value", wm.Value);
+            }
             json.WriteEndObject();
         }
 
@@ -249,6 +259,8 @@ public static class RunResultsJson
         }
 
         if (node.Profile is { } profile) { NodeProfileJson.Write(json, profile); }
+        if (node.Observed is { } checkObserved) { DataFactsJson.WriteObserved(json, checkObserved); }
+        if (node.DataAsOf is { } dataAsOf) { DataFactsJson.WriteDataAsOf(json, dataAsOf); }
         WriteExtra(json, node.Extra);
         json.WriteEndObject();
     }

@@ -104,4 +104,41 @@ public class IntrospectToolsTests
         Assert.Equal("20260101T000000Z", latest.GetProperty("run_id").GetString());
         Assert.Equal("test", latest.GetProperty("command").GetString());
     }
+
+    private static void WriteWatermark(TempProject p)
+    {
+        Directory.CreateDirectory(Path.Combine(p.Dir, ".pz", "state"));
+        File.WriteAllText(Path.Combine(p.Dir, ".pz", "state", "watermarks.json"),
+            """{"watermarks":{"raw.orders":{"cursor":"amount","type":"bigint","value":"20","runId":"r1"}}}""");
+    }
+
+    [Fact]
+    public void State_shows_the_agent_watermark_values_while_nothing_is_marked()
+    {
+        using var p = new TempProject();
+        WriteWatermark(p);
+
+        var entry = JsonDocument.Parse(IntrospectTools.State(p.Dir, RealServices())).RootElement
+            .GetProperty("result").GetProperty("watermarks").GetProperty("entries")[0];
+
+        Assert.Equal("20", entry.GetProperty("value").GetString());
+        Assert.False(entry.TryGetProperty("withheld", out _));
+    }
+
+    [Fact]
+    public void State_withholds_watermark_values_from_the_agent_while_the_project_marks_a_column()
+    {
+        using var p = new TempProject();
+        WriteWatermark(p);
+        Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
+        File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "stg_orders.yml"),
+            "pipeline: stg_orders\ncolumns:\n  - { name: amount, pii: true }\n");
+
+        var entry = JsonDocument.Parse(IntrospectTools.State(p.Dir, RealServices())).RootElement
+            .GetProperty("result").GetProperty("watermarks").GetProperty("entries")[0];
+
+        Assert.Equal(JsonValueKind.Null, entry.GetProperty("value").ValueKind);
+        Assert.Equal("marked", entry.GetProperty("withheld").GetString());
+        Assert.Equal("amount", entry.GetProperty("cursor").GetString());
+    }
 }

@@ -87,6 +87,10 @@ public sealed record RunNodeResult
     [JsonPropertyName("remote")] public NodeRemote? Remote { get; init; }
     /// <summary>Present only for a node that opted in to profiling (<c>profile:</c>).</summary>
     [JsonPropertyName("profile")] public NodeProfile? Profile { get; init; }
+    /// <summary>A Check node: what it measured, on pass and on fail.</summary>
+    [JsonPropertyName("observed")] public CheckObserved? Observed { get; init; }
+    /// <summary>A SinkWrite node with an event-time column: how fresh the data it wrote is.</summary>
+    [JsonPropertyName("dataAsOf")] public DataAsOf? DataAsOf { get; init; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
 }
 
@@ -223,12 +227,16 @@ public sealed record NodeColumn
 }
 
 /// <summary>The slice identity a SourceLoad produced: the candidate <c>MAX(cursor)</c> (or windowed upper
-/// bound), with its type name and the value rendered as text.</summary>
+/// bound), with its type name and the value rendered as text. When the cursor column is marked <c>redact</c> or
+/// <c>pii</c> anywhere in the project, or hidden by any policy rule, the value is not written:
+/// <see cref="Withheld"/> is <c>marked</c> and <see cref="Value"/> reads as empty.</summary>
 public sealed record NodeWatermark
 {
     [JsonPropertyName("cursor")] public string Cursor { get; init; } = "";
     [JsonPropertyName("type")] public string Type { get; init; } = "";
-    [JsonPropertyName("value")] public string Value { get; init; } = "";
+    /// <summary>Written as an explicit <c>null</c> when <see cref="Withheld"/> is set.</summary>
+    [JsonPropertyName("value")] public string? Value { get; init; } = "";
+    [JsonPropertyName("withheld")] public string? Withheld { get; init; }
 }
 
 /// <summary>Each stage's wall time in milliseconds, and its start offset from the node's start.</summary>
