@@ -10,6 +10,7 @@ namespace Pz.Mcp.Tests;
 /// itself calls (mirrors <see cref="ExecutionToolsTests"/>'s "call the CLI's own wiring" convention).
 /// `homeOverride` redirects copilot-cli's `~/.copilot/mcp-config.json` target to a temp dir on every
 /// call here -- no test in this file may ever touch a real `~/.copilot`.</summary>
+[Collection(ConsoleSerialized.Name)]
 public sealed class ClientSetupTests : IDisposable
 {
     private readonly string _project = MakeTempDir("proj");

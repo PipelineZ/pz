@@ -9,6 +9,9 @@ namespace Pz.Mcp.Tests;
 /// a plain <c>PzHost</c> -- the same one `pz mcp` itself uses --
 /// rather than a duplicated set of fields, so the CLI verb and these tests share exactly one
 /// construction.</summary>
+// Redirects the process-global Console to assert on what a run says: it must not share the console with the
+// classes that run projects in parallel, or their lines land in this test's capture.
+[Collection(ConsoleSerialized.Name)]
 public class ExecutionToolsTests
 {
     private static Pz.Host.PzHost RealServices() => new();
@@ -576,4 +579,11 @@ public class ExecutionToolsTests
         Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
         Assert.Equal("PZ0502", doc.RootElement.GetProperty("errors")[0].GetProperty("code").GetString());
     }
+}
+
+/// <summary>Runs after every parallel test, alone: for tests that redirect Console.Out/Error.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ConsoleSerialized
+{
+    public const string Name = "console-serialized";
 }
