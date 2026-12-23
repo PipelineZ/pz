@@ -19,12 +19,12 @@ internal static class RetiredConnectionDirectories
         })
         {
             var path = Path.Combine(projectDir, directory);
-            if (!Directory.Exists(path))
+            if (!ProjectFiles.DirectoryExists(path))
             {
                 continue;
             }
 
-            foreach (var file in Directory.EnumerateFiles(path, "*.yml").OrderBy(f => f, StringComparer.Ordinal))
+            foreach (var file in ProjectFiles.EnumerateFiles(path, ".yml", SearchOption.TopDirectoryOnly))
             {
                 var relativePath = ProjectLoader.RelativePath(projectDir, file);
                 errors.Add(new PzError(PzErrorCode.RetiredConnectionDirectory,

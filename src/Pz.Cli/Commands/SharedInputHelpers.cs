@@ -142,6 +142,69 @@ internal static class SharedInputHelpers
         return false;
     }
 
+    /// <summary>Runs <paramref name="body"/> with the <c>--overlay</c> buffers laid over <paramref name="projectDir"/>
+    /// (see <see cref="ProjectOverlay"/>), or as is when there is none. A session opened inside refuses to write. An
+    /// unreadable or invalid overlay is reported the way the verb reports a load error.</summary>
+    internal static async Task<int> WithOverlayAsync(string? overlayArg, string projectDir, bool json, Func<Task<int>> body)
+    {
+        if (overlayArg is null)
+        {
+            return await body().ConfigureAwait(false);
+        }
+
+        var parsed = ReadOverlay(overlayArg);
+        if (!parsed.Ok)
+        {
+            return FailLoad(json, parsed.Errors);
+        }
+
+        try
+        {
+            using var scope = parsed.Value!.Enter(projectDir);
+            return await body().ConfigureAwait(false);
+        }
+        catch (PzValidationException ex)
+        {
+            return FailLoad(json, ex.Errors);
+        }
+    }
+
+    internal static int WithOverlay(string? overlayArg, string projectDir, bool json, Func<int> body) =>
+        WithOverlayAsync(overlayArg, projectDir, json, () => Task.FromResult(body())).GetAwaiter().GetResult();
+
+    /// <summary>The <c>--overlay</c> argument: a file, or <c>-</c> for stdin, read up to four times
+    /// <see cref="ProjectOverlay.MaxTotalBytes"/> (JSON escaping included) and parsed.</summary>
+    internal static HostResult<ProjectOverlay> ReadOverlay(string arg)
+    {
+        const long limit = ProjectOverlay.MaxTotalBytes * 4;
+        try
+        {
+            using var stream = arg == "-" ? Console.OpenStandardInput() : File.OpenRead(arg);
+            using var bounded = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (bounded.Length + read > limit)
+                {
+                    return Refuse($"the overlay is larger than {limit} bytes");
+                }
+
+                bounded.Write(buffer, 0, read);
+            }
+
+            return ProjectOverlay.Parse(System.Text.Encoding.UTF8.GetString(bounded.GetBuffer(), 0, (int)bounded.Length));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return Refuse($"cannot read the overlay '{arg}': {ex.Message}");
+        }
+
+        static HostResult<ProjectOverlay> Refuse(string message) => new(null,
+            [DiagnosticMapper.From(new PzError(PzErrorCode.OverlayRefused, message, null, null,
+                "pass a JSON file of {\"files\":[{\"path\",\"content\"}]} or - to read it from stdin"))], []);
+    }
+
     /// <summary>The one stdout line a `--json` verb writes.</summary>
     internal static void WriteJson(string envelope) => Console.Out.WriteLine(envelope);
 

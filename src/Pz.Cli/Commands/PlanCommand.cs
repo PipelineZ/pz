@@ -45,17 +45,23 @@ internal static class PlanCommand
         command.Options.Add(SharedOptions.NoLockCheck);
         command.Options.Add(SharedOptions.Json);
         command.Options.Add(fullRefreshOption);
+        command.Options.Add(SharedOptions.Overlay);
         PolicyArgs.AddTo(command);
-        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => Execute(
-            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
-            parseResult.GetValue(varsOption),
-            parseResult.GetValue(namesArgument) ?? [],
-            parseResult.GetValue(SharedOptions.Select),
-            parseResult.GetValue(SharedOptions.All),
-            parseResult.GetValue(SharedOptions.NoLockCheck),
-            ct,
-            parseResult.GetValue(SharedOptions.Json),
-            parseResult.GetValue(fullRefreshOption))));
+        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () =>
+        {
+            var projectDir = parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory();
+            var json = parseResult.GetValue(SharedOptions.Json);
+            return SharedInputHelpers.WithOverlayAsync(parseResult.GetValue(SharedOptions.Overlay), projectDir, json, () => Execute(
+                projectDir,
+                parseResult.GetValue(varsOption),
+                parseResult.GetValue(namesArgument) ?? [],
+                parseResult.GetValue(SharedOptions.Select),
+                parseResult.GetValue(SharedOptions.All),
+                parseResult.GetValue(SharedOptions.NoLockCheck),
+                ct,
+                json,
+                parseResult.GetValue(fullRefreshOption)));
+        }));
         return command;
     }
 
@@ -134,7 +140,11 @@ internal static class PlanCommand
                     compileNotices.Add(disclaimer);
                 }
 
-                session.WritePlan(report);
+                // Unsaved buffers are never written anywhere: an overlay plan is shown, not saved.
+                if (!session.IsOverlay)
+                {
+                    session.WritePlan(report);
+                }
                 SharedInputHelpers.WriteJson(CliJson.Plan(rows, plan, compileNotices, fullDag.Warnings, report));
                 return ExitCodes.Ok;
             }
@@ -228,7 +238,11 @@ internal static class PlanCommand
                 }
             }
 
-            session.WritePlan(report);
+            // Unsaved buffers are never written anywhere: an overlay plan is shown, not saved.
+            if (!session.IsOverlay)
+            {
+                session.WritePlan(report);
+            }
             return ExitCodes.Ok;
         }
         catch (PzValidationException ex)

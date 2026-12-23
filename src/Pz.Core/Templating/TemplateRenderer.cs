@@ -77,7 +77,25 @@ public static class TemplateRenderer
         globals.Inner.SetValue("run_id", ctx.RunId, readOnly: true);
         globals.Inner.SetValue("run_started_at", ctx.RunStartedAt.ToString("O"), readOnly: true);
 
-        var templateContext = new TemplateContext { StrictVariables = true };
+        // Unsaved editor text is untrusted input to a long-lived analyzer: it may not loop, assign, define functions or
+        // capture (none of which a pz template needs), and its rendering is bounded in time and output.
+        var untrusted = Loading.ProjectFiles.OverlayActive;
+        if (untrusted && FirstUnboundedConstruct(template.Page) is { } construct)
+        {
+            throw new PzValidationException([new PzError(PzErrorCode.TemplateError,
+                $"pipeline '{pipeline.Name}' uses {construct}, which unsaved editor text may not use",
+                pipeline.FilePath, null, SandboxHint)]);
+        }
+
+        using var budget = untrusted ? new CancellationTokenSource(UntrustedRenderTime) : null;
+        var templateContext = new TemplateContext
+        {
+            StrictVariables = true,
+            LoopLimit = untrusted ? 100 : 1000,
+            RecursiveLimit = untrusted ? 20 : 100,
+            LimitToString = untrusted ? MaxUntrustedOutput : 1048576,
+            CancellationToken = budget?.Token ?? default,
+        };
         templateContext.BuiltinObject.Clear();
         templateContext.PushGlobal(globals);
 
@@ -90,6 +108,18 @@ public static class TemplateRenderer
         {
             throw new PzValidationException([RuntimeErrorToPzError(pipeline, ex, ctx)]);
         }
+        catch (OperationCanceledException) when (budget is { IsCancellationRequested: true })
+        {
+            throw new PzValidationException([new PzError(PzErrorCode.TemplateError,
+                $"pipeline '{pipeline.Name}' took too long to render", pipeline.FilePath, null, SandboxHint)]);
+        }
+
+        if (untrusted && sql.Length > MaxUntrustedOutput)
+        {
+            throw new PzValidationException([new PzError(PzErrorCode.TemplateError,
+                $"pipeline '{pipeline.Name}' renders to more than {MaxUntrustedOutput} characters", pipeline.FilePath, null,
+                "a pipeline file renders to its SQL; keep it under 1 MiB")]);
+        }
 
         if (callErrors.Count > 0)
         {
@@ -100,6 +130,55 @@ public static class TemplateRenderer
         {
             InlineBindings = inlineBindings, CallSites = callSites, WatermarkRefs = watermarkRefs, UsesRunIdentity = usesRunIdentity,
         };
+    }
+
+    private static readonly TimeSpan UntrustedRenderTime = TimeSpan.FromSeconds(2);
+
+    private const int MaxUntrustedOutput = 1 << 20;
+
+    private static readonly HashSet<string> UnboundedConstructs = new(StringComparer.Ordinal)
+    {
+        "ScriptAssignExpression", "ScriptForStatement", "ScriptWhileStatement", "ScriptTableRowStatement",
+        "ScriptFunction", "ScriptCaptureStatement", "ScriptImportStatement", "ScriptWithStatement",
+    };
+
+    /// <summary>The first loop, assignment, function definition, capture, import or with block in the template, by its
+    /// Scriban syntax name made readable; null when there is none.</summary>
+    private static string? FirstUnboundedConstruct(ScriptNode? root)
+    {
+        var stack = new Stack<ScriptNode>();
+        if (root is not null)
+        {
+            stack.Push(root);
+        }
+
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            var name = node.GetType().Name;
+            if (UnboundedConstructs.Contains(name))
+            {
+                return name switch
+                {
+                    "ScriptAssignExpression" => "an assignment",
+                    "ScriptFunction" => "a function definition",
+                    "ScriptCaptureStatement" => "capture",
+                    "ScriptImportStatement" => "import",
+                    "ScriptWithStatement" => "with",
+                    _ => "a loop",
+                };
+            }
+
+            foreach (var child in node.Children)
+            {
+                if (child is not null)
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+
+        return null;
     }
 
     private static readonly Regex UnknownVarPattern = new("^unknown var '(?<name>[^']+)'$", RegexOptions.Compiled);

@@ -19,7 +19,7 @@ public static class PolicyLoader
     public static PolicyFile? Load(string projectDir, List<PzError> errors)
     {
         var path = Path.Combine(projectDir, PolicyFile.FileName);
-        if (!File.Exists(path))
+        if (!ProjectFiles.Exists(path))
         {
             return null;
         }

@@ -46,15 +46,33 @@ internal static class ValidateCommand
         command.Options.Add(SharedOptions.Json);
         command.Options.Add(SharedOptions.ShowFixes);
         command.Options.Add(FixOption);
-        command.SetAction((parseResult, ct) => Execute(
-            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
-            parseResult.GetValue(varsOption),
-            parseResult.GetValue(connectOption),
-            parseResult.GetValue(SharedOptions.NoLockCheck),
-            ct,
-            parseResult.GetValue(SharedOptions.Json),
-            parseResult.GetValue(SharedOptions.ShowFixes),
-            parseResult.GetValue(FixOption)));
+        command.Options.Add(SharedOptions.Overlay);
+        command.SetAction((parseResult, ct) =>
+        {
+            var projectDir = parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory();
+            var json = parseResult.GetValue(SharedOptions.Json);
+            var overlay = parseResult.GetValue(SharedOptions.Overlay);
+            var connect = parseResult.GetValue(connectOption);
+            var fix = parseResult.GetValue(FixOption);
+            if (overlay is not null && (connect || fix))
+            {
+                // --fix computes edits from the buffers and would apply them to the saved files; --connect would
+                // open the connections the buffers name. Neither is an analysis of unsaved text.
+                return Task.FromResult(SharedInputHelpers.FailLoad(json, [new PzError(PzErrorCode.OverlayRefused,
+                    $"--overlay cannot be combined with {(fix ? "--fix" : "--connect")}.", null, null,
+                    "save the files and run without --overlay")]));
+            }
+
+            return SharedInputHelpers.WithOverlayAsync(overlay, projectDir, json, () => Execute(
+                projectDir,
+                parseResult.GetValue(varsOption),
+                connect,
+                parseResult.GetValue(SharedOptions.NoLockCheck),
+                ct,
+                json,
+                parseResult.GetValue(SharedOptions.ShowFixes),
+                fix));
+        });
         return command;
     }
 

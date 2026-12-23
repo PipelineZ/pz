@@ -21,11 +21,14 @@ internal static class LsCommand
         command.Options.Add(varsOption);
         command.Options.Add(SharedOptions.Select);
         command.Options.Add(SharedOptions.Json);
-        command.SetAction(parseResult => Execute(
-            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(),
-            parseResult.GetValue(varsOption),
-            parseResult.GetValue(SharedOptions.Select),
-            parseResult.GetValue(SharedOptions.Json)));
+        command.Options.Add(SharedOptions.Overlay);
+        command.SetAction(parseResult =>
+        {
+            var projectDir = parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory();
+            var json = parseResult.GetValue(SharedOptions.Json);
+            return SharedInputHelpers.WithOverlay(parseResult.GetValue(SharedOptions.Overlay), projectDir, json, () => Execute(
+                projectDir, parseResult.GetValue(varsOption), parseResult.GetValue(SharedOptions.Select), json));
+        });
         return command;
     }
 

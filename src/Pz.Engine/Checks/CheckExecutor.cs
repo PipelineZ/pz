@@ -39,11 +39,60 @@ public sealed class CheckExecutor : INodeExecutor
         };
     }
 
+    /// <summary>The statement a check counts its violations with, as <c>pz compile</c> shows it: the same text the
+    /// executor runs for every type but <c>freshness</c>, whose cut-off is the run's start time minus
+    /// <c>max_age</c> and is shown as an expression of <c>now()</c>.</summary>
+    public static string CountQuery(CheckNodeDef def)
+    {
+        ArgumentNullException.ThrowIfNull(def);
+        var relation = $"staging.{ArrowInterop.QuoteQualified(def.PipelineName)}";
+        var check = def.Check;
+        switch (check.Type)
+        {
+            case "not_null":
+                return $"select count(*) from {relation} where {NotNullPredicate(def)}";
+            case "unique":
+                return $"select count(*) from ({UniqueGroups(def, relation)}) q";
+            case "row_count":
+                return $"select count(*) from {relation}";
+            case "freshness":
+                var column = ArrowInterop.QuoteQualified(check.Columns[0]);
+                var maxAge = check.Options["max_age"]!.ToString()!;
+                return $"select count(*) from (select max({column}) as m from {relation}) q " +
+                    $"where q.m is null or q.m < now() - interval {ArrowInterop.QuoteLiteral(maxAge)}";
+            case "accepted_values":
+                return $"select count(*) from {relation} where {AcceptedValuesPredicate(def)}";
+            case "custom_sql":
+                return $"select count(*) from ({CustomSql(def)}) q";
+            default:
+                return "";
+        }
+    }
+
+    private static string NotNullPredicate(CheckNodeDef def) =>
+        string.Join(" or ", def.Check.Columns.Select(c => $"{ArrowInterop.QuoteQualified(c)} is null"));
+
+    private static string UniqueGroups(CheckNodeDef def, string relation)
+    {
+        var columns = string.Join(", ", def.Check.Columns.Select(ArrowInterop.QuoteQualified));
+        return $"select {columns} from {relation} group by {columns} having count(*) > 1";
+    }
+
+    private static string AcceptedValuesPredicate(CheckNodeDef def)
+    {
+        var column = ArrowInterop.QuoteQualified(def.Check.Columns[0]);
+        var values = (List<object?>)def.Check.Options["values"]!;
+        return $"{column} is not null and {column} not in ({string.Join(", ", values.Select(FormatLiteral))})";
+    }
+
+    private static string CustomSql(CheckNodeDef def) =>
+        def.Check.Options["sql"]!.ToString()!.TrimEnd().TrimEnd(';').TrimEnd();
+
     /// <summary>violations = count of rows where any listed column is null.</summary>
     private static async Task<NodeResult> RunNotNullAsync(
         DagNode node, IDuckSession duck, CheckNodeDef def, string relation, CancellationToken ct)
     {
-        var predicate = string.Join(" or ", def.Check.Columns.Select(c => $"{ArrowInterop.QuoteQualified(c)} is null"));
+        var predicate = NotNullPredicate(def);
         var violations = await duck.ScalarAsync<long>(
             $"select count(*) from {relation} where {predicate}", ct).ConfigureAwait(false);
 
@@ -70,8 +119,7 @@ public sealed class CheckExecutor : INodeExecutor
     private static async Task<NodeResult> RunUniqueAsync(
         DagNode node, IDuckSession duck, CheckNodeDef def, string relation, CancellationToken ct)
     {
-        var columns = string.Join(", ", def.Check.Columns.Select(ArrowInterop.QuoteQualified));
-        var dupeGroups = $"select {columns} from {relation} group by {columns} having count(*) > 1";
+        var dupeGroups = UniqueGroups(def, relation);
         var violations = await duck.ScalarAsync<long>($"select count(*) from ({dupeGroups}) q", ct)
             .ConfigureAwait(false);
 
@@ -145,9 +193,7 @@ public sealed class CheckExecutor : INodeExecutor
         DagNode node, IDuckSession duck, CheckNodeDef def, string relation, CancellationToken ct)
     {
         var column = ArrowInterop.QuoteQualified(def.Check.Columns[0]);
-        var values = (List<object?>)def.Check.Options["values"]!;
-        var literals = string.Join(", ", values.Select(FormatLiteral));
-        var predicate = $"{column} is not null and {column} not in ({literals})";
+        var predicate = AcceptedValuesPredicate(def);
 
         var violations = await duck.ScalarAsync<long>(
             $"select count(*) from {relation} where {predicate}", ct).ConfigureAwait(false);
@@ -176,7 +222,7 @@ public sealed class CheckExecutor : INodeExecutor
         DagNode node, RunContext ctx, CheckNodeDef def, CancellationToken ct)
     {
         var duck = ctx.Duck;
-        var sql = def.Check.Options["sql"]!.ToString()!.TrimEnd().TrimEnd(';').TrimEnd();
+        var sql = CustomSql(def);
         // Only the count query is published under --log-sql: the sample query is the same statement with limit 5.
         var countQuery = $"select count(*) from ({sql}) q";
         ctx.PublishNodeSql(node, countQuery);

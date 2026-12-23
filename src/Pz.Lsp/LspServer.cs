@@ -143,6 +143,8 @@ public sealed partial class LspServer(Stream input, Stream output, TextWriter? l
                 return Hover(p);
             case "textDocument/completion":
                 return Completion(p);
+            case "textDocument/definition":
+                return Definition(p);
             default:
                 throw new LspRequestException(-32601, $"method '{method}' is not supported");
         }
@@ -181,6 +183,7 @@ public sealed partial class LspServer(Stream input, Stream output, TextWriter? l
                 ["save"] = new JsonObject { ["includeText"] = false },
             },
             ["hoverProvider"] = true,
+            ["definitionProvider"] = true,
             ["completionProvider"] = new JsonObject { ["triggerCharacters"] = new JsonArray("(", "'", "\"", ".") },
             ["codeActionProvider"] = new JsonObject { ["codeActionKinds"] = new JsonArray("quickfix") },
         },
@@ -255,7 +258,7 @@ public sealed partial class LspServer(Stream input, Stream output, TextWriter? l
                 {
                     _docs[uri] = new OpenDocument(uri, path, doc!["version"]?.GetValue<int>() ?? 0,
                         new TextBuffer(doc["text"]?.GetValue<string>() ?? ""));
-                    await OnDocumentSavedOrOpenedAsync(path).ConfigureAwait(false);
+                    await ScheduleAnalysisAsync(path).ConfigureAwait(false);
                 }
 
                 break;
@@ -271,18 +274,25 @@ public sealed partial class LspServer(Stream input, Stream output, TextWriter? l
                             (int?)range?["end"]?["line"] ?? 0, (int?)range?["end"]?["character"] ?? 0,
                             change?["text"]?.GetValue<string>() ?? "");
                     }
+
+                    await ScheduleAnalysisAsync(open.Path, debounce: true).ConfigureAwait(false);
                 }
 
                 break;
             case "textDocument/didSave":
                 if (PathOf(uri) is { } saved)
                 {
-                    await OnDocumentSavedOrOpenedAsync(saved).ConfigureAwait(false);
+                    await ScheduleAnalysisAsync(saved).ConfigureAwait(false);
                 }
 
                 break;
             case "textDocument/didClose":
-                _docs.Remove(uri);
+                // A closed buffer is the saved file again (an unsaved edit was discarded).
+                if (_docs.Remove(uri, out var closed))
+                {
+                    await ScheduleAnalysisAsync(closed.Path).ConfigureAwait(false);
+                }
+
                 break;
         }
     }

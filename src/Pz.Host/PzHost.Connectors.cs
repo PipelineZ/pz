@@ -22,6 +22,12 @@ public sealed partial class PzHost
     {
         try
         {
+            // Listing loads connector packages: it reads the saved project only, never unsaved buffers.
+            if (ProjectFiles.OverlayActive)
+            {
+                throw new PzValidationException([OverlayPosture.Refused("listing connectors")]);
+            }
+
             var env = ProjectSession.SnapshotEnvironment();
             var overrides = VarOverrides.Parse(varsJson);
             var project = ProjectLoader.Load(projectDir, env, overrides);

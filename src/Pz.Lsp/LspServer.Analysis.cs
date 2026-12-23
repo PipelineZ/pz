@@ -19,6 +19,9 @@ public sealed partial class LspServer
         /// <summary>Compiled SQL by pipeline name, read on the first hover after an analysis.</summary>
         public IReadOnlyDictionary<string, string>? Sql { get; set; }
 
+        /// <summary>The open buffers the latest analysis read, so hover compiles the same text.</summary>
+        public ProjectOverlay? Overlay { get; set; }
+
         public IReadOnlyList<Finding> Diagnostics { get; set; } = [];
 
         public HashSet<string> Published { get; set; } = new(StringComparer.Ordinal);
@@ -48,10 +51,13 @@ public sealed partial class LspServer
         return state;
     }
 
-    /// <summary>An open or saved file starts an analysis of its project. The buffer overlay a live edit would
-    /// need does not exist in the loader, so the analysis reads the saved files: diagnostics follow the
-    /// last save, while hover and completion read the live buffer.</summary>
-    private Task OnDocumentSavedOrOpenedAsync(string path)
+    /// <summary>How long typing must pause before an edit starts an analysis.</summary>
+    internal static TimeSpan ChangeDebounce { get; set; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>Opening, editing, saving or closing a file starts an analysis of its project, with every open buffer of
+    /// that project laid over the saved files: diagnostics follow what the editor shows, unsaved or not. An edit
+    /// waits for <see cref="ChangeDebounce"/> of quiet first; a newer request cancels an older one.</summary>
+    private Task ScheduleAnalysisAsync(string path, bool debounce = false)
     {
         if (StateFor(path) is not { } state)
         {
@@ -60,14 +66,52 @@ public sealed partial class LspServer
 
         state.Cts?.Cancel();
         var cts = state.Cts = new CancellationTokenSource();
-        var versions = _docs.Values.Where(d => IsInside(state.Root, d.Path)).ToDictionary(d => d.Uri, d => d.Version, StringComparer.Ordinal);
+        var open = _docs.Values.Where(d => IsInside(state.Root, d.Path)).ToList();
+        var versions = open.ToDictionary(d => d.Uri, d => d.Version, StringComparer.Ordinal);
+        var overlay = OverlayOf(state.Root, open);
         var previous = state.Running;
         state.Running = Task.Run(async () =>
         {
             await previous.ConfigureAwait(false);
-            await AnalyzeAsync(state, versions, cts.Token).ConfigureAwait(false);
+            if (debounce)
+            {
+                try
+                {
+                    await Task.Delay(ChangeDebounce, cts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return; // a newer edit or save took over
+                }
+            }
+
+            await AnalyzeAsync(state, versions, overlay, cts.Token).ConfigureAwait(false);
         });
         return Task.CompletedTask;
+    }
+
+    private static readonly string[] OverlayExtensions = [".yml", ".yaml", ".sql", ".md"];
+
+    /// <summary>The open buffers of a project that pz reads as project files (a project-relative <c>.yml</c>,
+    /// <c>.yaml</c>, <c>.sql</c> or <c>.md</c> outside any dot directory), snapshotted now; null when there are none.</summary>
+    private static ProjectOverlay? OverlayOf(string root, IEnumerable<OpenDocument> open)
+    {
+        var files = new List<OverlayFile>();
+        foreach (var doc in open)
+        {
+            var relative = Path.GetRelativePath(root, doc.Path).Replace('\\', '/');
+            if (relative.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+                || relative.Split('/').Any(s => s.Length == 0 || s[0] == '.')
+                || !OverlayExtensions.Contains(Path.GetExtension(relative), StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            files.Add(new OverlayFile(relative, doc.Buffer.Text));
+        }
+
+        var overlay = new ProjectOverlay(files);
+        return files.Count == 0 || overlay.Validate() is not null ? null : overlay;
     }
 
     private async Task StopAnalysesAsync()
@@ -89,14 +133,16 @@ public sealed partial class LspServer
         }
     }
 
-    private async Task AnalyzeAsync(ProjectState state, Dictionary<string, int> versions, CancellationToken ct)
+    private async Task AnalyzeAsync(ProjectState state, Dictionary<string, int> versions, ProjectOverlay? overlay,
+        CancellationToken ct)
     {
         try
         {
             // Strict-by-default would make every project that reads an unset variable one big PZ0103; the
             // variables a project needs are the runner's business, so the editor analyses them as placeholders.
             var result = await _host.AnalyzeAsync(
-                state.Root, new AnalyzeOptions(Env: EnvPolicy.Permissive, BindSchemas: true, PartialOnCompileError: true), ct)
+                state.Root, new AnalyzeOptions(Env: EnvPolicy.Permissive, BindSchemas: true, PartialOnCompileError: true,
+                    Overlay: overlay), ct)
                 .ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             var diagnostics = new List<Finding>(result.Errors.Select(e => new Finding(e, 1)));
@@ -107,6 +153,7 @@ public sealed partial class LspServer
                 : result.Value ?? state.Manifest;
             state.Diagnostics = diagnostics;
             state.Sql = null;
+            state.Overlay = overlay;
             state.AnalyzedVersions = versions;
             await PublishAsync(state, diagnostics, ct).ConfigureAwait(false);
         }

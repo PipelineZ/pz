@@ -7,6 +7,21 @@ namespace Pz.Core.Loading;
 /// <summary>project.yml: the top-level file, <c>engine:</c>, <c>retention:</c>, <c>on_source_drift:</c> and <c>engine.breaker:</c>.</summary>
 public static partial class ProjectLoader
 {
+    /// <summary>What project.yml AS SAVED says about the native code and state a project runs with: its DuckDB
+    /// <c>extensions:</c>, its <c>connectors:</c> packages and its <c>state:</c> backend. Read from disk whatever
+    /// overlay is in effect, so an unsaved buffer can change what SQL compiles but never which native code loads or
+    /// where state lives. A project.yml that does not read yields empty lists and the default state.</summary>
+    public static (IReadOnlyList<string> Extensions, IReadOnlyList<ConnectorRequirement> Connectors, StateConfig State)
+        SavedPosture(string projectDir, IReadOnlyDictionary<string, string> env)
+    {
+        using (ProjectFiles.Use(null))
+        {
+            var errors = new List<PzError>();
+            var file = LoadProjectFile(projectDir, env, errors);
+            return errors.Count > 0 ? ([], [], file.State) : (file.Extensions, file.Connectors, file.State);
+        }
+    }
+
     private static (string Name, string Version, IReadOnlyList<ConnectorRequirement> Connectors,
         Dictionary<string, object?> Vars, EngineConfig Engine,
         RetentionConfig? Retention, StateConfig State, DriftPolicy OnSourceDrift,
@@ -27,7 +42,7 @@ public static partial class ProjectLoader
         IReadOnlyList<string> extensions = [];
         var profile = new ProfileSettings();
 
-        if (!File.Exists(path))
+        if (!ProjectFiles.Exists(path))
         {
             errors.Add(MissingProjectFileError());
             return (name, version, connectors, vars, engine, retention, state, onSourceDrift, extensions, profile);
@@ -194,7 +209,7 @@ public static partial class ProjectLoader
     private static DocsConfig? LoadDocs(string projectDir, List<PzError> errors)
     {
         var path = Path.Combine(projectDir, ProjectFileName);
-        if (!File.Exists(path))
+        if (!ProjectFiles.Exists(path))
         {
             return null;
         }
@@ -236,7 +251,7 @@ public static partial class ProjectLoader
             var full = Path.GetFullPath(Path.Combine(projectDir, relative));
             var root = Path.GetFullPath(projectDir) + Path.DirectorySeparatorChar;
             if (relative.Length == 0 || !full.StartsWith(root, StringComparison.Ordinal)
-                || !relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+                || !relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || !ProjectFiles.Exists(full))
             {
                 errors.Add(new PzError(PzErrorCode.IntentInvalid,
                     $"{ProjectFileName}: docs: 'intro' must name an existing markdown file inside the project " +

@@ -1730,6 +1730,15 @@
       "docsUrl": "https://pipelinez.dev/errors/pz0618/"
     },
     {
+      "code": "PZ0619",
+      "name": "OverlayRefused",
+      "area": "mcp",
+      "description": "An editor overlay (unsaved buffers laid over the project on disk, `--overlay` or a host's Overlay option) was refused before anything was read: a path that is absolute, leaves the project, names a hidden directory such as .pz or .git, is not a project file (.yml, .yaml, .sql, .md), repeats another entry, or is too large; malformed overlay JSON; or an overlay given to a verb that writes (run, retry, test), which only ever runs the files on disk. Next step: send project-relative paths of project files, or save the files and run without the overlay.",
+      "fix": "Send only project-relative paths of .yml, .yaml, .sql or .md files inside the project, or save the files and run without --overlay.",
+      "retryable": "no",
+      "docsUrl": "https://pipelinez.dev/errors/pz0619/"
+    },
+    {
       "code": "PZ0620",
       "name": "PolicyInvalid",
       "area": "mcp",

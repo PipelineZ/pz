@@ -14,7 +14,7 @@ public static partial class ProjectLoader
     /// read.</summary>
     private static void WarnIfYamlSiblingIgnored(string projectDir, string yamlPath, List<PzWarning> warnings)
     {
-        if (!File.Exists(yamlPath))
+        if (!ProjectFiles.Exists(yamlPath))
         {
             return;
         }
@@ -31,12 +31,12 @@ public static partial class ProjectLoader
     {
         var pipelines = new List<PipelineDef>();
         var pipelinesDir = Path.Combine(projectDir, "pipelines");
-        if (!Directory.Exists(pipelinesDir))
+        if (!ProjectFiles.DirectoryExists(pipelinesDir))
         {
             return pipelines;
         }
 
-        var sqlFiles = Directory.EnumerateFiles(pipelinesDir, "*.sql", SearchOption.AllDirectories)
+        var sqlFiles = ProjectFiles.EnumerateFiles(pipelinesDir, ".sql", SearchOption.AllDirectories)
             .Where(f => !RelativePath(projectDir, f).Split('/').Contains("configs"))
             .OrderBy(f => f, StringComparer.Ordinal);
 
@@ -53,7 +53,7 @@ public static partial class ProjectLoader
         {
             var relativePath = RelativePath(projectDir, filePath);
             var pipelineName = Path.GetFileNameWithoutExtension(filePath);
-            var rawSql = File.ReadAllText(filePath);
+            var rawSql = ProjectFiles.ReadAllText(filePath);
 
             // The file stem becomes staging.<name> verbatim (PipelineExecutor), a raw unquoted DuckDB
             // identifier -- checked before the duplicate lookup below so an invalid name is reported
@@ -153,17 +153,17 @@ public static partial class ProjectLoader
         List<PzError> errors, List<PzWarning> warnings)
     {
         var configsDir = Path.Combine(projectDir, "pipelines", "configs");
-        if (!Directory.Exists(configsDir))
+        if (!ProjectFiles.DirectoryExists(configsDir))
         {
             return;
         }
 
-        foreach (var yamlPath in Directory.EnumerateFiles(configsDir, "*.yaml").OrderBy(f => f, StringComparer.Ordinal))
+        foreach (var yamlPath in ProjectFiles.EnumerateFiles(configsDir, ".yaml", SearchOption.TopDirectoryOnly))
         {
             WarnIfYamlSiblingIgnored(projectDir, yamlPath, warnings);
         }
 
-        foreach (var filePath in Directory.EnumerateFiles(configsDir, "*.yml").OrderBy(f => f, StringComparer.Ordinal))
+        foreach (var filePath in ProjectFiles.EnumerateFiles(configsDir, ".yml", SearchOption.TopDirectoryOnly))
         {
             var relativePath = RelativePath(projectDir, filePath);
             Dictionary<string, object?> yaml;

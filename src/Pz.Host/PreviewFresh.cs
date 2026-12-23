@@ -31,6 +31,15 @@ internal static class PreviewFresh
         Pz.Host.Policy.PolicyScope? policy = null,
         ActorKind actor = ActorKind.Human)
     {
+        // A fresh preview reads real data and shows it: it never reads unsaved buffers (an overlay could change what
+        // is read and what is masked). Previewing an unsaved edit is a follow-up with its own security design.
+        if (Pz.Core.Loading.ProjectFiles.OverlayActive)
+        {
+            throw new PzValidationException([new PzError(PzErrorCode.OverlayRefused,
+                "a fresh preview reads the saved project only, not unsaved editor buffers.", null, null,
+                "save the files, then preview again")]);
+        }
+
         var env = ProjectSession.SnapshotEnvironment();
         var project = ProjectLoader.Load(projectDir, env, VarOverrides.Parse(varsJson));
         project = ProjectSession.AnchorTo(project, projectDir);

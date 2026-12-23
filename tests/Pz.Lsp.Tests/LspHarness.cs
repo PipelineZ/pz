@@ -109,6 +109,14 @@ internal sealed class LspHarness : IAsyncDisposable
             },
         });
 
+    /// <summary>Replaces the whole buffer, as an editor does on a full-text change.</summary>
+    public Task ChangeAsync(string path, string text, int version) =>
+        NotifyAsync("textDocument/didChange", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = LspServer.UriOf(path), ["version"] = version },
+            ["contentChanges"] = new JsonArray(new JsonObject { ["text"] = text }),
+        });
+
     public Task SaveAsync(string path) =>
         NotifyAsync("textDocument/didSave", new JsonObject
         {
