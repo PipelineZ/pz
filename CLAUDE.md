@@ -38,6 +38,15 @@ call. `outputs:` is retired (PZ0347); leftovers are PZ0346.
   actors only (`ActorKind.Ai`: MCP `pz_preview` masks it, `pz_staging_query` refuses the run, PZ0612); `redact: true`
   stays absolute. `pz docs` (`PzHost.RenderDocs`, pure over the `Manifest`) writes a byte-stable markdown catalog.
 
+- **Data facts are always-on run facts (0.31.0).** Every Check node writes `observed` (`CheckMetrics` is the one
+  metric/unit/bound table, shared with the analysis manifest's `check`) and a SinkWrite with an event-time column
+  writes `dataAsOf` (`KindDispatchingExecutor.DataAsOfAsync`, `EventTimeProbe`; the column is resolved once at
+  compile time by `DagCompiler.ResolveEventTimes`: declared `event_time: true` intent, else the pipeline's freshness
+  column, else the one upstream cursor). A value read from a cell is withheld when `CheckSampleMask` says its column
+  is marked or hidden (never selected, not masked after), a watermark of a marked cursor is written as
+  `value: null, withheld: marked` with the raw value only in the run's `pz_meta.watermark_candidates`, and facts
+  never fail a node. `masked: true` tells px to apply the AI counts-only rule. Contract: docs/events.md "Data facts".
+
 - **Profiles are opt-in run facts.** `profile: true|basic|full|{...}` (entity `read:`, `source()` kwarg or pipeline sidecar, never
   two surfaces: PZ0341) or `project.yml` `profile: { default: basic|full }` makes `KindDispatchingExecutor` profile a
   succeeded SourceLoad/table Pipeline's staged table (`Pz.Engine/Profiling`: one aggregate for `basic`, `SUMMARIZE` plus a

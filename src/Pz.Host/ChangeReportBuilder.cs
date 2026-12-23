@@ -102,12 +102,19 @@ internal static class ChangeReportBuilder
             {
                 var key = WatermarkStore.Key(def.Source.Name, def.Dataset.Name);
                 var candidate = result?.WatermarkCandidate;
+                var column = candidate?.Cursor ?? incremental.Cursor;
+                // A cursor value is a row value: withheld for a marked or hidden cursor column, as in run_results.json.
+                var withheld = (input.Marks?.All.Contains(column, StringComparer.OrdinalIgnoreCase) ?? true)
+                    || (result?.WatermarkWithheld ?? false)
+                    || (PolicyData.HiddenForAnyActor(input.Policy) is { Count: > 0 } hide
+                        && ColumnHiding.IsHidden(hide, [node.Name, node.Label], column));
                 watermark = new ChangeWatermark
                 {
-                    Column = candidate?.Cursor ?? incremental.Cursor,
-                    From = input.State.Watermarks.Get(key)?.Value,
-                    To = candidate?.Value,
+                    Column = column,
+                    From = withheld ? null : input.State.Watermarks.Get(key)?.Value,
+                    To = withheld ? null : candidate?.Value,
                     Sliced = true,
+                    Withheld = withheld ? DataFactsJson.WithheldMarked : null,
                 };
                 stateOps.Add(new ChangeStateOp { Op = "watermark_advance", Target = key, WouldApply = candidate is not null });
             }

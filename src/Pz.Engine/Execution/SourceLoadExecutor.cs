@@ -1269,8 +1269,23 @@ public sealed class SourceLoadExecutor : INodeExecutor
                     .ConfigureAwait(false);
             }
 
+            // A withheld value (a marked cursor column) is only in the prior run's own pz_meta; without it this slice
+            // could not advance the store, so the source is extracted again instead.
+            var priorValue = entry.Watermark is { Withheld: true } withheldWm
+                ? await WatermarkCandidateLedger.ReadValueAsync(ctx.Duck, node.Id.Value, withheldWm.Cursor,
+                    withheldWm.Type, alias, quotedAlias, ct).ConfigureAwait(false)
+                : entry.Watermark?.Value;
+            if (entry.Watermark is not null && priorValue is null)
+            {
+                await ctx.Duck.ExecuteAsync($"drop table if exists {table}", ct).ConfigureAwait(false);
+                await ctx.Duck.ExecuteAsync($"drop table if exists {deletesTable}", ct).ConfigureAwait(false);
+                ctx.Notice?.Invoke(
+                    $"source '{datasetLabel}': the prior run's watermark is not in its staging; re-extracting");
+                return null;
+            }
+
             var watermark = entry.Watermark is { } wm
-                ? new Watermark(wm.Cursor, wm.Type, wm.Value, ctx.Paths.RunId)
+                ? new Watermark(wm.Cursor, wm.Type, priorValue!, ctx.Paths.RunId)
                 : null;
 
             PzMeters.RowsMoved.Add(rows, NodeMetricTags.Kind[NodeKind.SourceLoad]);

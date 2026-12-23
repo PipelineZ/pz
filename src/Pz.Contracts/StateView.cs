@@ -24,8 +24,12 @@ public sealed record WatermarkEntry
     [JsonPropertyName("key")] public string Key { get; init; } = "";
     [JsonPropertyName("cursor")] public string Cursor { get; init; } = "";
     [JsonPropertyName("type")] public string Type { get; init; } = "";
-    [JsonPropertyName("value")] public string Value { get; init; } = "";
+    /// <summary>Written as an explicit <c>null</c> when <see cref="Withheld"/> is set.</summary>
+    [JsonPropertyName("value")] public string? Value { get; init; } = "";
     [JsonPropertyName("run_id")] public string RunId { get; init; } = "";
+    /// <summary><c>marked</c> when the reader may not see the value: an AI actor while the project marks or hides any
+    /// column, or does not compile.</summary>
+    [JsonPropertyName("withheld")] public string? Withheld { get; init; }
 }
 
 public sealed record SyncStateEntry
@@ -70,8 +74,9 @@ public static class StateJson
             json.WriteString("key", e.Key);
             json.WriteString("cursor", e.Cursor);
             json.WriteString("type", e.Type);
-            json.WriteString("value", e.Value);
+            if (e.Withheld is null) { json.WriteString("value", e.Value); } else { json.WriteNull("value"); }
             json.WriteString("run_id", e.RunId);
+            if (e.Withheld is { } withheld) { json.WriteString("withheld", withheld); }
             json.WriteEndObject();
         }
 

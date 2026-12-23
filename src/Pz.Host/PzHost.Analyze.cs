@@ -471,8 +471,15 @@ internal static partial class ManifestBuilder
                 File = sink.Sink.FilePath, Connection = sink.Sink.Name, Entity = sink.Output.Name,
                 Connector = sink.Sink.Connector, Direction = "write",
                 Options = Options(sink.Output.Options, OptionSchema(registry, sink.Sink.Connector, write: true)),
+                EventTime = sink.EventTime is { } eventTime
+                    ? new ManifestEventTime { Column = eventTime.Column, Source = eventTime.Source }
+                    : null,
             },
-            CheckNodeDef check => manifest with { File = pipelineFiles.GetValueOrDefault(check.PipelineName) },
+            CheckNodeDef check => manifest with
+            {
+                File = pipelineFiles.GetValueOrDefault(check.PipelineName),
+                Check = Pz.Engine.Checks.CheckMetrics.Describe(check),
+            },
             _ => manifest,
         };
     }

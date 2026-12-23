@@ -91,6 +91,12 @@ public sealed record NodeCompletedEvent(DateTimeOffset At, string RunId, string 
 
     /// <summary>Additive, omitted when null: the canonical name of the blocking check that held this sink write back.</summary>
     public string? BlockedBy { get; init; }
+
+    /// <summary>Additive, omitted when null: what a Check node measured, on pass and on fail.</summary>
+    public Pz.Contracts.CheckObserved? Observed { get; init; }
+
+    /// <summary>Additive, omitted when null: how fresh the data a SinkWrite wrote is (its event-time column).</summary>
+    public Pz.Contracts.DataAsOf? DataAsOf { get; init; }
 }
 
 /// <summary>A connector's remote stats for one node. Each member is null when the connector reported none

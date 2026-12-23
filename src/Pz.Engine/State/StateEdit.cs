@@ -143,6 +143,14 @@ public static class StateEdit
                 $"tracks '{existing.Cursor}' — that run's value says nothing about the current cursor's position");
         }
 
+        if (target.Withheld)
+        {
+            return Refuse(BadTarget,
+                $"run '{targetRunId}' withheld its watermark value (the cursor column '{target.Cursor}' is marked " +
+                "redact or pii, or hidden by policy), so it cannot be a rollback target; set the value you want with " +
+                "pz state set");
+        }
+
         if (!WindowMath.TryCanonicalize(existing.TypeName, target.Value, out var canonical))
         {
             return Refuse(BadValue,

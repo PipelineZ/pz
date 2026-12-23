@@ -177,8 +177,12 @@ public static class RetryReusePlanner
 
             if (sound && sawReusedSource)
             {
+                // The data the sink committed is what it was then, so its data watermark is too.
                 carried.Add(new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Success,
-                    priorSink.Rows, TimeSpan.Zero, null, Provenance: NodeProvenance.CarriedForward));
+                    priorSink.Rows, TimeSpan.Zero, null, Provenance: NodeProvenance.CarriedForward)
+                {
+                    DataAsOf = priorSink.DataAsOf,
+                });
             }
         }
 

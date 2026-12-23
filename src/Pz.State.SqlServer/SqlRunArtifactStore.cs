@@ -109,7 +109,10 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
             {
                 CheckLength("watermark cursor", candidate.Cursor, MaxWatermarkCursorLength, authored: true);
                 CheckLength("watermark type", candidate.TypeName, MaxWatermarkTypeLength, authored: false);
-                CheckLength("watermark value", candidate.Value, MaxWatermarkValueLength, authored: false);
+                if (!node.WatermarkWithheld)
+                {
+                    CheckLength("watermark value", candidate.Value, MaxWatermarkValueLength, authored: false);
+                }
             }
         }
 
@@ -427,7 +430,10 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
         command.Parameters.AddWithValue("@provenance", (object?)provenance ?? DBNull.Value);
         command.Parameters.AddWithValue("@watermark_cursor", (object?)node.WatermarkCandidate?.Cursor ?? DBNull.Value);
         command.Parameters.AddWithValue("@watermark_type", (object?)node.WatermarkCandidate?.TypeName ?? DBNull.Value);
-        command.Parameters.AddWithValue("@watermark_value", (object?)node.WatermarkCandidate?.Value ?? DBNull.Value);
+        // A withheld value (its cursor column is marked) is stored as NULL beside a cursor and type: only the run's own
+        // staging keeps it.
+        command.Parameters.AddWithValue("@watermark_value",
+            node.WatermarkWithheld ? DBNull.Value : (object?)node.WatermarkCandidate?.Value ?? DBNull.Value);
         command.Parameters.Add("@payload", SqlDbType.NVarChar, -1).Value = (object?)payload ?? DBNull.Value;
         command.ExecuteNonQuery();
     }
@@ -494,12 +500,19 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
                         reader.GetString(2),
                         reader.GetString(3),
                         reader.GetInt64(4),
-                        cursor is null || type is null || value is null ? null : new PriorWatermark(cursor, type, value),
+                        // A cursor and type with no value: the run withheld the value of a marked cursor column.
+                        cursor is null || type is null ? null
+                            : value is null ? new PriorWatermark(cursor, type, "") { Withheld = true }
+                            : new PriorWatermark(cursor, type, value),
                         ParseObservedSchema(payload),
                         Error: ParseError(payload, reader.IsDBNull(10) ? null : reader.GetString(10),
                             reader.IsDBNull(11) ? null : reader.GetString(11)),
                         Provenance: provenance,
-                        Profile: ParseProfile(payload)));
+                        Profile: ParseProfile(payload))
+                    {
+                        DataAsOf = ParseDataAsOf(payload),
+                        CheckObserved = ParseObserved(payload),
+                    });
                 }
             }
 
@@ -578,6 +591,34 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
             : null;
     }
 
+    /// <summary>The sink's <c>dataAsOf</c> from the payload, null when absent: a carried-forward sink keeps it.</summary>
+    internal static Pz.Contracts.DataAsOf? ParseDataAsOf(string? payload)
+    {
+        if (payload is null)
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(payload);
+        return document.RootElement.TryGetProperty("dataAsOf", out var element)
+            ? Pz.Contracts.DataFactsJson.ReadDataAsOf(element)
+            : null;
+    }
+
+    /// <summary>The check's <c>observed</c> from the payload, null when absent.</summary>
+    internal static Pz.Contracts.CheckObserved? ParseObserved(string? payload)
+    {
+        if (payload is null)
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(payload);
+        return document.RootElement.TryGetProperty("observed", out var element)
+            ? Pz.Contracts.DataFactsJson.ReadObserved(element)
+            : null;
+    }
+
     /// <summary>The failed node's error: the code and message from their columns, the class and fingerprint
     /// from the payload. Null when the node has no error code (a success stores an empty one).</summary>
     internal static PriorError? ParseError(string? payload, string? code, string? message)
@@ -627,7 +668,7 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
     {
         if (node.Timings is null && node.Ops is null && node.Partitions is null &&
             node.Delivery is null && node.Cdc is null && node.Observed is null && node.Facts is null &&
-            node.ErrorClass is null)
+            node.ErrorClass is null && node.Profile is null && node.CheckObserved is null && node.DataAsOf is null)
         {
             return null;
         }
@@ -642,6 +683,16 @@ public sealed class SqlRunArtifactStore(SqlStateConnection connection, string pr
             if (node.Profile is { } profile)
             {
                 Pz.Contracts.NodeProfileJson.Write(writer, profile);
+            }
+
+            if (node.CheckObserved is { } checkObserved)
+            {
+                Pz.Contracts.DataFactsJson.WriteObserved(writer, checkObserved);
+            }
+
+            if (node.DataAsOf is { } dataAsOf)
+            {
+                Pz.Contracts.DataFactsJson.WriteDataAsOf(writer, dataAsOf);
             }
 
             // The failure class and fingerprint ride in the payload, so no column is added; the error's

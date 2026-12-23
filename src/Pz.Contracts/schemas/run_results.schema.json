@@ -64,7 +64,16 @@
             "hintsHash": { "type": "string" }
           }
         },
-        "watermark": { "type": "object", "required": ["cursor", "type", "value"], "properties": { "cursor": { "type": "string" }, "type": { "type": "string" }, "value": { "type": "string" } } },
+        "watermark": {
+          "type": "object",
+          "required": ["cursor", "type", "value"],
+          "properties": {
+            "cursor": { "type": "string" },
+            "type": { "type": "string" },
+            "value": { "type": ["string", "null"], "description": "null exactly when withheld is set." },
+            "withheld": { "const": "marked", "description": "The cursor column is marked redact or pii anywhere in the project, or hidden by any policy rule: the value stays in the run's own staging only." }
+          }
+        },
         "caughtUp": { "type": "boolean" },
         "connector": { "type": "string" },
         "connection": { "type": "string" },
@@ -83,6 +92,38 @@
             "requests": { "type": "integer" }, "wireBytes": { "type": "integer" }, "remoteMs": { "type": "integer" }, "throttled": { "type": "integer" },
             "cost": { "type": "object", "properties": { "units": { "type": "number" }, "unit": { "type": "string" } } },
             "extras": { "type": "object", "additionalProperties": { "type": "number" } }
+          }
+        },
+        "observed": {
+          "type": "object",
+          "description": "A Check node that ran: what it measured, on pass and on fail. age_seconds and latest derive from a cell and are absent (withheld) when the column is marked or hidden.",
+          "required": ["metric", "unit", "bound", "passed"],
+          "properties": {
+            "metric": { "enum": ["null_rows", "duplicate_keys", "row_count", "age_seconds", "unexpected_rows", "violating_rows"] },
+            "value": { "type": "integer" },
+            "unit": { "enum": ["rows", "keys", "seconds"] },
+            "rows": { "type": "integer", "description": "Rows of the checked relation (absent for row_count and custom_sql)." },
+            "bound": { "type": "object", "properties": { "min": { "type": "integer" }, "max": { "type": "integer" } } },
+            "passed": { "type": "boolean" },
+            "latest": { "type": "string", "description": "freshness only: the newest value, ISO 8601 UTC, or yyyy-MM-dd for a DATE." },
+            "withheld": { "const": "marked" },
+            "masked": { "const": true, "description": "The project marked or hid columns when the run compiled: an AI reader takes counts only." }
+          }
+        },
+        "dataAsOf": {
+          "type": "object",
+          "description": "A succeeded SinkWrite with an event-time column: the newest event time in what it wrote.",
+          "required": ["column", "source", "rows", "nulls", "strategy"],
+          "properties": {
+            "column": { "type": "string" },
+            "source": { "enum": ["declared", "freshness_check", "upstream"] },
+            "max": { "type": "string", "description": "ISO 8601 UTC (a naive TIMESTAMP read as UTC), or yyyy-MM-dd for a DATE." },
+            "rows": { "type": "integer" },
+            "nulls": { "type": "integer" },
+            "strategy": { "enum": ["replace", "append", "merge"] },
+            "withheld": { "const": "marked" },
+            "reason": { "type": "string" },
+            "masked": { "const": true }
           }
         },
         "profile": {

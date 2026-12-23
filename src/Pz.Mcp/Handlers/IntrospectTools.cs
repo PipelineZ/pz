@@ -129,7 +129,8 @@ internal static class IntrospectTools
         {
             var project = ProjectPhases.Load(projectDir);
             var stores = pz.OpenReadyState(project, projectDir);
-            return StateEnvelope(stores.Readers, null, out _);
+            // The agent reads watermark values (cursor values, which are cell values) only under the counts-only rule.
+            return StateEnvelope(stores.Readers, null, out _, withholdValues: !DataTools.AgentSeesCellValues(pz, projectDir));
         }
         catch (PzValidationException ex)
         {
@@ -145,7 +146,7 @@ internal static class IntrospectTools
     /// writes. <paramref name="key"/> (CLI only) keeps just the entries stored under that
     /// <c>&lt;source&gt;.&lt;dataset&gt;</c> key; null keeps everything, as pz_state does.
     /// <paramref name="corrupt"/> reports whether any state file was unreadable.</summary>
-    internal static string StateEnvelope(StateReaders stores, string? key, out bool corrupt)
+    internal static string StateEnvelope(StateReaders stores, string? key, out bool corrupt, bool withholdValues = false)
     {
         {
             var watermarksCorrupt = false;
@@ -171,8 +172,9 @@ internal static class IntrospectTools
                     Corrupt = watermarksCorrupt,
                     Entries = [.. (watermarks ?? []).Select(e => new WatermarkEntry
                     {
-                        Key = e.Key, Cursor = e.Value.Cursor, Type = e.Value.TypeName, Value = e.Value.Value,
-                        RunId = e.Value.RunId,
+                        Key = e.Key, Cursor = e.Value.Cursor, Type = e.Value.TypeName,
+                        Value = withholdValues ? null : e.Value.Value, RunId = e.Value.RunId,
+                        Withheld = withholdValues ? Pz.Contracts.DataFactsJson.WithheldMarked : null,
                     })],
                 },
                 SyncState = new StateSection<SyncStateEntry>

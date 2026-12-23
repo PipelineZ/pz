@@ -185,6 +185,17 @@ public sealed class StateEditTests
     }
 
     [Fact]
+    public void Rollback_to_a_run_that_withheld_its_value_is_refused_and_names_set()
+    {
+        var plan = StateEdit.ForRollback(Stored(), "run-a",
+            [Hist("run-a", "") with { Withheld = true }]);
+
+        Assert.Equal("PZ0514", plan.RefusalCode);
+        Assert.Contains("withheld", plan.RefusalMessage);
+        Assert.Contains("pz state set", plan.RefusalMessage);
+    }
+
+    [Fact]
     public void Rollback_forward_is_refused_and_names_set_as_the_next_step()
     {
         var plan = StateEdit.ForRollback(Stored("bigint", "500"), "run-a",

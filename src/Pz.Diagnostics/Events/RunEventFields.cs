@@ -220,6 +220,17 @@ public static class RunEventFields
                     Pz.Contracts.DiagnosticsJson.WriteError(json, "diagnostic", diagnostic);
                 }
 
+                // Additive-optional data facts, the same objects run_results.json carries.
+                if (e.Observed is { } checkObserved)
+                {
+                    Pz.Contracts.DataFactsJson.WriteObserved(json, checkObserved);
+                }
+
+                if (e.DataAsOf is { } dataAsOf)
+                {
+                    Pz.Contracts.DataFactsJson.WriteDataAsOf(json, dataAsOf);
+                }
+
                 break;
 
             case RunCompletedEvent e:

@@ -57,6 +57,29 @@ public sealed record SourceDatasetDef(ConnectionDef Source, DatasetDef Dataset, 
 public sealed record SinkOutputDef(ConnectionDef Sink, OutputDef Output, bool IsInlineBound = false)
 {
     public CdcOrigin? CdcDeleteOrigin { get; init; }
+
+    /// <summary>The column whose newest value in what the sink writes is its data's "as of" (see
+    /// <see cref="EventTimeColumn"/>), or null when none is declared or inferred. Not part of any NodeId.</summary>
+    public EventTimeColumn? EventTime { get; init; }
+}
+
+/// <summary>A sink's event-time column and how it was chosen: <c>declared</c> (<c>event_time: true</c> on the sink
+/// entity's or the written pipeline's columns), <c>freshness_check</c> (the column of the written pipeline's freshness
+/// check) or <c>upstream</c> (the one incremental cursor or declared event time upstream of the written
+/// pipeline).</summary>
+public sealed record EventTimeColumn(string Column, string Source)
+{
+    public const string Declared = "declared";
+    public const string FreshnessCheck = "freshness_check";
+    public const string Upstream = "upstream";
+
+    /// <summary>True when the author named the column, so a run that cannot use it says why instead of staying
+    /// silent.</summary>
+    public bool IsDeclared => Source == Declared;
+
+    /// <summary>The written pipeline is a view: reading the newest value would run the view again, so a run reports
+    /// why instead. Only a declared column is kept over a view.</summary>
+    public bool OverView { get; init; }
 }
 
 /// <summary>The single upstream <c>sync: {mode: cdc}</c> dataset a merge output's

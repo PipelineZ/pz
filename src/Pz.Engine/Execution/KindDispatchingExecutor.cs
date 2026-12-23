@@ -101,7 +101,90 @@ public sealed class KindDispatchingExecutor(
         }
 
         result = result with { Facts = facts };
-        return await ProfileAsync(node, ctx, result, ct).ConfigureAwait(false);
+        result = await ProfileAsync(node, ctx, result, ct).ConfigureAwait(false);
+        result = await WithholdWatermarkAsync(node, ctx, result, ct).ConfigureAwait(false);
+        result = await DataAsOfAsync(node, ctx, result, ct).ConfigureAwait(false);
+        // Tells a reader that applies the AI counts-only rule (px) that the project masked anything when this ran.
+        return ctx.CheckSamples is { WithholdsAnything: true }
+            ? result with
+            {
+                CheckObserved = result.CheckObserved is { } o ? o with { Masked = true } : null,
+                DataAsOf = result.DataAsOf is { } d ? d with { Masked = true } : null,
+            }
+            : result;
+    }
+
+    /// <summary>A succeeded SourceLoad's candidate watermark whose cursor column is marked or hidden (the strictest
+    /// reader, as for check samples): every record of the run writes it without its value, and the raw value goes to the
+    /// run's own <c>pz_meta.watermark_candidates</c> so a <c>pz retry</c> can still advance from it. If that write
+    /// fails, the candidate is dropped rather than recorded: the store does not advance and the next run re-reads the
+    /// slice, which is safe, where a recorded value would not be.</summary>
+    private static async Task<NodeResult> WithholdWatermarkAsync(
+        DagNode node, RunContext ctx, NodeResult result, CancellationToken ct)
+    {
+        if (result is not { Status: NodeStatus.Success, WatermarkCandidate: { } candidate }
+            || ctx.CheckSamples is not { } mask || !mask.WithholdsValueOf(candidate.Cursor, [node.Name, node.Label]))
+        {
+            return result;
+        }
+
+        try
+        {
+            await WatermarkCandidateLedger.WriteAsync(ctx.Duck, node.Id.Value, candidate, ct).ConfigureAwait(false);
+            return result with { WatermarkWithheld = true };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            ctx.Notice?.Invoke($"source '{node.DisplayName}': the watermark of its marked cursor could not be kept in " +
+                "the run's staging, so it does not advance this run");
+            return result with { WatermarkCandidate = null };
+        }
+    }
+
+    /// <summary>A sink write that ran and succeeded, with an event-time column: the newest event time in what it wrote
+    /// and the rows it was taken over (<see cref="Pz.Contracts.DataAsOf"/>). A view pipeline is not probed (it would run
+    /// the view again). Failure-proof: a probe that throws records nothing, or a reason for a declared column.</summary>
+    private static async Task<NodeResult> DataAsOfAsync(DagNode node, RunContext ctx, NodeResult result, CancellationToken ct)
+    {
+        if (result is not { Status: NodeStatus.Success, Provenance: null }
+            || node.Definition is not SinkOutputDef { EventTime: { } eventTime } sink)
+        {
+            return result;
+        }
+
+        var declared = eventTime.IsDeclared;
+        Pz.Contracts.DataAsOf Fact(long rows, long nulls, string? max, bool withheld, string? reason) => new()
+        {
+            Column = eventTime.Column, Source = eventTime.Source, Max = max, Rows = rows, Nulls = nulls,
+            Strategy = sink.Output.Mode, Withheld = withheld ? Pz.Contracts.DataFactsJson.WithheldMarked : null,
+            Reason = reason,
+        };
+
+        if (eventTime.OverView)
+        {
+            return declared
+                ? result with { DataAsOf = Fact(result.RowsMoved, 0, null, false, "the written pipeline is a view, which pz does not read again") }
+                : result;
+        }
+
+        try
+        {
+            var relation = $"staging.{Pz.DuckDb.ArrowInterop.QuoteQualified(sink.Output.Input)}";
+            var probe = await Checks.EventTimeProbe.RunAsync(ctx, sink.Output.Input, eventTime.Column, relation, ct)
+                .ConfigureAwait(false);
+            if (probe.Problem is { } problem)
+            {
+                return declared ? result with { DataAsOf = Fact(probe.Rows, probe.Rows - probe.NonNull, null, probe.Withheld, problem) } : result;
+            }
+
+            return result with { DataAsOf = Fact(probe.Rows, probe.Rows - probe.NonNull, probe.Latest, probe.Withheld, null) };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return declared
+                ? result with { DataAsOf = Fact(result.RowsMoved, 0, null, false, "the newest event time could not be read") }
+                : result;
+        }
     }
 
     private static readonly Profiling.ProfileCollector DefaultProfiler = new();

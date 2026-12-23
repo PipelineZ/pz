@@ -133,6 +133,16 @@ public sealed class CheckSampleMask
     public bool HiddenByPolicy(IEnumerable<string?> names, string column) =>
         _hide.Count > 0 && ColumnHiding.IsHidden(_hide, names, column);
 
+    /// <summary>True when a value of <paramref name="column"/> on a node known by any of <paramref name="names"/> (a source
+    /// load, whose columns are not a pipeline's) must not be recorded: the column is marked redact or pii anywhere in the
+    /// project, or a <c>hide_columns</c> rule of any environment or actor hides it.</summary>
+    public bool WithholdsValueOf(string column, IEnumerable<string?> names)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        ArgumentNullException.ThrowIfNull(names);
+        return _projectMarks.Contains(column) || HiddenByPolicy(names, column);
+    }
+
     /// <summary>True when <paramref name="column"/> of <paramref name="pipeline"/> must not be shown.</summary>
     public bool Withholds(string pipeline, string column)
     {

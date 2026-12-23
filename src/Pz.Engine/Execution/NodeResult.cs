@@ -111,6 +111,19 @@ public sealed record NodeResult(NodeId Id, NodeKind Kind, string Name, NodeStatu
     /// name. Written as <c>blockedBy</c> to run_results.json and node_completed; null otherwise.</summary>
     public string? BlockedBy { get; init; }
 
+    /// <summary>A Check node that ran: what it measured, on pass and on fail. Written as <c>observed</c> to
+    /// run_results.json and node_completed; null otherwise.</summary>
+    public Pz.Contracts.CheckObserved? CheckObserved { get; init; }
+
+    /// <summary>A succeeded SinkWrite with an event-time column: how fresh the data it wrote is. Written as
+    /// <c>dataAsOf</c> to run_results.json and node_completed; null otherwise.</summary>
+    public Pz.Contracts.DataAsOf? DataAsOf { get; init; }
+
+    /// <summary>True when <see cref="WatermarkCandidate"/>'s cursor column is marked or hidden: every record of the run
+    /// writes the cursor and type without the value, which stays in memory for advancement and in the run's own
+    /// <c>pz_meta.watermark_candidates</c> for <c>pz retry</c>.</summary>
+    public bool WatermarkWithheld { get; init; }
+
     public static NodeResult Skipped(DagNode node) =>
         new(node.Id, node.Kind, node.Name, NodeStatus.Skipped, 0, TimeSpan.Zero, null);
 

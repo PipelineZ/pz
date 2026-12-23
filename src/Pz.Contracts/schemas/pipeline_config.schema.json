@@ -25,7 +25,8 @@
           "name": { "type": "string" },
           "description": { "type": "string" },
           "pii": { "type": "boolean", "description": "Masked in previews and samples." },
-          "redact": { "type": "boolean", "description": "Masked in previews, samples and errors." }
+          "redact": { "type": "boolean", "description": "Masked in previews, samples and errors." },
+          "event_time": { "type": "boolean", "description": "When each row's event happened: a sink writing this pipeline reports the newest value as dataAsOf. At most one column." }
         }
       }
     },

@@ -237,6 +237,8 @@ and recorded into this retry's results) even though such nodes lie outside the e
 | `errorClass` | string | Optional (append-only addition). Present only when `status` is `failed`, together with `errorFingerprint`. A stable failure class, `<kind>` or `<kind>:<detail>`, from a closed vocabulary; the detail is a fixed token, never message text. Kinds: `config`, `connector` (detail: the connector's declared error code, or `unspecified`), `connector_host` (a connector process crashed or broke the protocol), `duckdb` (detail: DuckDB's own error type in lower_snake, such as `binder`, `conversion`, `constraint`, `out_of_memory`, `io`; absent when DuckDB reported none), `io`, `network`, `timeout` (the node timeout, PZ0525/PZ0526), `cancelled`, `check` (a failed check node), `breaker_open` (PZ0506) and `engine` (anything else). Inner exceptions are walked outermost first, so a wrapper does not hide its cause. The same value is written to `run_results.json`'s `nodes[].error.class`. |
 | `errorFingerprint` | string | Optional (append-only addition). `fp1:` plus 16 lowercase hex characters: a hash of the error code, the class, the node kind and the connector type. It deliberately leaves out the node name, node id and project, so the same failure groups across projects; a consumer adds the node itself. The same value is written to `run_results.json`'s `nodes[].error.fingerprint`. |
 | `diagnostic` | object | Optional (append-only addition). Present only when `status` is `failed`. The failure as a structured diagnostic, the same shape as an envelope error (`diagnostic.schema.json`): `code`, `message`, `file`, `line`, `next_step`, `location`, `nodeId`, `fingerprint`, `retryable`, `docsUrl`. See [Failure diagnostics](#failure-diagnostics). The same object is written to `run_results.json`'s `nodes[].error.diagnostic`. |
+| `observed` | object | Optional (append-only addition). A `Check` node that ran (pass, fail or warn): what it measured. See [Data facts](#data-facts). The same object is written to `run_results.json`'s `nodes[].observed`. |
+| `dataAsOf` | object | Optional (append-only addition). A succeeded `SinkWrite` with an event-time column: the newest event time in what it wrote. See [Data facts](#data-facts). The same object is written to `run_results.json`'s `nodes[].dataAsOf`. |
 
 A failed `Check` node's `errorMessage` records up to 5 offending row values verbatim (mirrored in
 `run_results.json`) — do not enable checks on columns holding sensitive/PII values if that isn't
@@ -339,6 +341,46 @@ earlier attempts and their backoff: `node_started` time + `<stage>StartMs` is wh
 | `units` | number | Units consumed, summed across the node. |
 | `unit` | string | The unit's name as the connector reported it (`ru`, `dbu`, …). |
 
+## Data facts
+
+Two blocks report what the data looked like, not only how the run went. Both are derived from row data, so a value
+taken from a cell is withheld (`withheld: "marked"`, the value absent) when its column is marked `redact: true` or
+`pii: true` anywhere in the project, under any name, or hidden by any `hide_columns` rule of any environment or
+actor; the decision is made on the column before the value is read, so a withheld value is never selected. Counts are
+never withheld. `masked: true` (present only when true) says the project marked or hid any column when the run
+compiled: a reader serving an AI actor then shows counts only (drops `value` of an `age_seconds` fact, `latest` and
+`max`), because a renamed copy of a marked column carries no mark. A newest value that a run secret would alter when
+masked is withheld whole. Inner keys are the same in `run_results.json` and the event.
+
+`observed` (a `Check` node):
+
+| Field | Type | Description |
+|---|---|---|
+| `metric` | string | `null_rows` (not_null: rows where any listed column is null), `duplicate_keys` (unique: key groups with more than one row), `row_count`, `age_seconds` (freshness: the run's time minus the newest value, whole seconds), `unexpected_rows` (accepted_values: non-null rows outside the list) or `violating_rows` (custom_sql: rows the query returned). |
+| `value` | number | Optional. The measured number in `unit`. Absent when withheld, and for a freshness check over no non-null date or timestamp. |
+| `unit` | string | `rows`, `keys` or `seconds`. |
+| `rows` | number | Optional. Rows of the checked relation (the pipeline's staged result for this run; for an incremental pipeline, this run's slice). Absent for `row_count` (it is the value) and `custom_sql`. |
+| `bound` | object | `{min?, max?}`, inclusive, in `unit`: `{max: 0}` for the counts that must be zero, the declared `min`/`max` for row_count, `{max: <max_age in seconds>}` for freshness. |
+| `passed` | boolean | The check's verdict: true when it found no violation. A `severity: warn` check that did not pass still has `status: success`. |
+| `latest` | string | Optional. Freshness only: the newest value, `yyyy-MM-ddTHH:mm:ss.ffffffZ` (a naive TIMESTAMP read as UTC) or `yyyy-MM-dd` for a DATE. |
+| `withheld` | string | Optional. `marked` when `value`/`latest` were withheld. |
+| `masked` | boolean | Optional. See above. |
+
+`dataAsOf` (a `SinkWrite` node that ran and succeeded, or was carried forward by `pz retry` with the block it recorded
+then):
+
+| Field | Type | Description |
+|---|---|---|
+| `column` | string | The event-time column. |
+| `source` | string | `declared` (`event_time: true` on a column entry of the sink entity in connections.yml or of the written pipeline's sidecar), `freshness_check` (the column of the written pipeline's freshness check) or `upstream` (the one incremental cursor or declared event time upstream of the written pipeline). |
+| `max` | string | Optional. The newest event time in what was written, same format as `latest`. Absent when withheld, when nothing was written, when every event time was null, or with `reason`. |
+| `rows` | number | Rows in what the sink wrote this run. |
+| `nulls` | number | Of `rows`, those with no event time. |
+| `strategy` | string | `replace`, `append` or `merge`. A table's data is as of `max` for `replace`; for `append` and `merge` it is the greatest `max` over its runs. |
+| `withheld` | string | Optional. `marked` when `max` was withheld. |
+| `reason` | string | Optional. A declared column that gave no value: not in what was written, not a date or timestamp, or the written pipeline is a view. An inferred column that cannot be used writes no block at all. |
+| `masked` | boolean | Optional. See above. |
+
 ## `run_completed`
 
 Fired exactly once, after every node in the effective set has reached a terminal status.
@@ -436,7 +478,8 @@ statement after templating and watermark substitution (the typed literal of the 
 on a first or `--full-refresh` run). `custom_sql` checks publish their violation count query
 (`select count(*) from (<sql>) q`); the sample query on failure is not published. SourceLoad and SinkWrite
 nodes, built-in check types, and reused or carried-forward nodes publish nothing. `pz test` does not take
-the flag.
+the flag. A stored watermark whose cursor column is marked (`redact` or `pii` anywhere in the project, or hidden by
+any policy rule) is shown as `NULL /* watermark withheld: the cursor column is marked */` instead of its literal.
 
 **The text can carry secrets.** `env()` inlines an environment variable's value into SQL, and pz has no
 masker: a consumer that shows or stores this event must mask it first. So it goes to stdout NDJSON only:

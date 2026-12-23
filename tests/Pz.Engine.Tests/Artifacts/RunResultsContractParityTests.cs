@@ -50,10 +50,32 @@ public sealed class RunResultsContractParityTests : IDisposable
             ErrorFingerprint = "9f8e7d",
             Cdc = new CdcStats(0, 0, 0),
         };
+        var withheld = Node("eeeeeeeeeeeeeeee", NodeKind.SourceLoad, "pg.people") with
+        {
+            WatermarkCandidate = new Watermark("born_at", "Timestamp", "1990-01-01T00:00:00Z", "run"),
+            WatermarkWithheld = true,
+        };
+        var check = Node("ffffffffffffffff", NodeKind.Check, "fresh") with
+        {
+            CheckObserved = new CheckObserved
+            {
+                Metric = CheckObserved.MetricAgeSeconds, Value = 3600, Unit = CheckObserved.UnitSeconds, Rows = 12,
+                Bound = new FactBound { Max = 86400 }, Passed = true, Latest = "2026-12-17T09:00:00.000000Z",
+                Masked = true,
+            },
+        };
+        var sink = Node("1111111111111111", NodeKind.SinkWrite, "lake.people") with
+        {
+            DataAsOf = new DataAsOf
+            {
+                Column = "born_at", Source = DataAsOf.SourceDeclared, Rows = 12, Nulls = 1, Strategy = "merge",
+                Withheld = DataFactsJson.WithheldMarked, Masked = true,
+            },
+        };
         return
         [
             full, failed, Node("cccccccccccccccc", NodeKind.Pipeline, "daily"),
-            Node("dddddddddddddddd", NodeKind.Check, "chk", NodeStatus.Skipped),
+            Node("dddddddddddddddd", NodeKind.Check, "chk", NodeStatus.Skipped), withheld, check, sink,
         ];
     }
 
@@ -93,6 +115,14 @@ public sealed class RunResultsContractParityTests : IDisposable
         Assert.Equal("9f8e7d", results.Nodes[1].Error!.Fingerprint);
         Assert.Null(results.Nodes[1].Cdc!.Position);
         Assert.Equal("skipped", results.Nodes[3].Status);
+        Assert.Equal(DataFactsJson.WithheldMarked, results.Nodes[4].Watermark!.Withheld);
+        Assert.Null(results.Nodes[4].Watermark!.Value);
+        Assert.DoesNotContain("1990-01-01", System.Text.Encoding.UTF8.GetString(bytes), StringComparison.Ordinal);
+        Assert.Equal(3600, results.Nodes[5].Observed!.Value);
+        Assert.True(results.Nodes[5].Observed!.Masked);
+        Assert.Null(results.Nodes[5].Observed!.CountsOnly().Latest);
+        Assert.Equal("merge", results.Nodes[6].DataAsOf!.Strategy);
+        Assert.Equal(DataFactsJson.WithheldMarked, results.Nodes[6].DataAsOf!.Withheld);
     }
 
     [Fact]

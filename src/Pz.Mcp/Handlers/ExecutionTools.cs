@@ -318,7 +318,7 @@ internal static class ExecutionTools
             return ToolEnvelope.Ok(json =>
             {
                 json.WriteStartObject("result");
-                WriteRun(json, run);
+                WriteRun(json, run, DataTools.AgentSeesCellValues(pz, projectDir));
                 json.WriteEndObject();
             });
         }
@@ -359,7 +359,7 @@ internal static class ExecutionTools
                 json.WriteStartObject("result");
                 if (run is not null)
                 {
-                    WriteRun(json, run);
+                    WriteRun(json, run, DataTools.AgentSeesCellValues(pz, projectDir));
                 }
 
                 json.WriteNumber("exit_code", outcome.ExitCode);
@@ -441,7 +441,9 @@ internal static class ExecutionTools
             : stores.Artifacts.ReadAllNewestFirst()
                 .FirstOrDefault(r => string.Equals(r.RunId, runId, StringComparison.Ordinal));
 
-    private static void WriteRun(Utf8JsonWriter json, PriorRun run)
+    /// <param name="cellValues">False: a value derived from a cell (a freshness age, a newest value) is left out of the
+    /// data facts and only their counts are written.</param>
+    private static void WriteRun(Utf8JsonWriter json, PriorRun run, bool cellValues)
     {
         json.WriteString("run_id", run.RunId);
         json.WriteString("status", run.Status);
@@ -474,6 +476,19 @@ internal static class ExecutionTools
                 }
 
                 json.WriteEndObject();
+            }
+
+            // Additive: the data facts, counts only unless the agent may read cell values (and the run masked nothing).
+            if (node.CheckObserved is { } observed)
+            {
+                Pz.Contracts.DataFactsJson.WriteObserved(json,
+                    cellValues && observed.Masked is not true ? observed : observed.CountsOnly());
+            }
+
+            if (node.DataAsOf is { } dataAsOf)
+            {
+                Pz.Contracts.DataFactsJson.WriteDataAsOf(json,
+                    cellValues && dataAsOf.Masked is not true ? dataAsOf : dataAsOf.CountsOnly());
             }
 
             json.WriteEndObject();

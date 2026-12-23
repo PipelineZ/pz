@@ -7,7 +7,12 @@ namespace Pz.Engine.Artifacts;
 /// <see cref="Pz.Engine.State.WatermarkAdvancement"/> gates persistence on every downstream SinkWrite
 /// committing, a `completed_with_failures` run's recorded candidate may never have reached the store. That
 /// makes it a legal rollback target worth flagging, not an illegal one.</summary>
-public sealed record WatermarkHistoryEntry(string RunId, string RunStatus, string Cursor, string Type, string Value);
+public sealed record WatermarkHistoryEntry(string RunId, string RunStatus, string Cursor, string Type, string Value)
+{
+    /// <summary>True when the run withheld the value (its cursor column is marked): <see cref="Value"/> is empty and the
+    /// run cannot be a rollback target.</summary>
+    public bool Withheld { get; init; }
+}
 
 /// <summary>The history scan's result. <see cref="Ambiguity"/> is non-null when the key resolved to more
 /// than one recorded node in a single run, which no split can disambiguate — the caller refuses (PZ0514)
@@ -72,7 +77,10 @@ public static class WatermarkHistory
             if (matches.Count == 1)
             {
                 var wm = matches[0].Watermark!;
-                entries.Add(new WatermarkHistoryEntry(run.RunId, run.Status, wm.Cursor, wm.Type, wm.Value));
+                entries.Add(new WatermarkHistoryEntry(run.RunId, run.Status, wm.Cursor, wm.Type, wm.Value)
+                {
+                    Withheld = wm.Withheld,
+                });
             }
         }
 

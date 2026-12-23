@@ -220,7 +220,7 @@ internal static class StateCommand
             Console.WriteLine($"  {"run",-28} {"value",-30} run status");
             foreach (var entry in history.Entries)
             {
-                Console.WriteLine($"  {entry.RunId,-28} {entry.Value,-30} {entry.RunStatus}");
+                Console.WriteLine($"  {entry.RunId,-28} {(entry.Withheld ? "(withheld)" : entry.Value),-30} {entry.RunStatus}");
             }
         }
 
