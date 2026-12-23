@@ -31,7 +31,7 @@ public sealed class DataFactsTests : IDisposable
         var dir = Path.Combine(_work, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(dir, "pipelines", "configs"));
         Directory.CreateDirectory(Path.Combine(dir, "data"));
-        File.WriteAllText(Path.Combine(dir, "project.yml"), "name: facts\n");
+        File.WriteAllText(Path.Combine(dir, "project.yml"), "name: facts\nversion: \"0.1.0\"\n");
         File.WriteAllText(Path.Combine(dir, "connections.yml"),
             "raw:\n  connector: localfiles\n  entities:\n    events:\n" + entityExtra +
             "      read:\n        path: data/events.csv\n        format: csv\n        columns:\n" +

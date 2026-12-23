@@ -227,6 +227,33 @@ sealed class Pz.Contracts.ChangeWatermark : System.IEquatable<Pz.Contracts.Chang
   property System.String Column { get; init; }
   property System.String From { get; init; }
   property System.String To { get; init; }
+  property System.String Withheld { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+sealed class Pz.Contracts.CheckObserved : System.IEquatable<Pz.Contracts.CheckObserved>
+  Pz.Contracts.CheckObserved CountsOnly()
+  System.Boolean Equals(Pz.Contracts.CheckObserved other)
+  ctor()
+  property Pz.Contracts.FactBound Bound { get; init; }
+  property System.Boolean Passed { get; init; }
+  property System.Boolean? Masked { get; init; }
+  property System.Collections.Generic.Dictionary<System.String, System.Text.Json.JsonElement> Extra { get; init; }
+  property System.Int64? Rows { get; init; }
+  property System.Int64? Value { get; init; }
+  property System.String Latest { get; init; }
+  property System.String Metric { get; init; }
+  property System.String Unit { get; init; }
+  property System.String Withheld { get; init; }
+  static field System.String MetricAgeSeconds
+  static field System.String MetricDuplicateKeys
+  static field System.String MetricNullRows
+  static field System.String MetricRowCount
+  static field System.String MetricUnexpectedRows
+  static field System.String MetricViolatingRows
+  static field System.String UnitKeys
+  static field System.String UnitRows
+  static field System.String UnitSeconds
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
@@ -272,6 +299,35 @@ sealed class Pz.Contracts.ConnectorSdk : System.IEquatable<Pz.Contracts.Connecto
 static class Pz.Contracts.ContractSchemas
   static System.String Get(System.String name)
   static property System.Collections.Generic.IReadOnlyList<System.String> Names { get; }
+sealed class Pz.Contracts.DataAsOf : System.IEquatable<Pz.Contracts.DataAsOf>
+  Pz.Contracts.DataAsOf CountsOnly()
+  System.Boolean Equals(Pz.Contracts.DataAsOf other)
+  ctor()
+  property System.Boolean? Masked { get; init; }
+  property System.Collections.Generic.Dictionary<System.String, System.Text.Json.JsonElement> Extra { get; init; }
+  property System.Int64 Nulls { get; init; }
+  property System.Int64 Rows { get; init; }
+  property System.String Column { get; init; }
+  property System.String Max { get; init; }
+  property System.String Reason { get; init; }
+  property System.String Source { get; init; }
+  property System.String Strategy { get; init; }
+  property System.String Withheld { get; init; }
+  static field System.String SourceDeclared
+  static field System.String SourceFreshnessCheck
+  static field System.String SourceUpstream
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
+static class Pz.Contracts.DataFactsJson
+  static Pz.Contracts.CheckObserved ReadObserved(System.Text.Json.JsonElement element)
+  static Pz.Contracts.DataAsOf ReadDataAsOf(System.Text.Json.JsonElement element)
+  static System.String Timestamp(System.DateTimeOffset value)
+  static System.Void WriteDataAsOf(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.DataAsOf dataAsOf)
+  static System.Void WriteObserved(System.Text.Json.Utf8JsonWriter json, Pz.Contracts.CheckObserved observed)
+  static field System.String DateFormat
+  static field System.String TimestampFormat
+  static field System.String WithheldMarked
 sealed class Pz.Contracts.Diagnostic : System.IEquatable<Pz.Contracts.Diagnostic>
   System.Boolean Equals(Pz.Contracts.Diagnostic other)
   System.Void Deconstruct(ref System.String Code, ref System.String Message, ref System.String File, ref System.Int32? Line, ref System.String Hint)
@@ -379,6 +435,15 @@ sealed class Pz.Contracts.ExplainEntry : System.IEquatable<Pz.Contracts.ExplainE
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+sealed class Pz.Contracts.FactBound : System.IEquatable<Pz.Contracts.FactBound>
+  System.Boolean Equals(Pz.Contracts.FactBound other)
+  System.Boolean Holds(System.Int64 value)
+  ctor()
+  property System.Int64? Max { get; init; }
+  property System.Int64? Min { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 static class Pz.Contracts.Fingerprint
   static System.String ForDiagnostic(System.String code, System.String nodeKind, System.String connectorType, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> parameters)
   static System.String ForFailure(System.String code, System.String failureClass, System.String nodeKind, System.String connectorType)
@@ -479,6 +544,19 @@ sealed class Pz.Contracts.ManifestCdcDataset : System.IEquatable<Pz.Contracts.Ma
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+sealed class Pz.Contracts.ManifestCheck : System.IEquatable<Pz.Contracts.ManifestCheck>
+  System.Boolean Equals(Pz.Contracts.ManifestCheck other)
+  ctor()
+  property Pz.Contracts.FactBound Bound { get; init; }
+  property System.Boolean Blocks { get; init; }
+  property System.Collections.Generic.IReadOnlyList<System.String> Columns { get; init; }
+  property System.String Metric { get; init; }
+  property System.String Severity { get; init; }
+  property System.String Type { get; init; }
+  property System.String Unit { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 sealed class Pz.Contracts.ManifestColumn : System.IEquatable<Pz.Contracts.ManifestColumn>
   System.Boolean Equals(Pz.Contracts.ManifestColumn other)
   ctor()
@@ -531,6 +609,14 @@ sealed class Pz.Contracts.ManifestEntity : System.IEquatable<Pz.Contracts.Manife
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
+sealed class Pz.Contracts.ManifestEventTime : System.IEquatable<Pz.Contracts.ManifestEventTime>
+  System.Boolean Equals(Pz.Contracts.ManifestEventTime other)
+  ctor()
+  property System.String Column { get; init; }
+  property System.String Source { get; init; }
+  virtual System.Boolean Equals(System.Object obj)
+  virtual System.Int32 GetHashCode()
+  virtual System.String ToString()
 static class Pz.Contracts.ManifestJson
   static Pz.Contracts.Manifest Read(System.ReadOnlySpan<System.Byte> utf8Json)
   static Pz.Contracts.Manifest Read(System.String json)
@@ -546,6 +632,8 @@ sealed class Pz.Contracts.ManifestLockFile : System.IEquatable<Pz.Contracts.Mani
 sealed class Pz.Contracts.ManifestNode : System.IEquatable<Pz.Contracts.ManifestNode>
   System.Boolean Equals(Pz.Contracts.ManifestNode other)
   ctor()
+  property Pz.Contracts.ManifestCheck Check { get; init; }
+  property Pz.Contracts.ManifestEventTime EventTime { get; init; }
   property Pz.Contracts.NodeLineage Lineage { get; init; }
   property System.Collections.Generic.IReadOnlyList<Pz.Contracts.ManifestColumn> OutputSchema { get; init; }
   property System.Collections.Generic.IReadOnlyList<System.String> DependsOn { get; init; }
@@ -741,6 +829,7 @@ sealed class Pz.Contracts.NodeWatermark : System.IEquatable<Pz.Contracts.NodeWat
   property System.String Cursor { get; init; }
   property System.String Type { get; init; }
   property System.String Value { get; init; }
+  property System.String Withheld { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
@@ -920,6 +1009,8 @@ sealed class Pz.Contracts.RunNodeError : System.IEquatable<Pz.Contracts.RunNodeE
 sealed class Pz.Contracts.RunNodeResult : System.IEquatable<Pz.Contracts.RunNodeResult>
   System.Boolean Equals(Pz.Contracts.RunNodeResult other)
   ctor()
+  property Pz.Contracts.CheckObserved Observed { get; init; }
+  property Pz.Contracts.DataAsOf DataAsOf { get; init; }
   property Pz.Contracts.NodeCdcBlock Cdc { get; init; }
   property Pz.Contracts.NodeDeliveryBlock Delivery { get; init; }
   property Pz.Contracts.NodeObservedSchema ObservedSchema { get; init; }
@@ -1063,6 +1154,7 @@ sealed class Pz.Contracts.WatermarkEntry : System.IEquatable<Pz.Contracts.Waterm
   property System.String RunId { get; init; }
   property System.String Type { get; init; }
   property System.String Value { get; init; }
+  property System.String Withheld { get; init; }
   virtual System.Boolean Equals(System.Object obj)
   virtual System.Int32 GetHashCode()
   virtual System.String ToString()
