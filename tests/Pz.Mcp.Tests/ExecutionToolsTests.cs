@@ -94,6 +94,9 @@ public class ExecutionToolsTests
             "out:\n  connector: localfiles\n  root: out\n");
         p.WritePipeline("stg_orders",
             "select id, amount\nfrom {{ source('raw', 'orders') }}\nwhere id > {{ watermark('raw', 'orders') }}\n");
+        p.WritePipeline("orders_out",
+            "INSERT INTO {{ sink('out', 'orders_out', format: 'csv', strategy: 'append', duplicates: 'accept') }}\n" +
+            "select * from {{ ref('stg_orders') }}\n");
         Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
         File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "stg_orders.yml"),
             "pipeline: stg_orders\ncolumns:\n  - { name: amount, pii: true }\n");

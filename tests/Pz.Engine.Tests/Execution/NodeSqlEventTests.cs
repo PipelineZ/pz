@@ -63,6 +63,8 @@ public sealed class NodeSqlEventTests : IAsyncLifetime
             Watermarks: _store, FullRefresh: fullRefresh)
         {
             LogSql = logSql,
+            // A run always has a mask (RunExecutor); with none the watermark literal is withheld.
+            CheckSamples = new CheckSampleMask([], null),
         };
 
     [Fact]
