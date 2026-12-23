@@ -83,6 +83,29 @@ public class ExecutionToolsTests
     }
 
     [Fact]
+    public async Task A_sandbox_change_report_withholds_watermark_values_from_the_agent_while_anything_is_marked()
+    {
+        using var p = new TempProject();
+        File.WriteAllText(Path.Combine(p.Dir, "data", "orders.csv"), "id,amount\n41234,10\n");
+        p.WritePipeline("stg_orders",
+            "select id, amount\nfrom {{ source('raw', 'orders') }}\nwhere id > {{ watermark('raw', 'orders') }}\n");
+        Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
+        File.WriteAllText(Path.Combine(p.Dir, "pipelines", "configs", "stg_orders.yml"),
+            "pipeline: stg_orders\ncolumns:\n  - { name: amount, pii: true }\n");
+
+        var envelope = await ExecutionTools.RunAsync(
+            p.Dir, flowNames: [], all: true, fullRefresh: false, RealServices(), CancellationToken.None,
+            sandbox: true, slice: 10, allowRun: true, allowData: false);
+
+        var report = JsonDocument.Parse(envelope).RootElement.GetProperty("result").GetProperty("change_report");
+        var watermark = report.GetProperty("effects").GetProperty("sources")[0].GetProperty("watermark");
+        Assert.Equal("id", watermark.GetProperty("column").GetString());
+        Assert.Equal("marked", watermark.GetProperty("withheld").GetString());
+        Assert.False(watermark.TryGetProperty("to", out _));
+        Assert.DoesNotContain("41234", envelope, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_real_run_is_refused_without_allow_run_and_slice_or_compare_need_a_sandbox()
     {
         using var p = new TempProject();

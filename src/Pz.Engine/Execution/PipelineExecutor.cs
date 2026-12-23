@@ -45,8 +45,9 @@ public sealed class PipelineExecutor : INodeExecutor
 
             var literal = stored is null ? "NULL" : CursorLiterals.Typed(stored.TypeName, stored.Value);
             // A marked cursor's value is a row value: --log-sql shows a placeholder where the statement has it.
-            var withheld = stored is not null && ctx.CheckSamples is { } mask && mask.WithholdsValueOf(stored.Cursor,
-                [StagingName.ForSourceLoad(sub.SourceName, sub.Dataset), $"{sub.SourceName}.{sub.Dataset}"]);
+            // No mask: nothing is known about what is marked, so the value is withheld (fail closed).
+            var withheld = stored is not null && (ctx.CheckSamples is not { } mask || mask.WithholdsValueOf(stored.Cursor,
+                [StagingName.ForSourceLoad(sub.SourceName, sub.Dataset), $"{sub.SourceName}.{sub.Dataset}"]));
             published = published.Replace($"'{sub.Sentinel}'", withheld ? WithheldLiteral : literal, StringComparison.Ordinal);
             sql = sql.Replace($"'{sub.Sentinel}'", literal, StringComparison.Ordinal);
         }

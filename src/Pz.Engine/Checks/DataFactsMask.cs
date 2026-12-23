@@ -12,7 +12,8 @@ public static class DataFactsMask
     /// <summary><paramref name="result"/>'s facts under <paramref name="mask"/>: a value whose column the mask withholds
     /// (or any value, with no mask) is reduced to counts, and <c>masked: true</c> is set while the mask withholds
     /// anything, so a reader that applies the AI counts-only rule knows to.</summary>
-    public static NodeResult Apply(NodeResult result, DagNode node, CheckSampleMask? mask)
+    public static NodeResult Apply(NodeResult result, DagNode node, CheckSampleMask? mask,
+        Pz.Engine.Execution.RunSecrets? secrets = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(node);
@@ -25,13 +26,15 @@ public static class DataFactsMask
         // Sticky: a fact recorded under a mask keeps its flag, and a value CountsOnly() removed is never restored.
         var withholds = mask is not { WithholdsAnything: false };
         var observed = result.CheckObserved is { } o
-            ? (Withholds(mask, node, o.Metric == CheckObserved.MetricAgeSeconds, names) ? o.CountsOnly() : o) with
+            ? (Withholds(mask, node, o.Metric == CheckObserved.MetricAgeSeconds, names) || AltersUnder(o.Latest, secrets)
+                ? o.CountsOnly() : o) with
             {
                 Masked = o.Masked is true || withholds ? true : null,
             }
             : null;
         var dataAsOf = result.DataAsOf is { } d
-            ? (mask is null || mask.WithholdsValueOf(d.Column, names) ? d.CountsOnly() : d) with
+            ? (mask is null || !IsBareName(d.Column) || mask.WithholdsValueOf(d.Column, names) || AltersUnder(d.Max, secrets)
+                ? d.CountsOnly() : d) with
             {
                 Masked = d.Masked is true || withholds ? true : null,
             }
@@ -39,9 +42,18 @@ public static class DataFactsMask
         return result with { CheckObserved = observed, DataAsOf = dataAsOf };
     }
 
+    // A qualified or quoted reference (orders.ts, "Ts") is not matched by name here: withheld rather than guessed. The
+    // probe already resolved it with CheckSampleMask.WithholdsReference for a fact measured in this run.
     private static bool Withholds(CheckSampleMask? mask, DagNode node, bool valueFact, IReadOnlyList<string?> names) =>
         valueFact && node.Definition is CheckNodeDef def && def.Check.Columns.Count > 0
-        && (mask is null || mask.WithholdsValueOf(def.Check.Columns[0], names));
+        && (mask is null || !IsBareName(def.Check.Columns[0]) || mask.WithholdsValueOf(def.Check.Columns[0], names));
+
+    private static bool IsBareName(string column) =>
+        column.Length > 0 && column.All(c => char.IsLetterOrDigit(c) || c == '_');
+
+    // A value a run secret would alter when masked is withheld whole, as EventTimeProbe does.
+    private static bool AltersUnder(string? value, Pz.Engine.Execution.RunSecrets? secrets) =>
+        value is not null && secrets is not null && NativeStatementRedactor.MaskSecrets(value, secrets) != value;
 
     private static IReadOnlyList<string?> Names(DagNode node) => node.Definition switch
     {

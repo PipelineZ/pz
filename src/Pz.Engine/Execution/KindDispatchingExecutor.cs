@@ -104,7 +104,7 @@ public sealed class KindDispatchingExecutor(
         result = await ProfileAsync(node, ctx, result, ct).ConfigureAwait(false);
         result = await WithholdWatermarkAsync(node, ctx, result, ct).ConfigureAwait(false);
         result = await DataAsOfAsync(node, ctx, result, ct).ConfigureAwait(false);
-        return Checks.DataFactsMask.Apply(result, node, ctx.CheckSamples);
+        return Checks.DataFactsMask.Apply(result, node, ctx.CheckSamples, ctx.Secrets);
     }
 
     /// <summary>A succeeded SourceLoad's candidate watermark whose cursor column is marked or hidden (the strictest
@@ -116,7 +116,7 @@ public sealed class KindDispatchingExecutor(
         DagNode node, RunContext ctx, NodeResult result, CancellationToken ct)
     {
         if (result is not { Status: NodeStatus.Success, WatermarkCandidate: { } candidate }
-            || ctx.CheckSamples is not { } mask || !mask.WithholdsValueOf(candidate.Cursor, [node.Name, node.Label]))
+            || (ctx.CheckSamples is { } mask && !mask.WithholdsValueOf(candidate.Cursor, [node.Name, node.Label])))
         {
             return result;
         }

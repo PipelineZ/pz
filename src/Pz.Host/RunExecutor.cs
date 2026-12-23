@@ -450,7 +450,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         {
             var byId = fullDag.Nodes.ToDictionary(n => n.Id);
             carriedForward = [.. carriedForward.Select(r => byId.TryGetValue(r.Id, out var n)
-                ? Pz.Engine.Checks.DataFactsMask.Apply(r, n, runCtx.CheckSamples)
+                ? Pz.Engine.Checks.DataFactsMask.Apply(r, n, runCtx.CheckSamples, runCtx.Secrets)
                 : r with { CheckObserved = r.CheckObserved?.CountsOnly(), DataAsOf = r.DataAsOf?.CountsOnly() })];
         }
 
