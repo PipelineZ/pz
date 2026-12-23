@@ -7,6 +7,42 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-23
+
+### Breaking
+
+- **A watermark whose cursor column is marked is not recorded as a value.** When the cursor column of an incremental
+  source is marked `redact: true` or `pii: true` anywhere in the project, or hidden by any `hide_columns` rule,
+  `run_results.json` writes `watermark: { cursor, type, value: null, withheld: "marked" }`, the SQL Server run store
+  writes a NULL `watermark_value`, the change report leaves out `from`/`to`, `node_sql` shows a placeholder for the
+  stored literal and an agent's `pz_state` gets `value: null, withheld: "marked"`. The stored watermark still
+  advances and `pz retry` still reuses the load (the raw value stays in the run's own staging). `pz state rollback
+  --to-run` to such a run is refused (`PZ0514`). Migration: a reader of `watermark.value` treats null as withheld;
+  set a value with `pz state set` instead of rolling back to a withheld run.
+- **An agent reads a check's failure as counts while the project masks anything.** MCP `pz_run`, `pz_retry`,
+  `pz_run_results` and a sandbox change report built for an agent replace a check's message with the counts it
+  measured while any column is marked or hidden, and a failing freshness check no longer prints its newest value in
+  that case. Migration: read `observed` for the numbers.
+
+### Added
+
+- **Check nodes report what they measured.** Every check that runs writes `observed` (`metric`, `value`, `unit`,
+  `rows`, `bound`, `passed`, and `latest` for freshness) to `run_results.json` and `node_completed`, on a pass as
+  well as a fail; the analysis manifest describes each check's `metric`, `unit` and `bound` as `check`.
+- **Sinks report how fresh their data is.** A sink with an event-time column writes `dataAsOf` (`column`, `source`,
+  `max`, `rows`, `nulls`, `strategy`). The column is `event_time: true` on a column entry of the sink entity or the
+  written pipeline, else the pipeline's freshness check column, else the one upstream incremental cursor; two declared
+  columns are `PZ0150`. The analysis manifest lists it as `eventTime`.
+- Pz.Contracts: `CheckObserved`, `DataAsOf`, `FactBound`, `DataFactsJson`, `ManifestCheck`, `ManifestEventTime`,
+  `NodeWatermark.Withheld`, `ChangeWatermark.Withheld`, `WatermarkEntry.Withheld`.
+
+### Security
+
+- A data fact derived from a cell (a freshness check's age and newest value, a sink's newest event time) is withheld,
+  never selected, when its column is marked or hidden; counts stay. A value a run secret would alter is withheld
+  whole. `masked: true` on a fact tells a reader to apply the AI counts-only rule, and stays set when `pz retry`
+  carries the fact forward under the current marks.
+
 ## [0.30.0] - 2026-12-23
 
 ### Breaking
