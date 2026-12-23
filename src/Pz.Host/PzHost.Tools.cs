@@ -73,13 +73,16 @@ public sealed partial class PzHost
     /// <paramref name="actor"/>: an AI actor does not see a column marked <c>pii: true</c>.</summary>
     public async Task<HostResult<PreviewResult>> PreviewRunAsync(
         string runDir, string? runId, string node, int limit, ActorKind actor, CancellationToken ct,
-        Pz.Host.Policy.PolicyScope? policy = null)
+        Pz.Host.Policy.PolicyScope? policy = null, IReadOnlyCollection<string>? currentMarks = null)
     {
         try
         {
+            // What the run recorded for the node, and what the project marks now for this actor (passed by a caller that
+            // compiled it): a column marked since the run, or marked on another node it passes through, is masked too.
             return new HostResult<PreviewResult>(
                 await PreviewRunReader.ReadAsync(
-                    runDir, runId, node, PolicyData.Limit(policy, limit), ct, actor, PolicyData.Hidden(policy)).ConfigureAwait(false), [], []);
+                    runDir, runId, node, PolicyData.Limit(policy, limit), ct, actor, PolicyData.Hidden(policy), currentMarks)
+                    .ConfigureAwait(false), [], []);
         }
         catch (PzValidationException ex)
         {

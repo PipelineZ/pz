@@ -306,7 +306,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         // "relation missing" rather than "unknown node".
         await PreviewIndex.WriteAsync(duck, fullDag, project.Pipelines, ct);
 
-        var connectorLog = new ConnectorLogRelay(Notice);
+        var connectorLog = new ConnectorLogRelay(Notice, secrets);
 
         ConnectorRegistry registry;
         ConnectorHosts? host;
@@ -426,6 +426,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
 
         // A read-only run still compares against the stored baselines (so `fail` can fail it), but a first sight
         // or a reseed records nothing.
+        var projectMarks = ProjectMarks.Of(project, fullDag);
         var runCtx = new RunContext(duck, registry, paths, events, plan, batchOptions, watermarkStore, fullRefresh,
             Notice, Breakers: breakers, Reuse: reuse, SyncState: syncStateStore,
             RateLimiters: rateLimiters, SchemaBaselines: policy.ReadOnlyState ? backends.Schemas.AsReadOnly() : backends.Schemas,
@@ -433,6 +434,8 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
         {
             NodeTimeout = project.Engine.NodeTimeout,
             Secrets = secrets,
+            CheckSamples = new Pz.Engine.Checks.CheckSampleMask(fullDag.Nodes, PolicyData.HiddenForAnyActor(policyScope), projectMarks.All),
+            ProjectMarks = projectMarks,
             Profile = project.Profile,
             LogSql = logSql,
             SourceSliceRows = policy.SliceRows,
@@ -561,7 +564,7 @@ internal sealed class RunExecutor(PzHost pzHost, Action<HostMessage>? onMessage)
                 report = await BuildAndWriteReportAsync(
                     new ChangeReportInputs(runId, project.Name, declaredDag, result.Nodes, duck, registry, plan,
                         backends, policy.SliceRows!.Value, request.Samples, project.Engine.ForceUniversal,
-                        TimeProvider.System.GetUtcNow(), policyScope, request.Actor),
+                        TimeProvider.System.GetUtcNow(), policyScope, request.Actor, runCtx.ProjectMarks),
                     paths, result, bus, request.Compare, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

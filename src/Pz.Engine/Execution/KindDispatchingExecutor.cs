@@ -117,11 +117,29 @@ public sealed class KindDispatchingExecutor(
         }
 
         var collector = ctx.ProfileCollector ?? DefaultProfiler;
-        if (await collector.CollectAsync(node, ctx.Profile, ctx.Duck, ct).ConfigureAwait(false) is not { } profile)
+        if (await collector.CollectAsync(node, ctx.Profile, ctx.Duck, ct, ctx.Secrets).ConfigureAwait(false) is not { } profile)
         {
             return result;
         }
 
+        // Profile cells are row values, like a check's samples: a run secret among them is masked.
+        profile = NodeDiagnostics.MaskSecrets(profile, ctx.Secrets);
+        var marks = ctx.ProjectMarks ?? new Pz.Engine.Preview.ProjectMarks(
+            Pz.Engine.Preview.PreviewTarget.MarksOf(node, Pz.Engine.Preview.ActorKind.Human),
+            Pz.Engine.Preview.PreviewTarget.MarksOf(node, Pz.Engine.Preview.ActorKind.Ai));
+        var redacted = marks.Redacted.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A column marked redact anywhere in the project, or hidden by any policy rule, keeps its counts only in what
+        // the run records: it may be the same values passed through a pipeline that does not mark it again.
+        profile = profile with
+        {
+            Columns = [.. profile.Columns.Select(c => c.Withheld is null
+                    && (redacted.Contains(c.Name) || ctx.CheckSamples?.HiddenByPolicy([node.Name, node.Label], c.Name) == true)
+                ? c with { Min = null, Max = null, P50 = null, Mean = null, TopK = null, Withheld = Pz.Contracts.NodeProfileColumn.WithheldRedacted }
+                : c)],
+            // What was marked when the run compiled: a later reader withholds these even if the marks have since gone.
+            Marked = marks.All,
+            MarkedRedacted = marks.Redacted,
+        };
         ctx.Events.SafeProfileComputed(node, profile);
         return result with { Profile = profile };
     }
@@ -220,6 +238,10 @@ public sealed class KindDispatchingExecutor(
                 // native-path usage). RetryScheduled's `reason` reaches NDJSON/console verbatim, so it
                 // must never carry an unsanitized message through to those sinks.
                 var reason = NativeStatementRedactor.SanitizeEngineMessage(ex.Message);
+                if (ctx.Secrets is { } secrets)
+                {
+                    reason = NativeStatementRedactor.MaskSecrets(reason, secrets);
+                }
                 ctx.Events.SafeRetryScheduled(node, attempt, policy.MaxAttempts, delayDuration, reason);
                 nodeSpan?.AddEvent(new ActivityEvent("retry_scheduled", tags: new ActivityTagsCollection
                 {

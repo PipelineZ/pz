@@ -73,9 +73,22 @@ internal static partial class StagingCommand
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(policy.Errors[0]), ExitCodes.ConfigError);
             }
 
+            // An agent (PZ_ACTOR=agent, --actor agent) gets what pz_staging_query gives it: refused before any SQL runs
+            // while the project marks any column anywhere, cannot say, or is not there to ask (a bare run directory).
+            var agent = policy.Value!.Actor == Pz.Core.Policy.PolicyActor.Agent;
+            if (agent && (args.RunDir is not null || !File.Exists(Path.Combine(args.ProjectDir, "project.yml"))
+                || (await host.CurrentMarksAsync(args.ProjectDir, Pz.Engine.Preview.ActorKind.Ai)).Marks is not { Count: 0 }))
+            {
+                return Fail(args, new PzError(PzErrorCode.McpStagingQueryRedacted,
+                    "pz staging query: an agent cannot query a run while the project marks columns redact or pii (on any " +
+                    "node), or while the project's marks cannot be settled: a query cannot mask them.", null, null,
+                    "use pz preview, which masks marked columns"), ExitCodes.ConfigError);
+            }
+
             var outcome = await host.QueryStagingAsync(
                 args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
-                args.RunId, args.Sql!, args.Limit, refuseRedactedRuns: false, Pz.Engine.Preview.ActorKind.Human, ct, policy.Value);
+                args.RunId, args.Sql!, args.Limit, refuseRedactedRuns: agent,
+                agent ? Pz.Engine.Preview.ActorKind.Ai : Pz.Engine.Preview.ActorKind.Human, ct, policy.Value);
             if (!outcome.Ok)
             {
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(outcome.Errors[0]), ExitCodes.ConfigError);

@@ -95,7 +95,7 @@ public static class PreviewSampler
 
     /// <summary>Runs a query whose every column is VARCHAR and returns its rows as strings (null for
     /// SQL NULL).</summary>
-    private static async Task<List<string?[]>> QueryStringsAsync(IDuckSession duck, string sql, CancellationToken ct)
+    internal static async Task<List<string?[]>> QueryStringsAsync(IDuckSession duck, string sql, CancellationToken ct)
     {
         var rows = new List<string?[]>();
         await foreach (var batch in duck.QueryArrowAsync(sql, ct: ct).ConfigureAwait(false))

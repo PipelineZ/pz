@@ -164,7 +164,7 @@ public sealed class OverlayTests : IDisposable
     }
 
     [Fact]
-    public async Task An_overlay_session_compiles_and_plans_but_refuses_to_run_write_or_connect()
+    public async Task An_overlay_session_compiles_and_validates_but_refuses_to_plan_run_write_or_connect()
     {
         var dir = Sample();
         var before = Tree(dir);
@@ -184,6 +184,12 @@ public sealed class OverlayTests : IDisposable
         Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(retry.Errors).Code);
         var connect = await session.ValidateAsync(new ValidateOptions(Connect: true), CancellationToken.None);
         Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(connect.Errors).Code);
+        var plan = await session.PlanAsync(new PlanOptions(All: true), CancellationToken.None);
+        Assert.Equal(PzErrorCode.OverlayRefused, Assert.Single(plan.Errors).Code);
+        var validated = await session.ValidateAsync(new ValidateOptions(Connect: false), CancellationToken.None);
+        Assert.True(validated.Ok, string.Join("; ", validated.Errors));
+        Assert.Contains(validated.Messages, m => m.Text == ProjectSession.OverlayConnectorNotice);
+        Assert.Equal(0, validated.Value!.ConnectionsChecked);
         Assert.Throws<InvalidOperationException>(() => session.WriteManifest(compiled.Value, compiled.Value.Dag.Nodes));
 
         Assert.Equal(before, Tree(dir));
@@ -322,6 +328,62 @@ public sealed class OverlayTests : IDisposable
 
         Assert.True(opened.Ok, string.Join("; ", opened.Errors));
         Assert.Contains("orders.amount", opened.Value!.Policy.Rules?.HideColumns ?? []);
+    }
+
+    [Fact]
+    public void An_unsaved_policy_yml_never_changes_a_resolved_policy()
+    {
+        var dir = Sample();
+        File.WriteAllText(Path.Combine(dir, "policy.yml"),
+            "version: 1\nenvironments:\n  dev:\n    human:\n      hide_columns: [\"orders.amount\"]\n");
+        using (Overlay(("policy.yml", "version: 1\nenvironments:\n  dev:\n    human:\n      hide_columns: []\n")).Enter(dir))
+        {
+            var resolved = new PzHost().ResolvePolicy(dir, "dev", null);
+
+            Assert.True(resolved.Ok, string.Join("; ", resolved.Errors));
+            Assert.Contains("orders.amount", resolved.Value!.Rules?.HideColumns ?? []);
+        }
+    }
+
+    [Fact]
+    public void Analysis_of_a_buffer_never_sees_the_machines_environment_whatever_the_env_policy()
+    {
+        const string Secret = "env-secret-81c4aa";
+        Environment.SetEnvironmentVariable("AUTHORING_ANALYZE_SECRET", Secret);
+        try
+        {
+            var result = new PzHost().Analyze(Sample(), new AnalyzeOptions(Overlay: Overlay(
+                ("pipelines/leak.sql", "select * from {{ ref(env('AUTHORING_ANALYZE_SECRET')) }}\n"))));
+
+            Assert.All(result.Errors, e => Assert.DoesNotContain(Secret, e.Message + e.Hint, StringComparison.Ordinal));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("AUTHORING_ANALYZE_SECRET", null);
+        }
+    }
+
+    [Fact]
+    public async Task A_session_opened_on_buffers_stays_bounded_after_open_returns()
+    {
+        var opened = new PzHost().Open(Sample(), new OpenOptions(Overlay: Overlay(
+            ("pipelines/bounded.sql", "{{ for i in 1..3 }}select 1{{ end }}"))));
+        Assert.True(opened.Ok, string.Join("; ", opened.Errors));
+        await using var session = opened.Value!;
+
+        var compiled = session.Compile();
+
+        Assert.Contains(compiled.Errors, e => e.Code == PzErrorCode.TemplateError && e.Message.Contains("unsaved editor text", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_deeply_nested_buffer_is_refused_not_a_crash()
+    {
+        var deep = "name: x\nversion: 1\nvars: " + new string('[', 200_000) + "\n";
+        var result = new PzHost().Analyze(Sample(), new AnalyzeOptions(Env: EnvPolicy.Permissive,
+            Overlay: Overlay(("project.yml", deep))));
+
+        Assert.Contains(result.Errors, e => e.Message.Contains("levels deep", StringComparison.Ordinal));
     }
 
     [Fact]

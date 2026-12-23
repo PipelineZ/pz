@@ -224,7 +224,9 @@ public sealed partial class PzHost
 
     private static AnalyzeStage AnalyzeCompileCore(string projectDir, AnalyzeOptions options)
     {
-        var permissive = options.Env == EnvPolicy.Permissive ? new PermissiveEnvironment() : null;
+        // Unsaved editor text never sees the machine's environment: it renders against placeholders.
+        var overlay = ProjectFiles.OverlayActive;
+        var permissive = options.Env == EnvPolicy.Permissive || overlay ? new PermissiveEnvironment() : null;
         IReadOnlyDictionary<string, string> env =
             permissive ?? options.Environment ?? ProjectSession.SnapshotEnvironment();
         static AnalyzeStage Failure(HostResult<Manifest> result) => new(null, null, null, [], null, [], result);
@@ -253,7 +255,11 @@ public sealed partial class PzHost
             using var sqlAst = new DuckDbSqlAstReader();
             dag = DagCompiler.Compile(
                 anchored,
-                new RenderContext(anchored, options.RunId, options.RenderTime ?? DateTimeOffset.UnixEpoch) { Env = env },
+                new RenderContext(anchored, options.RunId, options.RenderTime ?? DateTimeOffset.UnixEpoch)
+                {
+                    Env = env,
+                    Untrusted = overlay,
+                },
                 notices, sqlAst);
         }
         catch (PzValidationException ex) when (!options.PartialOnCompileError)
@@ -399,6 +405,7 @@ internal static partial class ManifestBuilder
             },
             CdcDatasets = cdc,
             Docs = DocsOf(anchored),
+            Vars = VarsOf(anchored),
         };
     }
 

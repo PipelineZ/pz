@@ -26,7 +26,8 @@ public static partial class ProjectLoader
         Dictionary<string, object?> Vars, EngineConfig Engine,
         RetentionConfig? Retention, StateConfig State, DriftPolicy OnSourceDrift,
         IReadOnlyList<string> Extensions, ProfileSettings Profile) LoadProjectFile(
-            string projectDir, IReadOnlyDictionary<string, string> env, List<PzError> errors)
+            string projectDir, IReadOnlyDictionary<string, string> env, List<PzError> errors,
+            HashSet<string>? envDerivedVars = null)
     {
         const string relativePath = ProjectFileName;
         var path = Path.Combine(projectDir, relativePath);
@@ -54,9 +55,24 @@ public static partial class ProjectLoader
             // Only the top-level `vars:` block is interpolated -- every other project.yml key (engine,
             // retention, state, ...) never has been, and a bare ${VAR} elsewhere stays literal text.
             yaml = YamlMapper.LoadFile(path, relativePath, (text, _, segments) =>
-                segments.Count > 0 && segments[0] == "vars"
-                    ? EnvInterpolator.Interpolate(text, env, relativePath, errors)
-                    : text);
+            {
+                if (segments.Count == 0 || segments[0] != "vars")
+                {
+                    return text;
+                }
+
+                // A var whose value reads the environment: its type is checked against the value, not the text.
+                if (segments.Count > 1 && text.Contains("${", StringComparison.Ordinal))
+                {
+                    envDerivedVars?.Add(segments[1]);
+                    if (segments.Count > 2)
+                    {
+                        envDerivedVars?.Add(TypedVars.EnvField(segments[1], segments[2]));
+                    }
+                }
+
+                return EnvInterpolator.Interpolate(text, env, relativePath, errors);
+            });
         }
         catch (PzConfigException ex)
         {
@@ -303,7 +319,7 @@ public static partial class ProjectLoader
     }
 
     private static readonly string[] KnownEngineKeys =
-        ["threads", "duckdb", "force_universal", "batch_bytes", "check_samples", "breaker", "node_timeout"];
+        ["threads", "duckdb", "force_universal", "batch_bytes", "check_samples", "check_blocks", "breaker", "node_timeout"];
     private static readonly string[] KnownDuckDbKeys = ["memory_limit", "threads", "temp_directory"];
 
     private static EngineConfig ParseEngineConfig(Dictionary<string, object?> engineYaml, string relativePath,
@@ -385,7 +401,25 @@ public static partial class ProjectLoader
             }
         }
 
-        return new EngineConfig(threads, duckDb, forceUniversal, batchBytes, checkSamples, breaker, nodeTimeout);
+        var checkBlocks = CheckSeverity.BlocksNone;
+        if (engineYaml.TryGetValue("check_blocks", out var blocksRaw) && blocksRaw is not (null or ""))
+        {
+            if (blocksRaw is CheckSeverity.BlocksSink or CheckSeverity.BlocksNone)
+            {
+                checkBlocks = (string)blocksRaw;
+            }
+            else
+            {
+                errors.Add(new PzError(PzErrorCode.InvalidEngineConfig,
+                    $"{relativePath}: engine.check_blocks must be sink or none (got '{blocksRaw}').",
+                    relativePath, null, "check_blocks: sink"));
+            }
+        }
+
+        return new EngineConfig(threads, duckDb, forceUniversal, batchBytes, checkSamples, breaker, nodeTimeout)
+        {
+            CheckBlocks = checkBlocks,
+        };
     }
 
     private const int MinBatchBytes = 1024 * 1024;

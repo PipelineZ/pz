@@ -180,7 +180,15 @@ public sealed class RunOrchestrator(INodeExecutor executor, RunContext ctx)
                 {
                     if (byId.ContainsKey(descendant.Id))
                     {
-                        RecordSkip(descendant);
+                        // A sink a blocking check holds back says which check: the data was there, the check refused it.
+                        if (failedNode.Kind == NodeKind.Check && descendant.Kind == NodeKind.SinkWrite)
+                        {
+                            RecordTerminal(NodeResult.Skipped(descendant) with { BlockedBy = failedNode.DisplayName });
+                        }
+                        else
+                        {
+                            RecordSkip(descendant);
+                        }
                     }
                 }
             }

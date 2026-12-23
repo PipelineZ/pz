@@ -85,6 +85,12 @@ public sealed record NodeCompletedEvent(DateTimeOffset At, string RunId, string 
     /// <summary>Additive, omitted when null: the node's canonical name when it differs from <see cref="Name"/>
     /// (<c>raw.orders</c> for <c>src_raw__orders</c>).</summary>
     public string? Label { get; init; }
+
+    /// <summary>Additive, omitted when null: what a <c>severity: warn</c> check found, on a node that succeeded.</summary>
+    public string? Warning { get; init; }
+
+    /// <summary>Additive, omitted when null: the canonical name of the blocking check that held this sink write back.</summary>
+    public string? BlockedBy { get; init; }
 }
 
 /// <summary>A connector's remote stats for one node. Each member is null when the connector reported none

@@ -30,6 +30,23 @@ public sealed record Manifest
     [JsonPropertyName("cdcDatasets")] public IReadOnlyList<ManifestCdcDataset>? CdcDatasets { get; init; }
     /// <summary>project.yml's <c>docs:</c> block, set when the project declares one. Analysis only.</summary>
     [JsonPropertyName("docs")] public ManifestDocs? Docs { get; init; }
+    /// <summary>Every var project.yml declares, in file order, for a form that sets <c>--vars</c>. Analysis only.</summary>
+    [JsonPropertyName("vars")] public IReadOnlyList<ManifestVar>? Vars { get; init; }
+}
+
+/// <summary>One var of project.yml. <see cref="Type"/> is set for a typed var (string, integer, number, boolean or
+/// date) and absent for a plain one. <see cref="Default"/> is the declared value and <see cref="Options"/>, when
+/// present, the only values the var accepts. <see cref="Withheld"/> is true, and default, description and options are
+/// absent, for a var whose declaration reads the environment (its values are this machine's and may be secrets) or
+/// whose name looks like a credential.</summary>
+public sealed record ManifestVar
+{
+    [JsonPropertyName("name")] public string Name { get; init; } = "";
+    [JsonPropertyName("type")] public string? Type { get; init; }
+    [JsonPropertyName("default")] public JsonNode? Default { get; init; }
+    [JsonPropertyName("description")] public string? Description { get; init; }
+    [JsonPropertyName("options")] public IReadOnlyList<JsonNode?>? Options { get; init; }
+    [JsonPropertyName("withheld")] public bool Withheld { get; init; }
 }
 
 /// <summary>The project's <c>docs:</c> block: the catalog <see cref="Title"/> and the project-relative markdown file

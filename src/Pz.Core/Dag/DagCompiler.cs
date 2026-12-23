@@ -744,8 +744,14 @@ public static partial class DagCompiler
                 // -> true. Deliberately not part of `canonical` above -- a runtime execution flag, not
                 // compile output.
                 var sampleValues = check.SampleValues ?? project.Engine.CheckSamples;
+                var warn = check.Severity == CheckSeverity.Warn;
                 nodes.Add(new DagNode(id, NodeKind.Check, name, [pipelineNodeIds[pipeline.Name]], null,
-                    new CheckNodeDef(pipeline.Name, check, sampleValues))
+                    new CheckNodeDef(pipeline.Name, check, sampleValues)
+                    {
+                        Warn = warn,
+                        // A warn check never blocks: a project default of `sink` applies to error checks only.
+                        BlocksSinks = !warn && (check.Blocks ?? project.Engine.CheckBlocks) == CheckSeverity.BlocksSink,
+                    })
                 {
                     Label = label,
                 });
@@ -815,6 +821,11 @@ public static partial class DagCompiler
             throw new PzValidationException(sinkOptionErrors);
         }
 
+        // 10a. Blocking checks: every sink write downstream of a blocking check's pipeline (its own sinks and the sinks
+        //      of every pipeline that ref()s it, transitively) depends on the check, so a failing check skips them.
+        //      Added after every NodeId is computed: an edge never changes an id.
+        nodes = BlockSinksOnChecks(nodes);
+
         // 10b. The (read x write) pairing matrices over the finished node list; see CheckDeliveryMatrices.
         CheckDeliveryMatrices(nodes, (sink, output) => project.Pipelines
             .OrderBy(p => p.Name, StringComparer.Ordinal)
@@ -856,6 +867,67 @@ public static partial class DagCompiler
 
         var coarse = CoarseWatermarkFormatWarnings(compiled, ordered);
         return coarse.Count == 0 ? compiled : compiled with { Warnings = [.. compiled.Warnings, .. coarse] };
+    }
+
+    /// <summary>Step 10a: a check with <c>blocks: sink</c> gates every SinkWrite downstream of the node it checks,
+    /// through any chain of pipelines (checks themselves are not followed): the check joins each such sink's
+    /// DependsOn, so a failed check skips the sink (status skipped, <c>blockedBy</c> set by the orchestrator).</summary>
+    private static List<DagNode> BlockSinksOnChecks(List<DagNode> nodes)
+    {
+        var blocking = nodes.Where(n => n.Definition is CheckNodeDef { BlocksSinks: true }).ToList();
+        if (blocking.Count == 0)
+        {
+            return nodes;
+        }
+
+        var children = new Dictionary<NodeId, List<DagNode>>();
+        foreach (var node in nodes.Where(n => n.Kind != NodeKind.Check))
+        {
+            foreach (var parent in node.DependsOn)
+            {
+                if (!children.TryGetValue(parent, out var list))
+                {
+                    children[parent] = list = [];
+                }
+
+                list.Add(node);
+            }
+        }
+
+        var gatesBySink = new Dictionary<NodeId, List<NodeId>>();
+        foreach (var check in blocking)
+        {
+            var seen = new HashSet<NodeId>();
+            var queue = new Queue<NodeId>(check.DependsOn);
+            while (queue.Count > 0)
+            {
+                foreach (var child in children.GetValueOrDefault(queue.Dequeue()) ?? [])
+                {
+                    if (!seen.Add(child.Id))
+                    {
+                        continue;
+                    }
+
+                    if (child.Kind == NodeKind.SinkWrite)
+                    {
+                        if (!gatesBySink.TryGetValue(child.Id, out var gates))
+                        {
+                            gatesBySink[child.Id] = gates = [];
+                        }
+
+                        gates.Add(check.Id);
+                    }
+                    else
+                    {
+                        queue.Enqueue(child.Id);
+                    }
+                }
+            }
+        }
+
+        return [.. nodes.Select(n => gatesBySink.TryGetValue(n.Id, out var gates)
+            ? n with { DependsOn = [.. n.DependsOn, .. gates.Where(g => !n.DependsOn.Contains(g))] }
+            : n)];
     }
 
     /// <summary>Which top-level key in an options bag CanonicalJson.Serialize could not hash -- walked

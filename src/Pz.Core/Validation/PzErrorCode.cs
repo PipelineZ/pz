@@ -163,6 +163,14 @@ public static class PzErrorCode
     // Retryable: no
     public const string UnsupportedOptionValue = "PZ0137";
 
+    /// <summary>A typed var is wrong: its declaration (an unknown <c>type</c>, a missing <c>default</c>, an
+    /// <c>options</c> list that is not a list), or a value (the default, or a <c>--vars</c> override) that is not of the
+    /// declared type or not one of its <c>options</c>. A string that spells a value of the type is accepted
+    /// (<c>"10"</c> for an integer).</summary>
+    // Fix: Give the var a value of its declared type (and one of its options), or fix the declaration.
+    // Retryable: no
+    public const string VarTypeInvalid = "PZ0138";
+
     /// <summary>An intent key is malformed: a <c>description:</c> that is not plain text or is longer than 2000
     /// characters, an empty or non-text <c>owner:</c>, a <c>pii:</c> that is not true or false, or a malformed
     /// project.yml <c>docs:</c> block (<c>title</c> text, <c>intro</c> a project-relative markdown file that

@@ -250,6 +250,228 @@ public sealed class CheckExecutorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_column_marked_only_upstream_is_withheld_from_a_downstream_checks_sample()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, email varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values (null, 'leak@x.com')");
+        var ctx = _ctx with
+        {
+            CheckSamples = new CheckSampleMask(
+                [new DagNode(new NodeId("aaaaaaaaaaaaaaaa"), NodeKind.Pipeline, "p", [], "select 1",
+                    new PipelineDef("p", "select 1", "table", [], [], "pipelines/p.sql"))],
+                null, ["EMAIL"]),
+        };
+
+        var result = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("not_null", ["id", "email"], new Dictionary<string, object?>())), ctx, default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.DoesNotContain("leak@x.com", result.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("id=null", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    private RunContext Masked(IReadOnlyList<string>? hide = null, params string[] redacted) => _ctx with
+    {
+        CheckSamples = new CheckSampleMask(
+            [new DagNode(new NodeId("aaaaaaaaaaaaaaaa"), NodeKind.Pipeline, "p", [], "select 1",
+                new PipelineDef("p", "select 1", "table", [], [], "pipelines/p.sql") { RedactedColumns = redacted })],
+            hide),
+    };
+
+    [Fact]
+    public async Task A_failing_check_sample_never_shows_a_redacted_or_hidden_value()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, email varchar, ssn varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values (1, 'leak@x.com', '123-45-6789'), (1, 'leak@x.com', '123-45-6789')");
+
+        var unique = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("unique", ["id", "email", "ssn"], new Dictionary<string, object?>())), Masked(["p.ssn"], "email"), default);
+        var accepted = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", AcceptedValues("ssn", ["x"])), Masked(["P.SSN"]), default);
+
+        foreach (var result in new[] { unique, accepted })
+        {
+            Assert.Equal(NodeStatus.Failed, result.Status);
+            Assert.DoesNotContain("x.com", result.Error!.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("-45-", result.Error.Message, StringComparison.Ordinal);
+            Assert.Contains("•••", result.Error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("p.ssn", "ssn", "S-SECRET")]
+    [InlineData("staging.p.ssn", "ssn", "S-SECRET")]
+    [InlineData("SSN", "ssn", "S-SECRET")]
+    [InlineData("info.email", "info", "E-SECRET")]
+    [InlineData("info.email", "email", "E-SECRET")]
+    [InlineData("p.info.email", "info", "E-SECRET")]
+    public async Task A_qualified_or_nested_reference_to_a_withheld_column_is_masked(
+        string reference, string redacted, string secret)
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, ssn varchar, info struct(email varchar))");
+        await _duck.ExecuteAsync("insert into staging.p values (1, 'S-SECRET', {'email': 'E-SECRET'}), " +
+            "(1, 'S-SECRET', {'email': 'E-SECRET'}), (null, 'S-SECRET', {'email': 'E-SECRET'})");
+
+        var accepted = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", AcceptedValues(reference, ["x"])), Masked(null, redacted), default);
+        var unique = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("unique", ["id", reference, reference], new Dictionary<string, object?>())),
+            Masked(null, redacted), default);
+        var notNull = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("not_null", ["id", reference], new Dictionary<string, object?>())),
+            Masked(null, redacted), default);
+
+        foreach (var result in new[] { accepted, unique, notNull })
+        {
+            Assert.Equal(NodeStatus.Failed, result.Status);
+            Assert.DoesNotContain(secret, result.Error!.Message, StringComparison.Ordinal);
+            Assert.Contains("•••", result.Error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_nested_column_is_withheld_from_samples_while_the_project_withholds_a_field_in_it()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, info struct(email varchar))");
+        await _duck.ExecuteAsync("insert into staging.p values (1, {'email': 'E-SECRET'}), " +
+            "(1, {'email': 'E-SECRET'}), (null, {'email': 'E-SECRET'})");
+
+        var notNull = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("not_null", ["id"], new Dictionary<string, object?>())), Masked(null, "email"), default);
+        var unique = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("unique", ["info"], new Dictionary<string, object?>())), Masked(["p.info.email"]), default);
+
+        foreach (var result in new[] { notNull, unique })
+        {
+            Assert.Equal(NodeStatus.Failed, result.Status);
+            Assert.DoesNotContain("E-SECRET", result.Error!.Message, StringComparison.Ordinal);
+            Assert.Contains("•••", result.Error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_json_or_blob_column_is_never_shown_while_the_project_withholds_anything()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, doc json, raw blob, note varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values " +
+            "(1, '{\"email\": \"E-SECRET\"}', 'B-SECRET'::blob, 'shown'), (1, '{\"email\": \"E-SECRET\"}', 'B-SECRET'::blob, 'shown'), " +
+            "(null, '{\"email\": \"E-SECRET\"}', 'B-SECRET'::blob, 'not-shown')");
+
+        var notNull = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("not_null", ["id"], new Dictionary<string, object?>())), Masked(null, "email"), default);
+        var unique = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("unique", ["id", "doc", "raw"], new Dictionary<string, object?>())), Masked(null, "email"), default);
+
+        foreach (var result in new[] { notNull, unique })
+        {
+            Assert.Equal(NodeStatus.Failed, result.Status);
+            Assert.DoesNotContain("SECRET", result.Error!.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("not-shown", result.Error.Message, StringComparison.Ordinal);
+            Assert.Contains("•••", result.Error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("id=null", notNull.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("id=1", unique.Error!.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_freshness_max_of_a_qualified_withheld_column_is_masked()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, updated_at timestamp)");
+        await _duck.ExecuteAsync("insert into staging.p values (1, timestamp '2026-07-20 09:14:00')");
+        var ctx = TimeCtx(ClockAt(new DateTime(2026, 7, 22, 12, 0, 0, DateTimeKind.Utc))) with
+        {
+            CheckSamples = Masked(null, "UPDATED_AT").CheckSamples,
+        };
+
+        var result = await new CheckExecutor().ExecuteAsync(CheckNode("p", Freshness("p.updated_at", "24h")), ctx, default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.DoesNotContain("2026-07-20", result.Error!.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("t.ssn", true, null)]
+    [InlineData("nope", true, null)]
+    [InlineData("\"\"", true, null)]
+    [InlineData("p.id", false, "id")]
+    [InlineData("\"Id\"", false, "id")]
+    [InlineData("info.email", true, "info")]
+    [InlineData("info", true, "info")]
+    [InlineData("tags", true, "tags")]
+    [InlineData("doc", true, "doc")]
+    [InlineData("raw", true, "raw")]
+    [InlineData("odd", true, "odd")]
+    [InlineData("mood", true, "mood")]
+    [InlineData("ssn", false, "ssn")]
+    [InlineData("staging.p.amount", false, "amount")]
+    public void A_check_reference_is_withheld_when_it_does_not_resolve_or_touches_a_withheld_name(
+        string reference, bool withheld, string? root)
+    {
+        var mask = Masked(null, "email").CheckSamples!;
+        var columns = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["id"] = "INTEGER",
+            ["ssn"] = "VARCHAR",
+            ["info"] = "STRUCT(email VARCHAR)",
+            ["tags"] = "VARCHAR[]",
+            ["doc"] = "JSON",
+            ["raw"] = "BLOB",
+            ["odd"] = "",
+            ["mood"] = "ENUM('a', 'b')",
+            ["amount"] = "DECIMAL(18,2)",
+        };
+
+        Assert.Equal(withheld, mask.WithholdsReference("p", reference, columns, out var resolved));
+        Assert.Equal(root, resolved);
+    }
+
+    [Fact]
+    public async Task A_not_null_sample_shows_the_row_with_withheld_columns_masked()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, email varchar, ssn varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values (null, 'leak@x.com', '123-45-6789')");
+
+        var result = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", new CheckDef("not_null", ["id"], new Dictionary<string, object?>())), Masked(["p.ssn"], "email"), default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.Contains("id=null", result.Error!.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("leak@x.com", result.Error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("123-45-6789", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_custom_sql_sample_is_dropped_when_the_project_withholds_anything()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, email varchar)");
+        await _duck.ExecuteAsync("insert into staging.p values (1, 'leak@x.com')");
+
+        var result = await new CheckExecutor().ExecuteAsync(
+            CheckNode("p", CustomSql("select email as contact from staging.p")), Masked(null, "email"), default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.DoesNotContain("leak@x.com", result.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("samples withheld", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_freshness_max_of_a_withheld_column_is_masked()
+    {
+        await _duck.ExecuteAsync("create table staging.p (id integer, updated_at timestamp)");
+        await _duck.ExecuteAsync("insert into staging.p values (1, timestamp '2026-07-20 09:14:00')");
+        var ctx = TimeCtx(ClockAt(new DateTime(2026, 7, 22, 12, 0, 0, DateTimeKind.Utc))) with
+        {
+            CheckSamples = Masked(null, "updated_at").CheckSamples,
+        };
+
+        var result = await new CheckExecutor().ExecuteAsync(CheckNode("p", Freshness("updated_at", "24h")), ctx, default);
+
+        Assert.Equal(NodeStatus.Failed, result.Status);
+        Assert.DoesNotContain("2026-07-20", result.Error!.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Custom_sql_suppresses_sample_when_SampleValues_false()
     {
         await _duck.ExecuteAsync("create table staging.p (id integer)");

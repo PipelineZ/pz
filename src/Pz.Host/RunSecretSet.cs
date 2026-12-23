@@ -37,6 +37,24 @@ internal static partial class RunSecretSet
 
         // Project vars (`vars:` and `--vars`) render into SQL as text, so they are masked like settings.
         Collect(project.Vars, parentKey: null, credentials, configured);
+        // A typed var read from the environment renders as its coerced text (` 0042` as `42`), which no longer matches the
+        // value the environment held: that text is a credential too.
+        foreach (var decl in project.VarDecls.Where(d => d.FromEnv))
+        {
+            foreach (var value in new[] { decl.Value, decl.Default }.Concat(decl.Options))
+            {
+                if (value is not null && Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) is { Length: > 0 } text)
+                {
+                    // Every form it may render in: as written, lower-cased (`True` renders `true`), round-trip numbers.
+                    credentials.Add(text);
+                    credentials.Add(text.ToLowerInvariant());
+                    if (value is double d)
+                    {
+                        credentials.Add(d.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                }
+            }
+        }
 
         return RunSecrets.Create(credentials, configured, MarksSensitiveColumns(project, dag));
     }

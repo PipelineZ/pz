@@ -17,7 +17,13 @@ public static class PolicyScopes
         List<PzError> errors, out string? notice)
     {
         notice = null;
-        var file = PolicyLoader.Load(projectDir, errors);
+        PolicyFile? file;
+        // policy.yml as saved, always: an unsaved buffer never changes who may do what, whichever caller asks.
+        using (Pz.Core.Loading.ProjectFiles.Use(null))
+        {
+            file = PolicyLoader.Load(projectDir, errors);
+        }
+
         var name = !string.IsNullOrWhiteSpace(environment) ? environment
             : env.TryGetValue("PZ_ENV", out var fromEnv) && !string.IsNullOrWhiteSpace(fromEnv) ? fromEnv
             : PolicyFile.DefaultEnvironment;

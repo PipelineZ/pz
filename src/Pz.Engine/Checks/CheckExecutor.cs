@@ -6,6 +6,7 @@ using Pz.Core.Loading;
 using Pz.Core.Validation;
 using Pz.DuckDb;
 using Pz.Engine.Execution;
+using Pz.Engine.Preview;
 
 namespace Pz.Engine.Checks;
 
@@ -23,17 +24,27 @@ public sealed class CheckExecutor : INodeExecutor
 {
     public async Task<NodeResult> ExecuteAsync(DagNode node, RunContext ctx, CancellationToken ct)
     {
+        var result = await ExecuteCheckAsync(node, ctx, ct).ConfigureAwait(false);
+        // severity: warn -- violations are reported, the node succeeds. A check that could not run at all (a
+        // malformed custom_sql throws, never reaching here) still fails.
+        return result is { Status: NodeStatus.Failed, Error: { } error } && ((CheckNodeDef)node.Definition).Warn
+            ? result with { Status = NodeStatus.Success, Error = null, Warning = error.Message }
+            : result;
+    }
+
+    private static async Task<NodeResult> ExecuteCheckAsync(DagNode node, RunContext ctx, CancellationToken ct)
+    {
         var def = (CheckNodeDef)node.Definition;
         var check = def.Check;
         var relation = $"staging.{ArrowInterop.QuoteQualified(def.PipelineName)}";
 
         return check.Type switch
         {
-            "not_null" => await RunNotNullAsync(node, ctx.Duck, def, relation, ct).ConfigureAwait(false),
-            "unique" => await RunUniqueAsync(node, ctx.Duck, def, relation, ct).ConfigureAwait(false),
+            "not_null" => await RunNotNullAsync(node, ctx, def, relation, ct).ConfigureAwait(false),
+            "unique" => await RunUniqueAsync(node, ctx, def, relation, ct).ConfigureAwait(false),
             "row_count" => await RunRowCountAsync(node, ctx.Duck, def, relation, ct).ConfigureAwait(false),
             "freshness" => await RunFreshnessAsync(node, ctx, def, relation, ct).ConfigureAwait(false),
-            "accepted_values" => await RunAcceptedValuesAsync(node, ctx.Duck, def, relation, ct).ConfigureAwait(false),
+            "accepted_values" => await RunAcceptedValuesAsync(node, ctx, def, relation, ct).ConfigureAwait(false),
             "custom_sql" => await RunCustomSqlAsync(node, ctx, def, ct).ConfigureAwait(false),
             _ => UnknownType(node, check.Type),
         };
@@ -90,8 +101,9 @@ public sealed class CheckExecutor : INodeExecutor
 
     /// <summary>violations = count of rows where any listed column is null.</summary>
     private static async Task<NodeResult> RunNotNullAsync(
-        DagNode node, IDuckSession duck, CheckNodeDef def, string relation, CancellationToken ct)
+        DagNode node, RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
     {
+        var duck = ctx.Duck;
         var predicate = NotNullPredicate(def);
         var violations = await duck.ScalarAsync<long>(
             $"select count(*) from {relation} where {predicate}", ct).ConfigureAwait(false);
@@ -109,7 +121,13 @@ public sealed class CheckExecutor : INodeExecutor
             return FailSuppressed(node, def, violations);
         }
 
-        var sample = await SampleAsync(duck, $"select * from {relation} where {predicate} limit 5", ct)
+        var rows = await RowProjectionAsync(ctx, def, relation, ct).ConfigureAwait(false);
+        if (rows is null)
+        {
+            return FailSuppressed(node, def, violations, SamplesWithheld);
+        }
+
+        var sample = await SampleAsync(duck, $"select {rows} from {relation} where {predicate} limit 5", ct)
             .ConfigureAwait(false);
         return Fail(node, def, violations, sample);
     }
@@ -117,8 +135,9 @@ public sealed class CheckExecutor : INodeExecutor
     /// <summary>violations = count of key groups with count(*) &gt; 1. Uses an explicit
     /// <c>group by &lt;cols&gt;</c> (not <c>group by all</c>) for engine-version safety.</summary>
     private static async Task<NodeResult> RunUniqueAsync(
-        DagNode node, IDuckSession duck, CheckNodeDef def, string relation, CancellationToken ct)
+        DagNode node, RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
     {
+        var duck = ctx.Duck;
         var dupeGroups = UniqueGroups(def, relation);
         var violations = await duck.ScalarAsync<long>($"select count(*) from ({dupeGroups}) q", ct)
             .ConfigureAwait(false);
@@ -133,7 +152,15 @@ public sealed class CheckExecutor : INodeExecutor
             return FailSuppressed(node, def, violations);
         }
 
-        var sample = await SampleAsync(duck, $"{dupeGroups} limit 5", ct).ConfigureAwait(false);
+        var keys = await ReferenceProjectionAsync(ctx, def, relation, ct).ConfigureAwait(false);
+        if (keys is null)
+        {
+            return FailSuppressed(node, def, violations, SamplesWithheld);
+        }
+
+        var groupBy = string.Join(", ", def.Check.Columns.Select(ArrowInterop.QuoteQualified));
+        var sample = await SampleAsync(duck,
+            $"select {keys} from {relation} group by {groupBy} having count(*) > 1 limit 5", ct).ConfigureAwait(false);
         return Fail(node, def, violations, sample);
     }
 
@@ -178,9 +205,12 @@ public sealed class CheckExecutor : INodeExecutor
             return Pass(node);
         }
 
-        var maxText = await ctx.Duck.ScalarAsync<string>(
-            $"select coalesce(cast(max({column}) as varchar), 'null (no rows or all-null column)') from {relation}", ct)
-            .ConfigureAwait(false);
+        var maxText = ctx.CheckSamples is { } mask && mask.WithholdsReference(def.PipelineName, def.Check.Columns[0],
+                ByName(await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false)), out _)
+            ? PreviewSampler.Redacted
+            : await ctx.Duck.ScalarAsync<string>(
+                $"select coalesce(cast(max({column}) as varchar), 'null (no rows or all-null column)') from {relation}", ct)
+                .ConfigureAwait(false);
         return Fail(node, def, 1, $"max({def.Check.Columns[0]})={maxText}, max_age={maxAgeRaw}");
     }
 
@@ -190,8 +220,9 @@ public sealed class CheckExecutor : INodeExecutor
     /// three-valued NOT IN semantics. Sample = up to 5 DISTINCT offending values, not whole rows —
     /// the useful answer for an enum check ("what unexpected values appeared?").</summary>
     private static async Task<NodeResult> RunAcceptedValuesAsync(
-        DagNode node, IDuckSession duck, CheckNodeDef def, string relation, CancellationToken ct)
+        DagNode node, RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
     {
+        var duck = ctx.Duck;
         var column = ArrowInterop.QuoteQualified(def.Check.Columns[0]);
         var predicate = AcceptedValuesPredicate(def);
 
@@ -207,8 +238,14 @@ public sealed class CheckExecutor : INodeExecutor
             return FailSuppressed(node, def, violations);
         }
 
+        var values = await ReferenceProjectionAsync(ctx, def, relation, ct).ConfigureAwait(false);
+        if (values is null)
+        {
+            return FailSuppressed(node, def, violations, SamplesWithheld);
+        }
+
         var sample = await SampleAsync(duck,
-            $"select distinct {column} from {relation} where {predicate} limit 5", ct).ConfigureAwait(false);
+            $"select distinct {values} from {relation} where {predicate} limit 5", ct).ConfigureAwait(false);
         return Fail(node, def, violations, sample);
     }
 
@@ -235,6 +272,12 @@ public sealed class CheckExecutor : INodeExecutor
         if (!def.SampleValues)
         {
             return FailSuppressed(node, def, violations);
+        }
+
+        // Its columns are whatever the SQL names them, so a withheld column could come back under any alias.
+        if (ctx.CheckSamples is { WithholdsAnything: true })
+        {
+            return FailSuppressed(node, def, violations, SamplesWithheld);
         }
 
         var sample = await SampleAsync(duck, $"select * from ({sql}) q limit 5", ct).ConfigureAwait(false);
@@ -282,12 +325,96 @@ public sealed class CheckExecutor : INodeExecutor
     /// no per-row VALUES. Since <see cref="NodeResult.Error"/> is the sole source both
     /// <c>RunResultsWriter</c> (run_results.json) and <c>RunEventPublisher</c> (the NDJSON event stream)
     /// read the failure message from, suppressing the sample here suppresses it from both.</summary>
-    private static NodeResult FailSuppressed(DagNode node, CheckNodeDef def, long violations)
+    private static NodeResult FailSuppressed(DagNode node, CheckNodeDef def, long violations,
+        string reason = "samples disabled")
     {
         var message = $"check {def.Check.Type} failed on staging.{def.PipelineName}: " +
-            $"{violations} violation(s) (samples disabled)";
+            $"{violations} violation(s) ({reason})";
         var error = new PzError(PzErrorCode.CheckFailed, message, null, null, null);
         return new NodeResult(node.Id, node.Kind, node.Name, NodeStatus.Failed, violations, TimeSpan.Zero, error);
+    }
+
+    private const string SamplesWithheld = "samples withheld: the project withholds columns";
+
+    private static string Hidden(string alias) => $"'{PreviewSampler.Redacted}' as {ArrowInterop.QuoteIdentifier(alias)}";
+
+    /// <summary>Each column of the staging relation with its DuckDB type, in order, first of a name only.</summary>
+    private static async Task<List<KeyValuePair<string, string>>> RelationColumnsAsync(
+        IDuckSession duck, string relation, CancellationToken ct)
+    {
+        var rows = await PreviewSampler.QueryStringsAsync(duck,
+            $"select column_name, column_type from (describe select * from {relation})", ct).ConfigureAwait(false);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return [.. rows.Where(r => seen.Add(r[0]!)).Select(r => new KeyValuePair<string, string>(r[0]!, r[1] ?? ""))];
+    }
+
+    private static Dictionary<string, string> ByName(List<KeyValuePair<string, string>> columns) =>
+        new(columns, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Every column of the staging relation once, each under an explicit alias, any not shown (see
+    /// <see cref="CheckSampleMask.WithholdsReference"/>) as a literal put in its place in DuckDB, so a withheld value
+    /// never reaches this process. Null when a check reference
+    /// resolves to no column, so nothing can be said about what it would show: the caller drops the sample.</summary>
+    private static async Task<string?> RowProjectionAsync(RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
+    {
+        var described = await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false);
+        var columns = ByName(described);
+        if (ctx.CheckSamples is not { } mask)
+        {
+            return string.Join(", ", described.Select(c => $"{ArrowInterop.QuoteIdentifier(c.Key)} as {ArrowInterop.QuoteIdentifier(c.Key)}"));
+        }
+
+        // A column is shown when a check reference to it is shown. With nothing withheld anywhere every other column
+        // is shown too; while anything is withheld, nothing else is.
+        var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var reference in def.Check.Columns)
+        {
+            var withheld = mask.WithholdsReference(def.PipelineName, reference, columns, out var root);
+            if (root is null)
+            {
+                return null;
+            }
+
+            (withheld ? hidden : shown).Add(root);
+        }
+
+        return string.Join(", ", described.Select(c =>
+            !hidden.Contains(c.Key) && (shown.Contains(c.Key) || (!mask.WithholdsAnything && !mask.Withholds(def.PipelineName, c.Key)))
+                ? $"{ArrowInterop.QuoteIdentifier(c.Key)} as {ArrowInterop.QuoteIdentifier(c.Key)}"
+                : Hidden(c.Key)));
+    }
+
+    /// <summary>The check's own column references, each once and under an explicit alias (the reference as written),
+    /// a withheld one as a literal. Null when a reference resolves to no column of the staging relation.</summary>
+    private static async Task<string?> ReferenceProjectionAsync(RunContext ctx, CheckNodeDef def, string relation, CancellationToken ct)
+    {
+        var references = def.Check.Columns.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (ctx.CheckSamples is not { } mask)
+        {
+            return string.Join(", ", references.Select(r => $"{ArrowInterop.QuoteQualified(r)} as {ArrowInterop.QuoteIdentifier(r)}"));
+        }
+
+        var columns = ByName(await RelationColumnsAsync(ctx.Duck, relation, ct).ConfigureAwait(false));
+        var parts = new List<string>(references.Count);
+        foreach (var reference in references)
+        {
+            if (mask.WithholdsReference(def.PipelineName, reference, columns, out var root))
+            {
+                if (root is null)
+                {
+                    return null;
+                }
+
+                parts.Add(Hidden(reference));
+            }
+            else
+            {
+                parts.Add($"{ArrowInterop.QuoteQualified(reference)} as {ArrowInterop.QuoteIdentifier(reference)}");
+            }
+        }
+
+        return string.Join(", ", parts);
     }
 
     /// <summary>Reads only the FIRST Arrow batch of <paramref name="sql"/> (a `limit 5` query never

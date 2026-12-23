@@ -87,20 +87,63 @@ internal static partial class PreviewCommand
         try
         {
             var host = new PzHost();
-            var policy = host.ResolvePolicy(args.ProjectDir, PolicyArgs.EnvValue, PolicyArgs.ActorValue);
+
+            // The policy, the marks and the actor always come from the project that owns the data read: a run named
+            // by id belongs to --project; a run directory under some project's .pz/runs (symlinks resolved) belongs to
+            // that project, and --project naming a different project is refused rather than lending its policy.
+            // The run directory is resolved once, to its real path (symlinks followed, `..` gone): the owner lookup,
+            // the policy, the marks and the read all use that one value.
+            var runDir = args.RunDir is null ? null : PreviewRunReader.RealPath(args.RunDir);
+            var owner = runDir is null ? args.ProjectDir : OwningProject(runDir);
+            if (runDir is not null && owner is not null
+                && File.Exists(Path.Combine(args.ProjectDir, "project.yml"))
+                && !string.Equals(PreviewRunReader.RealPath(args.ProjectDir), owner, StringComparison.Ordinal))
+            {
+                return Fail(args, new PzError(PzErrorCode.PreviewUnavailable,
+                    $"pz preview: the run directory belongs to project {owner}, not to --project {Path.GetFullPath(args.ProjectDir)}.",
+                    null, null, $"pass --project {owner}, or leave --project out"), ExitCodes.ConfigError);
+            }
+
+            var policy = host.ResolvePolicy(owner ?? args.ProjectDir, PolicyArgs.EnvValue, PolicyArgs.ActorValue);
             if (!policy.Ok)
             {
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(policy.Errors[0]), ExitCodes.ConfigError);
+            }
+
+            // The actor the policy resolved (PZ_ACTOR=agent, --actor agent) is the one masked for: an agent sees no pii.
+            var actor = policy.Value!.Actor == Pz.Core.Policy.PolicyActor.Agent
+                ? Pz.Engine.Preview.ActorKind.Ai
+                : Pz.Engine.Preview.ActorKind.Human;
+
+            // A run is also masked by what its project marks now, anywhere in it: a run named by id belongs to
+            // --project, and a run directory that lies under some project's .pz/runs (symlinks resolved) belongs to
+            // that project. Marks that cannot be worked out (the project does not compile now) refuse the preview, and
+            // an agent is refused a run directory with no project to settle them: never shown unmasked.
+            IReadOnlyList<string>? currentMarks = null;
+            if (!args.Fresh)
+            {
+                if (owner is not null && File.Exists(Path.Combine(owner, "project.yml")))
+                {
+                    currentMarks = (await host.CurrentMarksAsync(owner, actor)).Marks;
+                    if (currentMarks is null)
+                    {
+                        return Fail(args, MarksUnknown("the project does not compile now"), ExitCodes.ConfigError);
+                    }
+                }
+                else if (actor == Pz.Engine.Preview.ActorKind.Ai)
+                {
+                    return Fail(args, MarksUnknown("the run has no project to settle them"), ExitCodes.ConfigError);
+                }
             }
 
             var outcome = args.Fresh
                 ? await host.PreviewFreshAsync(new PreviewFreshRequest(
                     args.ProjectDir, args.Node, args.Limit, args.Slice ?? DefaultSlice, args.VarsJson,
                     message => Console.Error.WriteLine($"note: {message}"), SharedInputHelpers.PrintAdvisory)
-                    { Policy = policy.Value }, ct)
+                    { Policy = policy.Value, Actor = actor }, ct)
                 : await host.PreviewRunAsync(
-                    args.RunDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
-                    args.RunId, args.Node, args.Limit, Pz.Engine.Preview.ActorKind.Human, ct, policy.Value);
+                    runDir ?? Path.Combine(args.ProjectDir, ".pz", "runs", args.RunId!),
+                    args.RunId, args.Node, args.Limit, actor, ct, policy.Value, currentMarks);
             if (!outcome.Ok)
             {
                 return Fail(args, Pz.Host.DiagnosticMapper.ToError(outcome.Errors[0]),
@@ -161,6 +204,30 @@ internal static partial class PreviewCommand
 
     private static PzError Options(string rule) =>
         new(PzErrorCode.PreviewOptionsInvalid, $"pz preview: {rule}.", null, null, "see `pz preview --help`");
+
+    private static PzError MarksUnknown(string why) => new(PzErrorCode.PreviewUnavailable,
+        $"pz preview: which columns are marked redact or pii cannot be settled: {why}.",
+        null, null, "fix the project so it compiles, then preview the run again");
+
+    /// <summary>
+    /// The project that owns a run directory, given as its real path: it sits at
+    /// <c>&lt;project&gt;/.pz/runs/&lt;run&gt;</c> (or deeper). Null when it lies under no project's run store.
+    /// </summary>
+    internal static string? OwningProject(string runDir)
+    {
+        var dir = new DirectoryInfo(runDir);
+        for (; dir?.Parent?.Parent is { } grand; dir = dir.Parent)
+        {
+            if (dir.Parent.Name == "runs" && grand.Name == ".pz" && grand.Parent is { } project
+                && File.Exists(Path.Combine(project.FullName, "project.yml")))
+            {
+                return project.FullName;
+            }
+        }
+
+        return null;
+    }
+
 
     private static int Fail(PreviewArgs args, PzError error, int exit)
     {

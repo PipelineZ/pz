@@ -89,6 +89,8 @@ public static class RunEventFields
                 json.WriteString("name", e.Name);
                 if (e.Label is { } completedLabel) { json.WriteString("label", completedLabel); }
                 json.WriteString("status", e.Status);
+                if (e.Warning is { } warning) { json.WriteString("warning", warning); }
+                if (e.BlockedBy is { } blockedBy) { json.WriteString("blockedBy", blockedBy); }
                 json.WriteNumber("rows", e.Rows);
                 json.WriteNumber("durationMs", e.DurationMs);
                 json.WriteString("errorCode", e.ErrorCode);

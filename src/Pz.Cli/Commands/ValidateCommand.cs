@@ -131,7 +131,8 @@ internal static class ValidateCommand
 
         await using var session = opened.Value!;
         var result = await session.ValidateAsync(
-            new ValidateOptions(connect, noLockCheck, WriteSchemaCache: true), ct);
+            // Under --overlay nothing is written, so the schema cache is not either.
+            new ValidateOptions(connect, noLockCheck, WriteSchemaCache: !Pz.Core.Loading.ProjectFiles.OverlayActive), ct);
         if (!result.Ok)
         {
             return Fail(json, result.Errors, showFixes);

@@ -18,20 +18,56 @@ public static class NodeDiagnostics
     /// message too, which is otherwise left as it was (a message with no secret value in it is unchanged).</summary>
     public static NodeResult MaskSecrets(NodeResult result, RunSecrets? secrets)
     {
-        if (secrets is null || result.Error is not { } error)
+        if (secrets is null)
         {
             return result;
         }
 
-        var masked = NativeStatementRedactor.MaskSecrets(error.Message, secrets);
+        // Every free text a node result carries to run_results.json and node_completed: the error (message and
+        // hint), its structured diagnostic, and a warn check's findings (sampled rows, like a failing check's).
+        // Label and blockedBy are names from the project's own config, never values.
+        string? Mask(string? text) => text is null ? null : NativeStatementRedactor.MaskSecrets(text, secrets);
         return result with
         {
-            Error = masked == error.Message ? error : error with { Message = masked },
+            Error = result.Error is not { } error ? null : error with { Message = Mask(error.Message)!, Hint = Mask(error.Hint) },
             Diagnostic = result.Diagnostic is not { } d ? null : d with
             {
-                Message = NativeStatementRedactor.MaskSecrets(d.Message, secrets),
-                Hint = d.Hint is null ? null : NativeStatementRedactor.MaskSecrets(d.Hint, secrets),
+                Message = Mask(d.Message)!,
+                Hint = Mask(d.Hint),
             },
+            Warning = Mask(result.Warning),
+        };
+    }
+
+    /// <summary>A profile's cell values (min, max, median, frequent values) with every run secret masked: they are row
+    /// values, and reach run_results.json and the profile_computed event.</summary>
+    public static Pz.Contracts.NodeProfile MaskSecrets(Pz.Contracts.NodeProfile profile, RunSecrets? secrets)
+    {
+        if (secrets is null)
+        {
+            return profile;
+        }
+
+        // A second pass over what the runner already masked whole before cutting: a column whose values touch a
+        // run secret also loses its mean, which is derived from them.
+        string? Mask(string? text) => text is null ? null : NativeStatementRedactor.MaskSecrets(text, secrets);
+        return profile with
+        {
+            Columns = [.. profile.Columns.Select(c =>
+            {
+                var masked = c with
+                {
+                    Min = Mask(c.Min),
+                    Max = Mask(c.Max),
+                    P50 = Mask(c.P50),
+                    TopK = c.TopK is null ? null : [.. c.TopK.Select(t => t with { Value = Mask(t.Value)! })],
+                };
+                var meanText = c.Mean?.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                var touched = masked.Min != c.Min || masked.Max != c.Max || masked.P50 != c.P50
+                    || (c.TopK is { } top && top.Where((t, i) => t.Value != masked.TopK![i].Value).Any())
+                    || (meanText is not null && Mask(meanText) != meanText);
+                return touched ? masked with { Mean = null } : masked;
+            })],
         };
     }
 

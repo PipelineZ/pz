@@ -138,8 +138,7 @@ public class DataToolsTests
 
         var json = await Query(p, "select amount from staging.stg_orders");
 
-        var error = SingleError(json, PzErrorCode.McpStagingQueryRedacted);
-        Assert.Contains("'stg_orders'", error.GetProperty("message").GetString());
+        SingleError(json, PzErrorCode.McpStagingQueryRedacted);
         Assert.False(JsonDocument.Parse(json).RootElement.TryGetProperty("result", out _));
 
         // A person at the CLI is not an AI actor: the same run answers.
@@ -147,6 +146,58 @@ public class DataToolsTests
             "select amount from staging.stg_orders", 10, refuseRedactedRuns: true, CancellationToken.None);
         Assert.True(person.Ok);
         Assert.NotEmpty(person.Value!.Rows);
+    }
+
+    private static void MarkPiiOnTheSourceOnly(TempProject p)
+    {
+        var connections = Path.Combine(p.Dir, "connections.yml");
+        File.WriteAllText(connections, File.ReadAllText(connections).Replace(
+            "    orders:\n      read:", "    orders:\n      columns:\n        - name: amount\n          pii: true\n      read:", StringComparison.Ordinal));
+        Assert.Contains("pii: true", File.ReadAllText(connections), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_column_marked_pii_only_on_the_source_is_masked_where_it_passes_through_unmarked()
+    {
+        using var p = new TempProject();
+        MarkPiiOnTheSourceOnly(p);
+        await RunProjectAsync(p);
+
+        foreach (var fresh in new[] { false, true })
+        {
+            var result = JsonDocument.Parse(await Preview(p, "stg_orders", fresh: fresh)).RootElement.GetProperty("result");
+            Assert.True(result.GetProperty("columns")[1].GetProperty("redacted").GetBoolean());
+            Assert.All(result.GetProperty("rows").EnumerateArray(),
+                row => Assert.Equal(Pz.Engine.Preview.PreviewSampler.Redacted, row[1].GetString()));
+        }
+    }
+
+    [Fact]
+    public async Task StagingQuery_is_refused_while_any_column_is_marked_anywhere_and_preview_when_marks_are_unknown()
+    {
+        using var p = new TempProject();
+        MarkPiiOnTheSourceOnly(p);
+        await RunProjectAsync(p);
+
+        SingleError(await Query(p, "select id from staging.stg_orders"), PzErrorCode.McpStagingQueryRedacted);
+        // No SQL runs at all: a cast that would fail on a marked value cannot echo it.
+        SingleError(await Query(p, "select cast(amount::varchar || 'x' as integer) from staging.stg_orders"),
+            PzErrorCode.McpStagingQueryRedacted);
+
+        p.WritePipeline("broken", "select * from {{ ref('no_such_pipeline') }}\n");
+        SingleError(await Preview(p, "stg_orders"), PzErrorCode.PreviewUnavailable);
+    }
+
+    [Fact]
+    public async Task StagingQuery_runs_no_sql_once_a_column_is_marked_after_the_run()
+    {
+        using var p = new TempProject();
+        await RunProjectAsync(p);
+        MarkPii(p);
+
+        // A failing cast would put the value in DuckDB's error text: it never runs.
+        SingleError(await Query(p, "select cast('v' || amount::varchar as integer) from staging.stg_orders"),
+            PzErrorCode.McpStagingQueryRedacted);
     }
 
     [Fact]
@@ -404,7 +455,6 @@ public class DataToolsTests
         var json = await Query(p, "select amount from staging.stg_orders");
 
         var error = SingleError(json, PzErrorCode.McpStagingQueryRedacted);
-        Assert.Contains("'stg_orders'", error.GetProperty("message").GetString());
         Assert.Contains("pz_preview", error.GetProperty("next_step").GetString());
         Assert.DoesNotContain("rows", json);
         Assert.False(JsonDocument.Parse(json).RootElement.TryGetProperty("result", out _));

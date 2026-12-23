@@ -72,8 +72,14 @@ internal static partial class DataTools
             else
             {
                 var id = ResolveRunId(projectDir, runId, pz, "pz_preview");
+                // Masked by the project's marks as it compiles now too; when it does not compile they are unknown.
+                if (CompiledMarks(pz, projectDir).Marks is not { } current)
+                {
+                    return ToolEnvelope.Errors([MarksUnknown("pz_preview")]);
+                }
+
                 var read = await pz.PreviewRunAsync(
-                        RunDir(projectDir, id), id, node, effectiveLimit, ActorKind.Ai, ct, AgentPolicy(projectDir, pz))
+                        RunDir(projectDir, id), id, node, effectiveLimit, ActorKind.Ai, ct, AgentPolicy(projectDir, pz), current)
                     .ConfigureAwait(false);
                 if (read.Value is not { } rows)
                 {
@@ -154,6 +160,14 @@ internal static partial class DataTools
         try
         {
             var id = ResolveRunId(projectDir, runId, pz, "pz_staging_query");
+            // Before any SQL runs: a query cannot honour marks, so it is refused while the project marks any column
+            // anywhere (ephemeral pipelines and entities included, which the run's index does not know), or cannot say.
+            if (CompiledMarks(pz, projectDir).Marks is not { Count: 0 })
+            {
+                return ToolEnvelope.Errors([MarksUnknown("pz_staging_query")]);
+            }
+
+
             // The refusal of a run with redacted columns is this server's policy, not the host's: a query cannot
             // honour marks, and an agent must never see a column the operator marked.
             var policy = AgentPolicy(projectDir, pz);
@@ -219,8 +233,13 @@ internal static partial class DataTools
         {
             var project = ProjectPhases.Load(projectDir);
             var store = pz.OpenReadyState(project, projectDir).Artifacts;
+            // An AI actor is shown no cell value of a pii column (any node's: the safe side) or a hidden one. pii can be
+            // declared at a source() call site, which only the compiled DAG carries; a project that does not compile
+            // right now shows counts only.
+            var (pii, currentNodes) = CompiledMarks(pz, projectDir);
             var report = await pz.ReadProfileAsync(store,
-                new ProfileQuery(runId ?? "latest", node, column, history ?? 0, CountsOnlyWhenRedacted: true), ct)
+                ProfileQuery.For(runId ?? "latest", node, column, history ?? 0, Pz.Engine.Preview.ActorKind.Ai,
+                    AgentPolicy(projectDir, pz), pii, currentNodes), ct)
                 .ConfigureAwait(false);
             if (report.Value is not { } value)
             {
@@ -323,7 +342,33 @@ internal static partial class DataTools
         new(PzErrorCode.PreviewOptionsInvalid, $"pz_preview: {rule}.", null, null,
             "fix the argument the message names; `pz_preview` reads a finished run (run_id, default the latest) or, with fresh=true, computes the node now");
 
+    private static PzError MarksUnknown(string tool) => tool == "pz_preview"
+        ? new(PzErrorCode.PreviewUnavailable, "pz_preview: the project does not compile now, so which columns are marked " +
+            "redact or pii cannot be settled.", null, null, "fix the project so it compiles, then preview again")
+        : new(PzErrorCode.McpStagingQueryRedacted, $"{tool}: the project marks columns redact or pii (on any node, " +
+            "ephemeral pipelines and entities included), or does not compile now: a query cannot mask them.", null, null,
+            "use pz_preview, which masks marked columns");
+
     private static PzError StagingOptions(string rule) =>
         new(PzErrorCode.StagingQueryOptionsInvalid, $"pz_staging_query: {rule}.", null, null,
             "pass one SELECT over the run's tables, named staging.<name>; `select * from duckdb_tables()` lists them");
+
+    /// <summary>Every column any compiled node marks redacted or pii, and every node's name and label, or nulls when the
+    /// project does not compile.</summary>
+    private static (List<string>? Marks, List<string>? Nodes) CompiledMarks(PzHost pz, string projectDir)
+    {
+        try
+        {
+            // Not disposed, as PolicyTools does not: under `pz serve` the session belongs to the cache.
+            var session = ProjectPhases.Open(pz, projectDir);
+            var (compiled, _) = ProjectPhases.Compile(session, anchor: false);
+            return (
+                [.. Pz.Engine.Preview.ProjectMarks.Of(compiled.Project, compiled.Dag).All],
+                [.. compiled.Dag.Nodes.SelectMany(n => n.Label is { } label ? new[] { n.Name, label } : [n.Name])]);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return (null, null);
+        }
+    }
 }

@@ -26,6 +26,9 @@ public sealed record PzProject(string Name, string Version, EngineConfig Engine,
     /// session running or dry-compiling this project's SQL installs and loads. Empty when absent.</summary>
     public IReadOnlyList<string> Extensions { get; init; } = [];
 
+    /// <summary>Every var project.yml declares, in file order: typed (the long form) or not. See <see cref="VarDecl"/>.</summary>
+    public IReadOnlyList<VarDecl> VarDecls { get; init; } = [];
+
     /// <summary>project.yml's <c>docs:</c> block, for <c>pz docs</c>. Null when absent. Not part of any NodeId.</summary>
     public DocsConfig? Docs { get; init; }
     /// <summary>project.yml's <c>profile:</c> block (and the <c>PZ_PROFILE=off</c> switch): the project's profile default and bounds.</summary>
@@ -42,7 +45,12 @@ public sealed record PzProject(string Name, string Version, EngineConfig Engine,
 /// may run before the engine cancels it. Null — the default — is unbounded, so a long backfill never
 /// starts failing because of a limit nobody set.</summary>
 public sealed record EngineConfig(int Threads = 4, DuckOptionsConfig? DuckDb = null, bool ForceUniversal = false,
-    int? BatchBytes = null, bool CheckSamples = true, BreakerConfig? Breaker = null, TimeSpan? NodeTimeout = null);
+    int? BatchBytes = null, bool CheckSamples = true, BreakerConfig? Breaker = null, TimeSpan? NodeTimeout = null)
+{
+    /// <summary><c>engine.check_blocks</c>: <c>none</c> (the default) or <c>sink</c>, what an error-severity check that
+    /// declares no <c>blocks:</c> of its own does to the sink writes downstream of its pipeline.</summary>
+    public string CheckBlocks { get; init; } = CheckSeverity.BlocksNone;
+}
 public sealed record DuckOptionsConfig(string? MemoryLimit = null, int? Threads = null, string? TempDirectory = null);
 /// <summary><c>engine.breaker</c> — config for the engine-owned
 /// <c>Pz.Engine.Resilience.CircuitBreaker</c>. Absent -> the breaker is off entirely (no instance

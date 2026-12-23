@@ -138,7 +138,7 @@ public sealed class SandboxRunTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task An_ai_sandbox_runs_change_report_masks_pii_columns_as_every_preview_does(bool ai)
+    public async Task A_sandbox_change_report_masks_pii_columns_whoever_started_the_run(bool ai)
     {
         File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "order_totals.yml"),
             "pipeline: order_totals\ncolumns:\n  - { name: customer_id, pii: true }\n");
@@ -148,7 +148,8 @@ public sealed class SandboxRunTests : IDisposable
 
         Assert.True(sandbox.Ok, string.Join("; ", sandbox.Errors));
         var sample = Assert.Single(sandbox.Value!.Report!.Data.Samples!, s => s.Output == "order_totals");
-        Assert.Equal(ai, sample.Redacted.Contains("customer_id"));
+        // The report is saved and read later by anyone, an AI actor included.
+        Assert.Contains("customer_id", sample.Redacted);
     }
 
     private static ChangeReport Core(ChangeReport report) => new()

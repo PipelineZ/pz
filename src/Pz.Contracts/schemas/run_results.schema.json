@@ -38,6 +38,8 @@
         "name": { "type": "string" },
         "label": { "type": "string", "description": "The node's canonical name (raw.orders, orders:not_null(id)); absent when it equals name or the run predates labels." },
         "status": { "enum": ["success", "failed", "skipped"] },
+        "warning": { "type": "string", "description": "A severity: warn check that found violations: what it found. The node succeeded." },
+        "blockedBy": { "type": "string", "description": "A sink write skipped because a blocking check (blocks: sink) failed: that check's canonical name." },
         "provenance": { "enum": ["reused", "carried_forward"] },
         "rows": { "type": "integer" },
         "durationMs": { "type": "integer" },
@@ -94,6 +96,16 @@
             "rowCount": { "type": "integer" },
             "sampled": { "type": "boolean" },
             "durationMs": { "type": "integer" },
+            "marked": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "The columns the node marked redact: true or pii: true when the run compiled (pz 0.30.0). A reader withholds these as well as what is marked now; a profile without it is shown with counts only to an AI actor."
+            },
+            "markedRedacted": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "The part of marked that is redact: true (pz 0.30.0): what a human reader withholds. A profile without it is shown with counts only."
+            },
             "columns": {
               "type": "array",
               "items": {

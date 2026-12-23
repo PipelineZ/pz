@@ -93,6 +93,8 @@ public sealed class RunEventPublisher(
             Diagnostic: NodeDiagnostics.ToContract(result))
         {
             Label = result.Label is { } label && label != result.Name ? label : null,
+            Warning = result.Warning,
+            BlockedBy = result.BlockedBy,
         });
 
     /// <summary>Maps the connector's <see cref="Pz.Connectors.Abstractions.RemoteStats"/> onto the BCL-only

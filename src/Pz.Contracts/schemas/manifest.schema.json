@@ -79,6 +79,22 @@
       "required": ["present", "path"],
       "properties": { "present": { "type": "boolean" }, "path": { "type": "string" } }
     },
+    "vars": {
+      "type": "array",
+      "description": "Every var project.yml declares, in file order. Analysis only. A form that sets --vars reads it. No field here ever carries a value read from the environment: a typed var's options and description cannot use ${...} (PZ0138), and a var whose default does is withheld.",
+      "items": {
+        "type": "object",
+        "required": ["name", "withheld"],
+        "properties": {
+          "name": { "type": "string" },
+          "type": { "enum": ["string", "integer", "number", "boolean", "date"], "description": "Set for a typed var (the long form); absent for a plain one." },
+          "default": { "description": "The declared value, coerced to the type. Absent when withheld." },
+          "description": { "type": "string", "description": "Absent when withheld." },
+          "options": { "type": "array", "description": "When present, the only values the var accepts. Absent when withheld." },
+          "withheld": { "type": "boolean", "description": "True for a var whose declaration reads the environment (${...}) or whose name looks like a credential: only name and type are written." }
+        }
+      }
+    },
     "docs": {
       "type": "object",
       "description": "project.yml's docs: block. Written only when set.",

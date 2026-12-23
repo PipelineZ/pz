@@ -1,4 +1,5 @@
 using Pz.Contracts;
+using Pz.Core.Loading;
 using Pz.Core.Model;
 
 namespace Pz.Host;
@@ -100,4 +101,19 @@ internal static partial class ManifestBuilder
 
     private static ManifestDocs? DocsOf(PzProject project) =>
         project.Docs is { } docs ? new ManifestDocs { Title = docs.Title, Intro = docs.Intro } : null;
+
+    /// <summary>The project's vars for the manifest. A var read from the environment (any part of its declaration
+    /// written with <c>${...}</c>) or with a credential-looking name keeps only its name and type, and is marked
+    /// <see cref="ManifestVar.Withheld"/>; any other value goes through the same filter as connection options.</summary>
+    private static IReadOnlyList<ManifestVar>? VarsOf(PzProject project) =>
+        project.VarDecls.Count == 0 ? null : [.. project.VarDecls.Select(v => TypedVars.Shown(v, v.Name)
+            ? new ManifestVar
+            {
+                Name = v.Name,
+                Type = v.Type,
+                Default = VarValue(v.Default),
+                Description = v.Description,
+                Options = v.Options.Count == 0 ? null : [.. v.Options.Select(VarValue)],
+            }
+            : new ManifestVar { Name = v.Name, Type = v.Type, Withheld = true })];
 }

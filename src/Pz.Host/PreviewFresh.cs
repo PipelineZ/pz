@@ -40,7 +40,8 @@ internal static class PreviewFresh
                 "save the files, then preview again")]);
         }
 
-        var env = ProjectSession.SnapshotEnvironment();
+        // Recorded, so what the load read from the environment is masked in whatever a connector says.
+        var env = new RecordingEnvironment(ProjectSession.SnapshotEnvironment());
         var project = ProjectLoader.Load(projectDir, env, VarOverrides.Parse(varsJson));
         project = ProjectSession.AnchorTo(project, projectDir);
 
@@ -90,7 +91,9 @@ internal static class PreviewFresh
         }
 
         dag = ReadOnlyRun.AsSnapshots(dag);
-        var marks = PreviewTarget.MarksOf(target, actor);
+        // The node's own marks and every column the project marks anywhere: a marked column can pass through it unmarked.
+        IReadOnlyList<string> marks = [.. PreviewTarget.MarksOf(target, actor), .. ProjectMarks.Of(project, dag).For(actor)];
+        var secrets = RunSecretSet.Build(env, project, dag);
 
         var tempRoot = Path.Combine(Path.GetTempPath(), "pz-preview", Guid.NewGuid().ToString("N"));
         try
@@ -112,7 +115,8 @@ internal static class PreviewFresh
             // deleted, rather than under <project>/.pz/runs/<id>, which would leave a trace.
             var (registry, host) = await new PzHost().OpenRegistryAsync(
                 project, projectDir, new RegistryOptions(
-                    ConnectorLog: (_, _, message) => notice(message), OnMessage: onMessage), ct);
+                    ConnectorLog: (_, _, message) => notice(secrets is null ? ConnectorLogRelay.WithheldLine : NativeStatementRedactor.MaskSecrets(message, secrets)),
+                    OnMessage: onMessage), ct);
             await using var connectorHost = host;
 
             var selection = new HashSet<NodeId> { target.Id };
@@ -126,6 +130,7 @@ internal static class PreviewFresh
             {
                 SourceSliceRows = slice,
                 NodeTimeout = project.Engine.NodeTimeout,
+                Secrets = secrets,
             };
             var result = await new RunOrchestrator(new KindDispatchingExecutor(), ctx)
                 .ExecuteAsync(dag, new RunOptions(project.Engine.Threads, FailFast: true, selection, project.Name), ct);

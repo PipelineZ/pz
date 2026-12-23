@@ -54,6 +54,11 @@ internal sealed class YamlText
             }
         }
 
+        if (Loading.YamlDepth.FirstTooDeep(text) is not null)
+        {
+            return null;
+        }
+
         var stream = new YamlStream();
         try
         {

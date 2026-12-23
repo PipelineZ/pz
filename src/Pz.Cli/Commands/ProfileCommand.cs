@@ -43,10 +43,11 @@ internal static class ProfileCommand
             command.Options.Add(option);
         }
 
-        command.SetAction((parseResult, ct) => ExecuteAsync(
+        PolicyArgs.AddTo(command);
+        command.SetAction((parseResult, ct) => PolicyArgs.With(parseResult, () => ExecuteAsync(
             parseResult.GetValue(runArgument)!, parseResult.GetValue(targetArgument)!, parseResult.GetValue(historyOption),
             parseResult.GetValue(jsonOption), parseResult.GetValue(recomputeOption),
-            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(), ct));
+            parseResult.GetValue(projectOption) ?? Directory.GetCurrentDirectory(), ct)));
         return command;
     }
 
@@ -70,9 +71,28 @@ internal static class ProfileCommand
         var node = dot > 0 ? target[..dot] : target;
         var column = dot > 0 ? target[(dot + 1)..] : null;
 
-        var result = await new PzHost().ReadProfileAsync(backends.Artifacts,
-            new ProfileQuery(run, node, column, history, recompute,
-                RunDir: run == "latest" ? LatestRunDir(backends.Artifacts, projectDir) : Path.Combine(projectDir, ".pz", "runs", run)),
+        // policy.yml's hide_columns apply to a profile as to a preview: a hidden column's min, max and top values stay out.
+        var host = new PzHost();
+        var policy = host.ResolvePolicy(projectDir, PolicyArgs.EnvValue, PolicyArgs.ActorValue);
+        if (!policy.Ok)
+        {
+            if (json)
+            {
+                SharedInputHelpers.WriteJson(Envelope.Errors(policy.Errors));
+            }
+
+            SharedInputHelpers.WriteErrors(policy.Errors);
+            return ExitCodes.ConfigError;
+        }
+
+        // Masked for the actor the policy resolved (PZ_ACTOR=agent): an agent sees no pii values.
+        var actor = policy.Value!.Actor == Pz.Core.Policy.PolicyActor.Agent
+            ? Pz.Engine.Preview.ActorKind.Ai
+            : Pz.Engine.Preview.ActorKind.Human;
+        var (marks, nodes) = await host.CurrentMarksAsync(projectDir, actor).ConfigureAwait(false);
+        var result = await host.ReadProfileAsync(backends.Artifacts,
+            ProfileQuery.For(run, node, column, history, actor, policy.Value, marks, nodes, recompute,
+                run == "latest" ? LatestRunDir(backends.Artifacts, projectDir) : Path.Combine(projectDir, ".pz", "runs", run)),
             ct);
         if (result.Value is not { } report)
         {

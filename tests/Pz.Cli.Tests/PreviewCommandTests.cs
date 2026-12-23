@@ -67,7 +67,7 @@ public sealed class PreviewCommandTests : IDisposable
         Assert.Equal(50, root.GetProperty("limit").GetInt32());
         Assert.False(root.GetProperty("sliced").GetBoolean());
         Assert.Equal(
-            ["id/BIGINT/False", "email/VARCHAR/False", "contact/VARCHAR/True", "note/VARCHAR/False"],
+            ["id/BIGINT/False", "email/VARCHAR/True", "contact/VARCHAR/True", "note/VARCHAR/False"],
             root.GetProperty("columns").EnumerateArray().Select(c =>
                 $"{c.GetProperty("name").GetString()}/{c.GetProperty("type").GetString()}/{c.GetProperty("redacted").GetBoolean()}"));
         var rows = root.GetProperty("rows").EnumerateArray().ToList();
@@ -75,10 +75,233 @@ public sealed class PreviewCommandTests : IDisposable
         Assert.All(rows, r =>
         {
             Assert.Equal(JsonValueKind.Number, r[0].ValueKind);
-            Assert.Equal(JsonValueKind.String, r[1].ValueKind);
-            Assert.Contains("@example.com", r[1].GetString(), StringComparison.Ordinal); // marks do not propagate
+            // The source marks email: masked wherever it passes through, though this pipeline does not mark it.
+            Assert.Equal("•••", r[1].GetString());
             Assert.Equal("•••", r[2].GetString());
         });
+    }
+
+    [Fact]
+    public void A_run_read_inside_a_project_that_does_not_compile_now_is_refused_not_shown_unmasked()
+    {
+        var runId = RunOnce();
+        File.WriteAllText(Path.Combine(_work, "pipelines", "zz_broken.sql"), "select * from {{ ref('no_such_pipeline') }}\n");
+
+        var (exit, stdout, _) = Preview("stg_customers", "--run", runId, "--json");
+
+        Assert.Equal(ExitCodes.ConfigError, exit);
+        Assert.Equal("PZ0537", JsonDocument.Parse(stdout).RootElement.GetProperty("error").GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void An_agent_actor_is_masked_as_an_ai_reader_from_the_cli_too()
+    {
+        var runId = RunOnce();
+        File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "stg_customers.yml"),
+            "pipeline: stg_customers\ncolumns:\n  - name: contact\n    redact: true\n  - name: note\n    pii: true\n" +
+            "checks:\n  - not_null: [id]\n");
+
+        var human = Preview("stg_customers", "--run", runId, "--json");
+        var agent = Preview("stg_customers", "--run", runId, "--json", "--actor", "agent");
+
+        Assert.Equal(ExitCodes.Ok, human.Exit);
+        Assert.Equal(ExitCodes.Ok, agent.Exit);
+        bool NoteMasked(string stdout) => JsonDocument.Parse(stdout).RootElement.GetProperty("rows").EnumerateArray()
+            .All(r => r[3].GetString() == "•••");
+        Assert.False(NoteMasked(human.Stdout));
+        Assert.True(NoteMasked(agent.Stdout));
+    }
+
+    [Fact]
+    public void A_run_directory_inside_a_project_is_masked_and_gated_by_that_project_too()
+    {
+        var runDir = Path.Combine(_work, ".pz", "runs", RunOnce());
+        File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "stg_customers.yml"),
+            "pipeline: stg_customers\ncolumns:\n  - name: contact\n    redact: true\n  - name: note\n    redact: true\n" +
+            "checks:\n  - not_null: [id]\n");
+
+        // Spelled with `..` segments, the path still resolves to the same run and the same project.
+        var dotted = Path.Combine(_work, "pipelines", "..", ".pz", "runs", "..", "runs", Path.GetFileName(runDir));
+        foreach (var form in new[] { runDir, dotted })
+        {
+            var marked = Pz("preview", "stg_customers", "--run-dir", form, "--json");
+            Assert.Equal(ExitCodes.Ok, marked.Exit);
+            Assert.All(JsonDocument.Parse(marked.Stdout).RootElement.GetProperty("rows").EnumerateArray(),
+                r => Assert.Equal("•••", r[3].GetString()));
+        }
+
+        File.WriteAllText(Path.Combine(_work, "pipelines", "zz_broken.sql"), "select * from {{ ref('no_such_pipeline') }}\n");
+        var broken = Pz("preview", "stg_customers", "--run-dir", dotted, "--json");
+        Assert.Equal(ExitCodes.ConfigError, broken.Exit);
+        Assert.Equal("PZ0537", JsonDocument.Parse(broken.Stdout).RootElement.GetProperty("error").GetProperty("code").GetString());
+        Assert.DoesNotContain("--run-dir", broken.Stdout, StringComparison.Ordinal);
+    }
+
+    [SkippableFact]
+    public void A_run_directory_reached_through_a_symlink_still_belongs_to_its_project()
+    {
+        Skip.If(OperatingSystem.IsWindows(), "creating a symlink needs a privilege Windows runners may not have");
+        var runDir = Path.Combine(_work, ".pz", "runs", RunOnce());
+        File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "stg_customers.yml"),
+            "pipeline: stg_customers\ncolumns:\n  - name: contact\n    redact: true\n  - name: note\n    redact: true\n" +
+            "checks:\n  - not_null: [id]\n");
+
+        // Reached through a symlink, the run still belongs to the project; a project that does not compile refuses it.
+        var link = Path.Combine(Path.GetTempPath(), "pz-preview-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateSymbolicLink(link, runDir);
+        try
+        {
+            var linked = Pz("preview", "stg_customers", "--run-dir", link, "--json");
+            Assert.Equal(ExitCodes.Ok, linked.Exit);
+            Assert.All(JsonDocument.Parse(linked.Stdout).RootElement.GetProperty("rows").EnumerateArray(),
+                r => Assert.Equal("•••", r[3].GetString()));
+
+            File.WriteAllText(Path.Combine(_work, "pipelines", "zz_broken.sql"), "select * from {{ ref('no_such_pipeline') }}\n");
+            var (exit, stdout, _) = Pz("preview", "stg_customers", "--run-dir", link, "--json");
+            Assert.Equal(ExitCodes.ConfigError, exit);
+            var error = JsonDocument.Parse(stdout).RootElement.GetProperty("error");
+            Assert.Equal("PZ0537", error.GetProperty("code").GetString());
+            Assert.DoesNotContain("--run-dir", stdout, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    [Fact]
+    public void A_run_directory_is_read_under_its_own_projects_policy_never_another_projects()
+    {
+        var runDir = Path.Combine(_work, ".pz", "runs", RunOnce());
+        var other = PreviewFixture.Write(Path.Combine(Path.GetTempPath(), "pz-preview-tests", Guid.NewGuid().ToString("N")));
+        try
+        {
+            var (exit, stdout, _) = Pz("preview", "stg_customers", "--run-dir", runDir, "--project", other, "--json");
+
+            Assert.Equal(ExitCodes.ConfigError, exit);
+            var error = JsonDocument.Parse(stdout).RootElement.GetProperty("error");
+            Assert.Equal("PZ0537", error.GetProperty("code").GetString());
+            Assert.Contains("belongs to project", error.GetProperty("message").GetString(), StringComparison.Ordinal);
+
+            // With no --project, the owning project's policy applies: it hides note, so the run shows it masked.
+            File.WriteAllText(Path.Combine(_work, "policy.yml"),
+                "version: 1\nenvironments:\n  dev:\n    human:\n      hide_columns: [\"*.note\"]\n");
+            var owned = Pz("preview", "stg_customers", "--run-dir", runDir, "--env", "dev", "--json");
+            Assert.Equal(ExitCodes.Ok, owned.Exit);
+            Assert.All(JsonDocument.Parse(owned.Stdout).RootElement.GetProperty("rows").EnumerateArray(),
+                r => Assert.Equal("•••", r[3].GetString()));
+        }
+        finally
+        {
+            Directory.Delete(other, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void An_agent_is_refused_a_run_directory_no_project_owns()
+    {
+        var runDir = Path.Combine(_work, ".pz", "runs", RunOnce());
+        var copy = Path.Combine(Path.GetTempPath(), "pz-preview-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(copy);
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(runDir))
+            {
+                File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+            }
+
+            var (exit, stdout, _) = Pz("preview", "stg_customers", "--run-dir", copy, "--json", "--actor", "agent");
+
+            Assert.Equal(ExitCodes.ConfigError, exit);
+            Assert.Equal("PZ0537", JsonDocument.Parse(stdout).RootElement.GetProperty("error").GetProperty("code").GetString());
+        }
+        finally
+        {
+            Directory.Delete(copy, recursive: true);
+        }
+    }
+
+    private void MarkNotePii(string extra = "") => File.WriteAllText(
+        Path.Combine(_work, "pipelines", "configs", "stg_customers.yml"),
+        "pipeline: stg_customers\ncolumns:\n  - name: contact\n    redact: true\n  - name: note\n    pii: true\n" +
+        "checks:\n  - not_null: [id]\n" + extra);
+
+    [Fact]
+    public void Validate_reads_unsaved_buffers_with_overlay_and_writes_nothing()
+    {
+        string Overlay(string sql)
+        {
+            var file = Path.Combine(_work, "..", Guid.NewGuid().ToString("N") + ".json");
+            File.WriteAllText(file, JsonSerializer.Serialize(new
+            {
+                files = new[] { new { path = "pipelines/v_customers.sql", content = sql } },
+            }));
+            return file;
+        }
+
+        var clean = Pz("validate", "--project", _work, "--json", "--overlay", Overlay("select id, note from {{ ref('stg_customers') }}\n"));
+        var broken = Pz("validate", "--project", _work, "--json", "--overlay", Overlay("select id from {{ ref('no_such_pipeline') }}\n"));
+
+        Assert.Equal(ExitCodes.Ok, clean.Exit);
+        Assert.NotEqual(ExitCodes.Ok, broken.Exit);
+        Assert.Contains("no_such_pipeline", broken.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("PZ0619", clean.Stdout + broken.Stdout, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(_work, ".pz", "target", "schemas.json")));
+    }
+
+    [Fact]
+    public void Pz_profile_withholds_pii_from_an_agent()
+    {
+        MarkNotePii("profile: full\n");
+        RunOnce();
+
+        static JsonElement Note(string stdout) => JsonDocument.Parse(stdout).RootElement.GetProperty("profile")
+            .GetProperty("columns").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "note");
+        var human = Pz("profile", "latest", "stg_customers", "--project", _work, "--json");
+        var agent = Pz("profile", "latest", "stg_customers", "--project", _work, "--json", "--actor", "agent");
+
+        Assert.Equal(ExitCodes.Ok, human.Exit);
+        Assert.Equal(ExitCodes.Ok, agent.Exit);
+        static bool Has(JsonElement c, string field) =>
+            c.TryGetProperty(field, out var v) && v.ValueKind is not JsonValueKind.Null;
+        Assert.False(Has(Note(human.Stdout), "withheld"));
+        Assert.True(Has(Note(human.Stdout), "max"));
+        Assert.True(Has(Note(agent.Stdout), "withheld"));
+        Assert.False(Has(Note(agent.Stdout), "max"));
+    }
+
+    [Fact]
+    public void Pz_profile_gives_an_agent_counts_only_when_a_renamed_copy_of_a_marked_column_carries_no_mark()
+    {
+        // contact is lower(email): the source marks email, nothing marks contact.
+        File.WriteAllText(Path.Combine(_work, "pipelines", "configs", "stg_customers.yml"),
+            "pipeline: stg_customers\nprofile: full\n");
+        RunOnce();
+
+        static JsonElement Root(string stdout) => JsonDocument.Parse(stdout).RootElement;
+        static JsonElement Contact(string stdout) => Root(stdout).GetProperty("profile").GetProperty("columns")
+            .EnumerateArray().Single(c => c.GetProperty("name").GetString() == "contact");
+        var agent = Pz("profile", "latest", "stg_customers", "--project", _work, "--json", "--actor", "agent");
+
+        Assert.Equal(ExitCodes.Ok, agent.Exit);
+        Assert.True(Root(agent.Stdout).TryGetProperty("counts_only", out var countsOnly) && countsOnly.GetBoolean(), agent.Stdout);
+        Assert.False(Contact(agent.Stdout).TryGetProperty("max", out var max) && max.ValueKind is not JsonValueKind.Null);
+        Assert.DoesNotContain("@example.com", agent.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Pz_staging_query_refuses_an_agent_before_any_sql_while_a_column_is_marked()
+    {
+        var runId = RunOnce();
+
+        var human = Pz("staging", "query", "--run", runId, "--sql", "select note from staging.stg_customers",
+            "--project", _work, "--json");
+        var agent = Pz("staging", "query", "--run", runId, "--sql", "select cast(note || 'x' as integer) from staging.stg_customers",
+            "--project", _work, "--json", "--actor", "agent");
+
+        Assert.Equal(ExitCodes.Ok, human.Exit);
+        Assert.Equal(ExitCodes.ConfigError, agent.Exit);
+        Assert.Equal("PZ0612", JsonDocument.Parse(agent.Stdout).RootElement.GetProperty("error").GetProperty("code").GetString());
     }
 
     [Fact]
@@ -132,6 +355,8 @@ public sealed class PreviewCommandTests : IDisposable
             var root = JsonDocument.Parse(stdout).RootElement;
             Assert.Equal(JsonValueKind.Null, root.GetProperty("runId").ValueKind);
             Assert.Equal(50, root.GetProperty("rows").GetArrayLength());
+            // The source marks email: the run's index carries that mark, so it stays masked where it passes through.
+            Assert.All(root.GetProperty("rows").EnumerateArray(), r => Assert.Equal("•••", r[1].GetString()));
         }
         finally
         {

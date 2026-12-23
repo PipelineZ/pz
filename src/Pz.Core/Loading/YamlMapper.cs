@@ -156,7 +156,18 @@ public static class YamlMapper
     public static Dictionary<string, object?> LoadFile(string path, string relativePath,
         YamlScalarInterpolator? interpolate)
     {
-        using var reader = new StringReader(ProjectFiles.ReadAllText(path));
+        var text = ProjectFiles.ReadAllText(path);
+        if (YamlDepth.FirstTooDeep(text) is { } deepLine)
+        {
+            throw new PzConfigException(new PzError(
+                PzErrorCode.YamlShape,
+                $"Malformed YAML: nested more than {YamlDepth.MaxDepth} levels deep",
+                relativePath,
+                deepLine,
+                "flatten the nesting near this location"));
+        }
+
+        using var reader = new StringReader(text);
         var yamlStream = new YamlStream();
 
         try
@@ -305,6 +316,17 @@ public static class YamlMapper
                         state.RelativePath,
                         line,
                         "remove the self-referencing alias"));
+                }
+
+                // Aliases can stack nesting the parser never saw as deep: the converted tree is capped like the text.
+                if (state.Path.Count > YamlDepth.MaxDepth)
+                {
+                    throw new PzConfigException(new PzError(
+                        PzErrorCode.YamlShape,
+                        $"Malformed YAML: nested more than {YamlDepth.MaxDepth} levels deep through aliases",
+                        state.RelativePath,
+                        LineOrNull(node.Start.Line),
+                        "inline the aliased data, or flatten the nesting"));
                 }
 
                 object? converted = node is YamlMappingNode mapping

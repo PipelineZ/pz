@@ -44,6 +44,60 @@ public sealed class ProfileReadTests
         new PzHost().ReadProfileAsync(new FakeStore(runs), query, CancellationToken.None);
 
     [Fact]
+    public async Task Pii_and_policy_hidden_columns_keep_counts_but_lose_their_values()
+    {
+        var hide = new Pz.Host.Policy.PolicyScope(null, "dev", Pz.Core.Policy.PolicyActor.Agent,
+            new Pz.Core.Policy.PolicyRules(null, null, null, [], ["STG.City"], Pz.Core.Policy.PolicyBudgets.None));
+
+        var report = (await Read(new ProfileQuery("latest", "stg") { Withhold = ["Email"], Policy = hide }, Newest)).Value!;
+
+        Assert.All(report.Profile.Columns, c =>
+        {
+            Assert.Equal(NodeProfileColumn.WithheldRedacted, c.Withheld);
+            Assert.Null(c.Min);
+        });
+        Assert.Equal(20, report.Profile.Columns.Single(c => c.Name == "email").NullCount);
+    }
+
+    private static PriorRun Recorded(IReadOnlyList<string>? marked, IReadOnlyList<string>? markedRedacted) =>
+        new("r9", "success",
+            [new PriorNode("n1", "stg", "success", "Pipeline", 5, Profile: new NodeProfile
+            {
+                Mode = NodeProfile.ModeFull, RowCount = 5, Columns = [Column("email", 0, 0), Column("city", 0, 0)], DurationMs = 5,
+                Marked = marked, MarkedRedacted = markedRedacted,
+            })],
+            "2026-01-09T00:00:00.000Z");
+
+    [Theory]
+    [InlineData(Pz.Engine.Preview.ActorKind.Human)]
+    [InlineData(Pz.Engine.Preview.ActorKind.Ai)]
+    public async Task What_was_marked_when_the_run_compiled_stays_withheld_though_nothing_is_marked_now(Pz.Engine.Preview.ActorKind actor)
+    {
+        var run = Recorded(marked: ["EMAIL", "city"], markedRedacted: ["email"]);
+
+        var report = (await Read(new ProfileQuery("latest", "stg") { RecordedMarksFor = actor, Withhold = [] }, run)).Value!;
+
+        // A human is shown pii and the unmarked columns; an AI actor gets counts only while the run marked anything.
+        Assert.Equal(actor == Pz.Engine.Preview.ActorKind.Ai, report.CountsOnly);
+        Assert.Null(report.Profile.Columns.Single(c => c.Name == "email").Min);
+        Assert.Equal(actor == Pz.Engine.Preview.ActorKind.Human, report.Profile.Columns.Single(c => c.Name == "city").Min is not null);
+    }
+
+    [Theory]
+    [InlineData(Pz.Engine.Preview.ActorKind.Human)]
+    [InlineData(Pz.Engine.Preview.ActorKind.Ai)]
+    public async Task A_profile_that_recorded_no_marks_or_a_node_gone_from_the_project_is_counts_only(Pz.Engine.Preview.ActorKind actor)
+    {
+        var old = (await Read(new ProfileQuery("latest", "stg") { RecordedMarksFor = actor }, Recorded(null, null))).Value!;
+        var gone = (await Read(new ProfileQuery("latest", "stg") { RecordedMarksFor = actor, CurrentNodes = ["other"] },
+            Recorded(["email"], ["email"]))).Value!;
+
+        Assert.True(old.CountsOnly);
+        Assert.True(gone.CountsOnly);
+        Assert.All(old.Profile.Columns.Concat(gone.Profile.Columns), c => Assert.Null(c.Min));
+    }
+
+    [Fact]
     public async Task Latest_is_the_newest_run_with_history_and_the_change_against_the_run_before()
     {
         var result = await Read(new ProfileQuery("latest", "stg", History: 5), Newest, Middle, Oldest);

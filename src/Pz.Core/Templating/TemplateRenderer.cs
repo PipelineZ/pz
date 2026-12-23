@@ -79,7 +79,7 @@ public static class TemplateRenderer
 
         // Unsaved editor text is untrusted input to a long-lived analyzer: it may not loop, assign, define functions or
         // capture (none of which a pz template needs), and its rendering is bounded in time and output.
-        var untrusted = Loading.ProjectFiles.OverlayActive;
+        var untrusted = ctx.Untrusted || Loading.ProjectFiles.OverlayActive;
         if (untrusted && FirstUnboundedConstruct(template.Page) is { } construct)
         {
             throw new PzValidationException([new PzError(PzErrorCode.TemplateError,
