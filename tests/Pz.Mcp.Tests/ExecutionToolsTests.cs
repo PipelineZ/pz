@@ -87,6 +87,11 @@ public class ExecutionToolsTests
     {
         using var p = new TempProject();
         File.WriteAllText(Path.Combine(p.Dir, "data", "orders.csv"), "id,amount\n41234,10\n");
+        // A typed read contract: an incremental cursor needs its type.
+        File.WriteAllText(Path.Combine(p.Dir, "connections.yml"),
+            "raw:\n  connector: localfiles\n  entities:\n    orders:\n      read:\n        path: data/orders.csv\n" +
+            "        format: csv\n        columns:\n          id: bigint\n          amount: bigint\n" +
+            "out:\n  connector: localfiles\n  root: out\n");
         p.WritePipeline("stg_orders",
             "select id, amount\nfrom {{ source('raw', 'orders') }}\nwhere id > {{ watermark('raw', 'orders') }}\n");
         Directory.CreateDirectory(Path.Combine(p.Dir, "pipelines", "configs"));
@@ -97,6 +102,7 @@ public class ExecutionToolsTests
             p.Dir, flowNames: [], all: true, fullRefresh: false, RealServices(), CancellationToken.None,
             sandbox: true, slice: 10, allowRun: true, allowData: false);
 
+        Assert.True(JsonDocument.Parse(envelope).RootElement.GetProperty("ok").GetBoolean(), envelope);
         var report = JsonDocument.Parse(envelope).RootElement.GetProperty("result").GetProperty("change_report");
         var watermark = report.GetProperty("effects").GetProperty("sources")[0].GetProperty("watermark");
         Assert.Equal("id", watermark.GetProperty("column").GetString());
