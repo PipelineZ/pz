@@ -1,4 +1,5 @@
 using Pz.Contracts;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Pz.Host;
 using Pz.Connectors.Abstractions;
@@ -6,6 +7,8 @@ using Pz.Core.Dag;
 using Pz.Core.Model;
 using Pz.Core.Validation;
 using Pz.Engine.Validation;
+using Pz.PackageManagement.Hosting;
+using Pz.PackageManagement.ProcessHosting;
 
 namespace Pz.Mcp.Handlers;
 
@@ -62,7 +65,9 @@ internal static class IntrospectTools
     /// <summary>pz_connector_reference: every distinct connector type this project's connections.yml
     /// names, with the registered connector's capability flags and its raw JSON Schemas for the
     /// connection block and per-dataset options — read verbatim off <see cref="IConnector"/>, never
-    /// re-derived, so a caller always sees exactly what the connector itself publishes.</summary>
+    /// re-derived, so a caller always sees exactly what the connector itself publishes. An external
+    /// connector is started once to ask it, and carries an <c>error</c> instead of schemas when it cannot
+    /// start.</summary>
     internal static async Task<string> ConnectorReferenceAsync(string projectDir, PzHost pz, CancellationToken ct)
     {
         try
@@ -72,7 +77,8 @@ internal static class IntrospectTools
             await using var connectorHost = host;
 
             var names = project.Connections.Select(c => c.Connector)
-                .Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal);
+                .Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal).ToList();
+            var failures = await LoadExternalSchemasAsync(host?.OutOfProcess, names, ct).ConfigureAwait(false);
 
             return ToolEnvelope.Ok(json =>
             {
@@ -95,6 +101,14 @@ internal static class IntrospectTools
                     json.WriteBoolean("source", hasSource);
                     json.WriteBoolean("sink", hasSink);
                     json.WriteString("capabilities", connector.Capabilities.ToString());
+                    if (failures.TryGetValue(name, out var failure))
+                    {
+                        json.WriteStartObject("error");
+                        json.WriteString("code", failure.Code);
+                        json.WriteString("message", failure.Message);
+                        json.WriteEndObject();
+                    }
+
                     WriteRawSchema(json, "dataset_schema", connector.DatasetConfigSchema);
                     WriteRawSchema(json, "connection_schema", connector.ConnectionConfigSchema);
                     if (connector is IOutputConfigSchema outputSchema)
@@ -113,6 +127,38 @@ internal static class IntrospectTools
         {
             return ToolEnvelope.Errors(ex.Errors);
         }
+    }
+
+    /// <summary>An external connector's schemas exist only once its process has answered a handshake, so each
+    /// one named is started and stopped here, a few at a time. One that cannot start is returned with its error
+    /// instead of failing the tool: the other connectors' schemas are still the answer to the question.</summary>
+    private static async Task<IReadOnlyDictionary<string, (string Code, string Message)>> LoadExternalSchemasAsync(
+        ProcessConnectorHost? host, IReadOnlyList<string> names, CancellationToken ct)
+    {
+        var failures = new ConcurrentDictionary<string, (string Code, string Message)>(StringComparer.Ordinal);
+        if (host is null)
+        {
+            return failures;
+        }
+
+        await Parallel.ForEachAsync(
+            names, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
+            async (name, token) =>
+            {
+                try
+                {
+                    await host.LoadOptionSchemasAsync(name, token).ConfigureAwait(false);
+                }
+                catch (ConnectorHostException ex)
+                {
+                    failures[name] = (ex.Code, ex.Message);
+                }
+                catch (PzConnectorException ex)
+                {
+                    failures[name] = (PzErrorCode.ConnectorHandshakeFailed, ex.Message);
+                }
+            }).ConfigureAwait(false);
+        return failures;
     }
 
     /// <summary>pz_state: every stored watermark/sync-state/schema-baseline entry, plus the latest
@@ -533,8 +579,15 @@ internal static class IntrospectTools
     /// <summary>Parses a connector-published JSON Schema string and writes it back out verbatim as a
     /// raw JSON value (never re-derived/re-shaped): connector reference schemas are emitted exactly as
     /// the connector publishes them.</summary>
+    /// <summary>Writes nothing for an empty schema: an external connector that did not start, or one with no
+    /// write options to describe.</summary>
     private static void WriteRawSchema(Utf8JsonWriter json, string propertyName, string rawJson)
     {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return;
+        }
+
         json.WritePropertyName(propertyName);
         using var doc = JsonDocument.Parse(rawJson);
         doc.RootElement.WriteTo(json);
