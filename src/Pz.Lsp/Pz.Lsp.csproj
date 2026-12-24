@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="9.7.3" />
     <InternalsVisibleTo Include="Pz.Lsp.Tests" />
   </ItemGroup>
 

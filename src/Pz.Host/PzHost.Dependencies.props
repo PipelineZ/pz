@@ -16,7 +16,7 @@
     <PackageReference Include="Google.Cloud.Storage.V1" Version="4.13.0" />
     <PackageReference Include="Google.Protobuf" Version="3.36.2" />
     <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
-    <PackageReference Include="JsonSchema.Net" Version="9.7.0" />
+    <PackageReference Include="JsonSchema.Net" Version="9.7.3" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.1" />
     <PackageReference Include="Npgsql" Version="11.0.0" />
     <PackageReference Include="NuGet.Protocol" Version="7.6.0" />
