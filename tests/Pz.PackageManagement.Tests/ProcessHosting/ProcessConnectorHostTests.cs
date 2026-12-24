@@ -131,6 +131,25 @@ public sealed class ProcessConnectorHostTests : IDisposable
         Assert.Equal("PZ0304", ex.Code);
     }
 
+    [Fact]
+    public async Task Loading_option_schemas_fills_them_in_and_leaves_no_process_behind()
+    {
+        var socketRoot = NewTempDir();
+        await using var host = ProcessConnectorHost.LoadFromDirectory(
+            NewPackageLayout(), [new ConnectorPackageRef(PackageId, PackageVersion)], socketRoot);
+        var connector = host.Get(ConnectorName);
+        Assert.Empty(connector.ConnectionConfigSchema);
+
+        await host.LoadOptionSchemasAsync(ConnectorName, CancellationToken.None);
+
+        Assert.Equal(new LocalFilesConnector().ConnectionConfigSchema, connector.ConnectionConfigSchema);
+        Assert.Equal(new LocalFilesConnector().DatasetConfigSchema, connector.DatasetConfigSchema);
+        Assert.Empty(Directory.GetDirectories(socketRoot));
+
+        // A builtin's name is not this host's to answer for.
+        await host.LoadOptionSchemasAsync("localfiles", CancellationToken.None);
+    }
+
     // ---- open: lazy spawn, and dispose reaps ---------------------------------------------------
 
     [Fact]

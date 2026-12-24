@@ -10,6 +10,7 @@
     <PackageReference Include="JsonSchema.Net" Version="9.7.0" />
     <PackageReference Include="Parquet.Net" Version="6.0.3" />
     <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="Xunit.SkippableFact" Version="1.5.61" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
 
@@ -20,6 +21,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Pz.Mcp\Pz.Mcp.csproj" />
     <ProjectReference Include="..\..\src\Pz.Cli\Pz.Cli.csproj" />
+    <!-- Build-order only: ExternalConnectorReferenceTests spawns the fixture off disk as a connector package. -->
+    <ProjectReference Include="..\fixtures\PcpFakeConnector\PcpFakeConnector.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

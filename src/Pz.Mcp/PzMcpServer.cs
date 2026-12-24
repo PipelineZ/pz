@@ -138,7 +138,9 @@ public static class PzMcpServer
                 {
                     Name = "pz_connector_reference",
                     Description = "List every connector type this project uses, with its capability flags and " +
-                        "raw JSON Schemas for the connection block and per-dataset options.",
+                        "raw JSON Schemas for the connection block, per-dataset read options and write options. An external " +
+                        "connector is started once, without its connection's values, to read them; one that cannot " +
+                        "start has an error instead of schemas.",
                 }),
             McpServerTool.Create(
                 (int limit = HistoryTools.DefaultLimit) => HistoryTools.Runs(projectDir, limit, pz),

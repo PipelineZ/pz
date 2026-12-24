@@ -186,6 +186,16 @@ public sealed class ProcessConnectorHost : IAsyncDisposable
             installed.Length == 0 ? "no connectors are installed" : $"installed connectors: {installed}");
     }
 
+    /// <summary>Fills in the option schemas of one registered connector, which live in its handshake and are
+    /// empty until it has been spawned. Spawns it once with an EMPTY configuration, so no connection value or
+    /// secret reaches it, and reaps it before returning. Does nothing for a connector already spawned, or for a
+    /// name this host does not serve (a builtin). A connector that cannot start throws what an open would
+    /// (<see cref="ConnectorHostException"/>, <see cref="PzConnectorException"/>).</summary>
+    public Task LoadOptionSchemasAsync(string connectorName, CancellationToken ct) =>
+        _connectorsByName.TryGetValue(connectorName, out var connector)
+            ? connector.LoadOptionSchemasAsync(ct)
+            : Task.CompletedTask;
+
     /// <summary>All registered connectors' identities, ordered by name. Manifest- and package-derived,
     /// so this answers without a handshake; a spawned instance's Hello must agree with it (PZ0356).</summary>
     public IReadOnlyList<ConnectorInfo> Installed =>
@@ -285,7 +295,8 @@ internal sealed class LazyProcessConnector : ISourceConnector, ISinkConnector, I
 
     /// <summary>Empty until this connector has been spawned at least once: the config schemas live in
     /// the connector's Hello, and nothing in the manifest carries them. A caller that needs the schema
-    /// before an open must call <see cref="ValidateAsync"/> (which spawns) first.</summary>
+    /// before an open must call <see cref="LoadOptionSchemasAsync"/> or <see cref="ValidateAsync"/>
+    /// (which spawn) first.</summary>
     public string ConnectionConfigSchema => Volatile.Read(ref _connectionConfigSchema);
 
     public string DatasetConfigSchema => Volatile.Read(ref _datasetConfigSchema);
@@ -296,6 +307,19 @@ internal sealed class LazyProcessConnector : ISourceConnector, ISinkConnector, I
     /// identically to "this connector does not implement IOutputConfigSchema" -- tier 3 treats both the
     /// same way, so there is nothing to distinguish before the first spawn.</summary>
     public string OutputConfigSchema => Volatile.Read(ref _outputConfigSchema);
+
+    /// <summary>See <see cref="ProcessConnectorHost.LoadOptionSchemasAsync"/>.</summary>
+    internal async Task LoadOptionSchemasAsync(CancellationToken ct)
+    {
+        if (ConnectionConfigSchema.Length > 0)
+        {
+            return;
+        }
+
+        var instance = await SpawnAsync(
+            new ConnectorConfig(new Dictionary<string, object?>()), track: false, ct).ConfigureAwait(false);
+        await instance.DisposeAsync().ConfigureAwait(false);
+    }
 
     // Every call below forwards `instance.Config`, never the caller's `config`: the caller's may carry
     // ProcessConnectorHost.InstanceIdKey, and Validate/CheckConnection put the config they are given on the wire.

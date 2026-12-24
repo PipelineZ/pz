@@ -7,6 +7,14 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **MCP `pz_connector_reference` works in a project that uses an external connector.** It failed with `PZ0609` for the
+  whole project, builtin connectors included, because an external connector publishes its option schemas only once its
+  process is running. The tool now starts each one, without any value from `connections.yml`, reads its schemas and
+  stops it. A connector that cannot start carries an `error` (`code`, `message`) in place of its schemas, and the others
+  are still returned.
+
 ## [0.31.0] - 2026-12-23
 
 ### Breaking
