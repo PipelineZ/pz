@@ -7,6 +7,12 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A source column pz cannot load is named in the error.** A connector that returned an Arrow type outside pz's set
+  failed with `PZ0501: Arrow type '***' has no DuckDB mapping in the v0 type matrix`: the type was masked and the column
+  never named. The message now lists every such column with its type, the types that do load, and what to do.
+
 ## [0.31.1] - 2026-12-25
 
 ### Fixed
