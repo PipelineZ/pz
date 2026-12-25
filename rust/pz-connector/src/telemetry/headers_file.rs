@@ -159,7 +159,9 @@ mod tests {
 
     /// rustls picks its implicit provider from crate features only when exactly one is on. A connector author
     /// who uses rustls with its default features (aws-lc-rs) must not find it ambiguous because of this SDK.
+    /// Hence the deprecated `builder()`: `builder_with_provider()` would name one and prove nothing.
     #[test]
+    #[allow(deprecated)]
     fn an_authors_default_rustls_still_has_an_implicit_provider() {
         let _ = rustls::ClientConfig::builder();
         let _ = client(Path::new("/nonexistent"));
