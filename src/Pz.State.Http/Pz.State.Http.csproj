@@ -11,6 +11,7 @@
     <!-- No PackageReference: System.Net.Http is in the shared framework, and HttpClient.Send gives a
          genuinely synchronous request path (see HttpStateEndpoint), so this backend needs nothing
          beyond the BCL. -->
+    <PackageReference Include="JsonSchema.Net" Version="9.7.3" />
     <ProjectReference Include="..\Pz.Core\Pz.Core.csproj" />
     <ProjectReference Include="..\Pz.Engine\Pz.Engine.csproj" />
   </ItemGroup>
