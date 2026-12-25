@@ -72,4 +72,13 @@ public sealed class ConformanceSuiteTests
         Assert.Equal(ConformanceOutcome.Failed, verdict.Value.Outcome);
         Assert.Contains("field name", verdict.Value.Detail, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(0, ConformanceOutcome.Passed)]
+    [InlineData(1, ConformanceOutcome.Failed)]
+    [InlineData(139, ConformanceOutcome.Failed)]
+    [InlineData(null, ConformanceOutcome.Failed)]
+    public void A_connection_lost_during_Shutdown_passes_only_when_the_process_exited_cleanly(
+        int? exitCode, ConformanceOutcome expected) =>
+        Assert.Equal(expected, ConformanceSuite.JudgeLostShutdown(exitCode, exitDescription: null).Outcome);
 }

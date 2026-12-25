@@ -7,6 +7,12 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`pz connector test` no longer fails a connector that stopped cleanly.** `clean-exit-on-shutdown` now and then
+  reported `Shutdown RPC failed: Unavailable` when a connector answered and exited faster than pz read the answer. A
+  connection lost during the call now passes if the process exits with code 0, and fails with the exit code otherwise.
+
 ## [0.31.1] - 2026-12-25
 
 ### Fixed

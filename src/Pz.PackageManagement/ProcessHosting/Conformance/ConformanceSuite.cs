@@ -1053,11 +1053,19 @@ public static class ConformanceSuite
             exited.TrySetResult();
         }
 
+        // A connector that answers and exits at once can close the socket while this side's HTTP/2 client is still
+        // writing a frame of its own; the client then drops the connection with the answer unread and reports
+        // Unavailable. That alone is not a failure: how the process ended decides it.
+        var connectionLost = false;
         try
         {
             await client.Grpc
                 .ShutdownAsync(new ShutdownRequest(), deadline: DateTime.UtcNow.Add(ProtocolConstants.ShutdownGrace), cancellationToken: ct)
                 .ConfigureAwait(false);
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.Unavailable)
+        {
+            connectionLost = true;
         }
         catch (RpcException ex)
         {
@@ -1065,11 +1073,27 @@ public static class ConformanceSuite
         }
 
         var winner = await Task.WhenAny(exited.Task, Task.Delay(ProtocolConstants.ShutdownGrace, ct)).ConfigureAwait(false);
-        return ReferenceEquals(winner, exited.Task)
-            ? VectorVerdict.Pass()
-            : VectorVerdict.Fail(
-                $"connector did not exit within the {ProtocolConstants.ShutdownGrace.TotalSeconds:0}s shutdown grace after acknowledging Shutdown");
+        if (!ReferenceEquals(winner, exited.Task))
+        {
+            return VectorVerdict.Fail(
+                $"connector did not exit within the {ProtocolConstants.ShutdownGrace.TotalSeconds:0}s shutdown grace after " +
+                (connectionLost ? "the Shutdown RPC lost its connection" : "acknowledging Shutdown"));
+        }
+
+        if (!connectionLost)
+        {
+            return VectorVerdict.Pass();
+        }
+
+        process.SettleExitDetails();
+        return JudgeLostShutdown(process.ExitCode, process.ExitDescription);
     }
+
+    /// <summary>The verdict on a connector whose connection closed during the Shutdown RPC and whose process then
+    /// ended: exit code 0 is the clean stop that was asked for, anything else is a crash.</summary>
+    internal static VectorVerdict JudgeLostShutdown(int? exitCode, string? exitDescription) => exitCode == 0
+        ? VectorVerdict.Pass()
+        : VectorVerdict.Fail($"Shutdown RPC lost its connection and the connector did not exit cleanly ({exitDescription ?? "exit code unknown"})");
 
     // ---- vector 10: no data on the control plane ----------------------------------------------------
 
