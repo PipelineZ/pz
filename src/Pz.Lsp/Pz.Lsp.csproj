@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Google.Protobuf" Version="3.37.1" />
     <PackageReference Include="JsonSchema.Net" Version="9.7.3" />
     <InternalsVisibleTo Include="Pz.Lsp.Tests" />
   </ItemGroup>
