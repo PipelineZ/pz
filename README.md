@@ -1,4 +1,4 @@
-<a href="https://pipelinez.dev"><img src="https://raw.githubusercontent.com/pipelinez/pz/main/assets/brand/pz-logo.svg" alt="PipelineZ" height="48"></a>
+[![PipelineZ](https://raw.githubusercontent.com/pipelinez/pz/main/assets/brand/pz-logo.svg)](https://pipelinez.dev)
 
 [![CI](https://github.com/pipelinez/pz/actions/workflows/ci.yml/badge.svg)](https://github.com/pipelinez/pz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/pipelinez/pz/blob/main/LICENSE)
