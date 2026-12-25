@@ -1,5 +1,6 @@
 using Pz.Connectors.Abstractions;
 using Pz.Core.Validation;
+using Pz.DuckDb;
 
 namespace Pz.Engine.Execution;
 
@@ -23,7 +24,8 @@ public static class MessageRedaction
     public static string Redact(string message) => NativeStatementRedactor.SanitizeEngineMessage(message);
 
     /// <summary>TRUST BOUNDARY: <see cref="IsTrusted"/> exceptions -- PipelineZ's own <see cref="PzConnectorException"/>,
-    /// <see cref="PzConfigException"/>, and <see cref="PzValidationException"/>
+    /// <see cref="PzConfigException"/>, <see cref="PzValidationException"/>, and
+    /// <see cref="UnsupportedArrowTypeException"/> (only column names and type names)
     /// -- are developer-authored and ALREADY sanitized at their native sites before being wrapped (e.g.
     /// <see cref="NativeSetup.ExecuteSetupAsync"/> and <see cref="SourceLoadExecutor"/>'s native-scan
     /// catch both run <see cref="NativeStatementRedactor.SanitizeEngineMessage"/> on the raw engine text
@@ -65,5 +67,5 @@ public static class MessageRedaction
     }
 
     private static bool IsTrusted(Exception ex) =>
-        ex is PzConnectorException or PzConfigException or PzValidationException;
+        ex is PzConnectorException or PzConfigException or PzValidationException or UnsupportedArrowTypeException;
 }

@@ -75,6 +75,12 @@ internal static class NodeFailureGuidance
                 "true to read it through pz's own csv reader, which handles far larger rows";
         }
 
+        if (message.StartsWith(Pz.DuckDb.UnsupportedArrowTypeException.LoadRefused, StringComparison.Ordinal))
+        {
+            return "cast these columns at the source, in the dataset's query: if the connector takes one; if it does " +
+                "not, the connector itself has to convert them, so report it there";
+        }
+
         return null;
     }
 }

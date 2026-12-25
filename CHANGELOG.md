@@ -12,6 +12,9 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 - **`pz connector test` no longer fails a connector that stopped cleanly.** `clean-exit-on-shutdown` now and then
   reported `Shutdown RPC failed: Unavailable` when a connector answered and exited faster than pz read the answer. A
   connection lost during the call now passes if the process exits with code 0, and fails with the exit code otherwise.
+- **A source column pz cannot load is named in the error.** A connector that returned an Arrow type outside pz's set
+  failed with `PZ0501: Arrow type '***' has no DuckDB mapping in the v0 type matrix`: the type was masked and the column
+  never named. The message now lists every such column with its type, the types that do load, and what to do.
 
 ## [0.31.1] - 2026-12-25
 
