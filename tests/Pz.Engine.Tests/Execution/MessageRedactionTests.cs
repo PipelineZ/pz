@@ -26,4 +26,13 @@ public sealed class MessageRedactionTests
         Assert.Equal("Binder Error: column '***' not found in FROM clause", redactedLiteral);
         Assert.DoesNotContain("ssn_1234567890", redactedLiteral);
     }
+
+    [Fact]
+    public void A_refused_column_type_keeps_the_column_and_type_names()
+    {
+        var ex = new Pz.DuckDb.UnsupportedArrowTypeException([("small", "int8")], "the Arrow path");
+
+        Assert.Contains("'small' (Arrow type 'int8')", MessageRedaction.Redact(ex));
+        Assert.DoesNotContain("***", MessageRedaction.Redact(ex));
+    }
 }

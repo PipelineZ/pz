@@ -100,8 +100,16 @@ internal static class ArrowInterop
         return string.Join('.', qualifiedName.Split('.').Select(QuoteIdentifier));
     }
 
+    /// <summary>Throws <see cref="UnsupportedArrowTypeException"/> naming every column that has no DuckDB type here,
+    /// so a source with several gets one error for all of them.</summary>
     internal static string BuildCreateTableSql(string targetTable, Schema schema)
     {
+        var unsupported = schema.FieldsList.Where(f => !ArrowColumnConcat.IsCarried(f.DataType)).ToList();
+        if (unsupported.Count > 0)
+        {
+            throw UnsupportedArrowTypeException.ForLoad(unsupported);
+        }
+
         var columns = schema.FieldsList.Select(f => $"{QuoteIdentifier(f.Name)} {ToDuckDbType(f.DataType)}");
         return $"CREATE TABLE {QuoteQualified(targetTable)} ({string.Join(", ", columns)})";
     }
