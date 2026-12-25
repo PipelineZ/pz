@@ -7,6 +7,8 @@ the [versioning policy](https://pipelinez.dev/versioning/).
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-25
+
 ### Fixed
 
 - **MCP `pz_connector_reference` works in a project that uses an external connector.** It failed with `PZ0609` for the
@@ -14,6 +16,11 @@ the [versioning policy](https://pipelinez.dev/versioning/).
   process is running. The tool now starts each one, without any value from `connections.yml`, reads its schemas and
   stops it. A connector that cannot start carries an `error` (`code`, `message`) in place of its schemas, and the others
   are still returned.
+
+### Changed
+
+- Dependencies: Google.Protobuf 3.37.1, JsonSchema.Net 9.7.3 and, in the Rust connector SDK, tonic 0.14.11, arrow
+  60.2.0 and rustls 0.23.49.
 
 ## [0.31.0] - 2026-12-23
 
