@@ -1,72 +1,71 @@
-<a href="https://pipelinez.dev"><img src="assets/brand/pz-logo.svg" alt="PipelineZ" height="48"></a>
-
-**Write SQL. Get a data pipeline. Run it anywhere.**
+<a href="https://pipelinez.dev"><img src="https://raw.githubusercontent.com/pipelinez/pz/main/assets/brand/pz-logo.svg" alt="PipelineZ" height="48"></a>
 
 [![CI](https://github.com/pipelinez/pz/actions/workflows/ci.yml/badge.svg)](https://github.com/pipelinez/pz/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/pipelinez/pz/blob/main/LICENSE)
 
-`pz` is a lightweight, developer-first batch data pipeline engine for SQL-based ETL/ELT,
-powered by [DuckDB](https://duckdb.org), that can run anywhere without requiring a data
-platform. You describe your pipeline in plain SQL files.
+`pz` is a command-line tool that moves data from one place to another, using SQL you write. You say
+where the data lives and what you want done to it. `pz` works out the order, runs it on
+[DuckDB](https://duckdb.org), checks the results and writes them out.
 
-## 🚀 Try it in five commands
+There is no server to set up. A project is a folder of text files, and it runs the same on your
+laptop, in CI or from cron.
+
+## Try it
+
+You need the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0). The sample project
+brings its own data, so there is no database or Docker to set up.
 
 ```console
 $ dotnet tool install --global pz
 $ pz init demo --template sample
 $ cd demo
 $ pz run --all
+ok raw.customers 3 rows 44ms
+ok raw.orders 3 rows 51ms
+ok stg_orders 3 rows 29ms
+ok order_totals 2 rows 35ms
+ok orders_enriched 3 rows 45ms
+ok orders_enriched:not_null(id,email) 0 rows 14ms
+...
+run 20261225T052021338Z-e4db: 12 succeeded, 0 failed, 0 skipped
+
 $ cat out/order_totals/*.csv
+customer_id,total
+1,67.5
+2,15.75
 ```
 
-No Docker, no database, no network calls after the install. All you need is the .NET 11 SDK. Here's
-what the run prints:
+The [quickstart](https://pipelinez.dev/quickstart/) explains what just happened, step by step.
 
-```console
-$ pz run --all
-ok src_raw__customers 3 rows 28ms
-ok src_raw__orders 5 rows 20ms
-ok src_raw__products 3 rows 7ms
-ok stg_orders 3 rows 20ms
-ok product_catalog 3 rows 12ms
-ok orders_enriched 3 rows 14ms
-ok order_totals 2 rows 14ms
-ok check_orders_enriched_not_null_id_email 0 rows 3ms
-ok check_orders_enriched_unique_id 0 rows 4ms
-ok lake.orders_curated 3 rows 18ms
-ok lake.product_catalog 3 rows 27ms
-ok lake.order_totals 2 rows 1ms
-run 20260819T193054712Z-04a1: 12 succeeded, 0 failed, 0 skipped
-```
+## What you write
 
-Sources loaded, pipelines ran in dependency order, data-quality checks ran inline, sinks wrote.
-
-Full walkthrough: [the quickstart](https://pipelinez.dev/quickstart/).
-
-## What a project looks like
-
-A pipeline is a SQL file. Three template calls give `pz` everything it needs to build the graph:
-`source()` reads from outside, `ref()` reads another pipeline, `sink()` writes back out.
+Each pipeline is one SQL file. This one is from the sample project:
 
 ```sql
--- pipelines/orders_curated.sql
+-- pipelines/orders_enriched.sql
 INSERT INTO {{ sink('lake', 'orders_curated') }}
-SELECT
-    id,
-    amount,
-    customer_id
-FROM {{ source('crm', 'orders') }}
+select
+    o.id,
+    o.amount,
+    c.email
+from {{ ref('stg_orders') }} as o
+join {{ source('raw', 'customers') }} as c
+  on c.id = o.customer_id
 ```
 
-`connections.yml` says where those places are and how to get in. It's a CSV folder here, but the
-same two lines of SQL work against Postgres or S3 once you point the connection somewhere else:
+- `source()` reads from outside.
+- `ref()` uses the result of another pipeline, so `pz` knows to run that one first.
+- `sink()` writes the result somewhere.
+
+The names `raw` and `lake` come from `connections.yml`, which says where each place is:
 
 ```yaml
-crm:
+# connections.yml (shortened)
+raw:
   connector: localfiles
   entities:
-    orders:
-      read: { path: data/orders.csv, format: csv }
+    customers:
+      read: { path: data/customers.csv, format: csv }
 
 lake:
   connector: localfiles
@@ -76,69 +75,78 @@ lake:
       write: { format: parquet, strategy: replace }
 ```
 
-Every read and write option can live in the YAML, as they do above, or right at the
-`source()`/`sink()` call that uses it. Your choice, but never both, so there's no precedence puzzle
-to solve. That's the whole project. No `models/`, no profiles directory, no adapter to install.
+Here both are local folders. To read from Postgres instead, you change the connection and usually
+leave the SQL alone.
 
-## ⚡ Speed
+## What it does for you
 
-DuckDB does the work, and often your data never even enters .NET: when both sides of an edge can
-speak SQL, `pz` hands DuckDB a fragment and steps out of the way. When they can't, data streams
-through .NET as zero-copy Arrow batches, never row by row.
+**Finds mistakes before touching data.** `pz validate` checks your config and your SQL without
+running anything:
 
-**A million rows, SQL Server to SQL Server, end to end through `pz run`: 10.5 s — 1.5× faster than
-raw DuckDB doing the same move by itself.** The sink measures your text columns, sizes the target
-table to fit, and bulk-copies into it.
+```console
+$ pz validate
+error PZ0401: Binder Error: Table "o" does not have a column named "amout"
+ --> pipelines/orders_enriched.sql
+  = hint: fix the SQL or the declared columns: contract
+```
 
-| Moving 1,000,000 rows | `pz` | |
-|---|---|---|
-| SQL Server → SQL Server | **10.5 s** | 🏆 1.5× faster than raw DuckDB (16.2 s) |
-| CSV → Parquet on Azure Blob | **1.0 s** | ~0.5 s of that is process startup |
-| CSV → Parquet on S3 | **1.4 s** | ~0.9 s of that is process startup |
-| Local CSV → CSV | **1.9 s** | |
+**Loads only what's new.** Add `where updated_at > {{ watermark('raw', 'orders') }}` and `pz`
+remembers where the last successful run stopped.
+[Incremental loads](https://pipelinez.dev/concepts/incremental-loads/)
 
-Startup is a flat cost that gets smaller as your data gets bigger, not a per-row tax. Sustained
-throughput on the same machine: **~806k rows/sec** into DuckDB, **~960k rows/sec** back out.
+**Checks the results.** Declare that ids are unique or an email is never empty, and the run fails
+when that isn't true. [Checks](https://pipelinez.dev/concepts/checks/)
 
-> Every number here is one laptop (i7-8665U, 4 cores, 15 GiB), measured, not tuned. Re-run them on
-> your own hardware with the harnesses documented in [Performance](https://pipelinez.dev/performance/), which also
-> covers the moves where raw DuckDB still wins, and why.
+**Picks up after a failure.** `pz retry` re-runs what failed or was skipped and reuses the data
+that already loaded.
 
-And you know the memory cost before you run: `pz plan` prints a static budget computed from your
-config alone.
+**Shows its plan.** `pz plan` prints how each step would run and a memory budget, before you commit
+to anything.
 
-## Commands
+## What it connects to
 
-| Verb | Does |
-|---|---|
-| `pz init <name>` | Scaffold a new project; `--template <id>` picks one of five, `--list-templates` shows them |
-| `pz run [name]` | Run a flow, or `--all` for everything |
-| `pz test` | Run only the data-quality checks |
-| `pz retry` | Re-run just what didn't succeed last time |
-| `pz plan` | Show the execution strategy and memory budget |
-| `pz validate [--connect]` | Check config and SQL; with `--connect`, probe live connections too |
-| `pz compile` | Render pipelines and build the DAG, without running it |
-| `pz ls` | List every node in dependency order |
-| `pz connectors` | List installed connectors and what they can do |
-| `pz restore` | Resolve third-party connector packages |
-| `pz mcp` | Serve the project to an AI agent over MCP |
+These are built in:
 
-## Documentation
+- **Files and storage:** local files, S3, Azure Blob Storage, Google Cloud Storage, SFTP
+- **Databases:** PostgreSQL, SQL Server, MySQL, SQLite, DuckDB, MotherDuck, Quack
+- **Lakehouse:** Iceberg, DuckLake
+- **APIs:** HTTP
 
-Start at [pipelinez.dev](https://pipelinez.dev/docs/). Worth a look:
+Snowflake, BigQuery, Databricks, Kafka, MongoDB and others are
+[separate packages](https://pipelinez.dev/connectors/external/). You can also
+[write your own](https://pipelinez.dev/how-to/author-a-connector/).
 
-- [Quickstart](https://pipelinez.dev/quickstart/): the five-minute version, with real output
-- [Architecture overview](https://pipelinez.dev/concepts/architecture-overview/): the full design and why
-- [Event contract](https://pipelinez.dev/events/): the `--log-format json` NDJSON stream, field by field
-- [Author a connector](https://pipelinez.dev/how-to/author-a-connector/): build your own
+## Working with an AI assistant
 
-## Status
+An assistant can write the pipelines while you review them. This connects Claude Code to your
+project; VS Code, Copilot CLI and OpenCode work too:
 
-Pre-release (**v0.x**). The CLI, engine, fourteen connectors, and the MCP server are built and tested,
-with around 3,000 tests gating every pull request. Expect breaking changes between v0.x minors;
-The [versioning policy](https://pipelinez.dev/versioning/) spells out what v0.x promises and what `v1.0.0` will
-freeze.
+```console
+$ pz mcp init claude-code
+```
 
-## License
+Through `pz`, the assistant can edit the project and check its own work. It can't run pipelines or
+see your rows unless you allow it. An assistant that has its own terminal can get around those
+limits, so keep production passwords out of its reach.
+[Using pz with an AI agent](https://pipelinez.dev/how-to/use-with-an-ai-agent/)
 
-MIT. See [LICENSE](LICENSE).
+## Is it right for you?
+
+`pz` fits when you want scheduled batch jobs in SQL, kept in git, without running a data platform.
+
+It is not a streaming system, and it has no scheduler of its own: cron, CI or Airflow starts it, and
+the exit code says how it went.
+
+It is also still **v0.x**. It is tested and usable for real work, but minor versions can bring
+breaking changes. Each one is listed in the [changelog](https://github.com/pipelinez/pz/blob/main/CHANGELOG.md) with what to edit, and the
+[versioning policy](https://pipelinez.dev/versioning/) says what you can rely on.
+
+## Learn more
+
+- [Tutorial](https://pipelinez.dev/tutorial/): build a pipeline from scratch
+- [Documentation](https://pipelinez.dev/docs/): concepts, how-to guides and reference
+- [CLI reference](https://pipelinez.dev/reference/cli/): every command, or run `pz --help`
+- [Issues](https://github.com/pipelinez/pz/issues): report a bug or ask for something
+- [Contributing](https://github.com/pipelinez/pz/blob/main/CONTRIBUTING.md): build `pz` and send a change
+
+MIT licensed. See [LICENSE](https://github.com/pipelinez/pz/blob/main/LICENSE).
