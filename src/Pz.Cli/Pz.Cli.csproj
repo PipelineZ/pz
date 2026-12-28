@@ -73,7 +73,7 @@
          appeared nowhere in the old text, so the flagship package was the hardest of the four to find
          by the name people actually know it by. Naming the bundled connectors is not padding either,
          it is what someone searching "duckdb postgres etl" needs to see to recognize a match. -->
-    <Description>PipelineZ (pz): a lightweight, developer-first batch data pipeline engine for SQL-based ETL/ELT, powered by DuckDB, that can run anywhere without requiring a data platform. Describe your pipeline in plain SQL files. Bundles connectors for local files, S3, Azure Blob, Google Cloud Storage, Postgres, SQL Server, MySQL, SQLite, DuckDB, DuckLake, Apache Iceberg, Quack, MotherDuck and HTTP.</Description>
+    <Description>PipelineZ (pz): a command-line tool for building data pipelines with an AI assistant, or by hand. Pipelines are SQL files, and pz checks them and runs them with DuckDB. For batch ETL/ELT, with an MCP server built in and no data platform to set up. Bundles connectors for local files, S3, Azure Blob, Google Cloud Storage, Postgres, SQL Server, MySQL, SQLite, DuckDB, DuckLake, Apache Iceberg, Quack, MotherDuck and HTTP.</Description>
     <!-- Hybrid Native AOT tool packaging (.NET 10+ RID-specific tools). `dotnet pack` with no -r
          produces the `pz` POINTER package that lists the RID sub-packages below; `dotnet pack -r
          <rid>` produces that RID's self-contained Native AOT package and must run on a machine whose

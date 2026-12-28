@@ -1,45 +1,88 @@
 [![PipelineZ](https://raw.githubusercontent.com/pipelinez/pz/main/assets/brand/pz-logo.svg)](https://pipelinez.dev)
 
 [![CI](https://github.com/pipelinez/pz/actions/workflows/ci.yml/badge.svg)](https://github.com/pipelinez/pz/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/v/pz?color=blue)](https://www.nuget.org/packages/pz)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/pipelinez/pz/blob/main/LICENSE)
 
-`pz` is a command-line tool that moves data from one place to another, using SQL you write. You say
-where the data lives and what you want done to it. `pz` works out the order, runs it on
-[DuckDB](https://duckdb.org), checks the results and writes them out.
+# AI-first data pipelines
 
-There is no server to set up. A project is a folder of text files, and it runs the same on your
-laptop, in CI or from cron.
+`pz` is a command-line tool for building data pipelines with an AI assistant. You tell the assistant
+what data you need and where to put it. The assistant writes the SQL, and `pz` checks it and reports
+any mistakes back.
 
-## Try it
+The finished pipeline is a normal SQL file in your repo. `pz` runs it with
+[DuckDB](https://duckdb.org) on your laptop, on a server or in CI. The assistant is only needed to
+write or change a pipeline, not to run it. If you know SQL, you can write pipelines without one.
+
+[![An assistant writes a pipeline. pz rejects its first draft, accepts the second, and refuses to run it for real. A person reads the SQL and runs it.](https://raw.githubusercontent.com/pipelinez/pz/main/assets/readme-demo.svg)](https://pipelinez.dev)
+
+*A real session with Claude Code and pz 0.31, shortened.*
+
+## Try it with your assistant
 
 You need the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0). The sample project
 brings its own data, so there is no database or Docker to set up.
 
 ```console
 $ dotnet tool install --global pz
-$ pz init demo --template sample
-$ cd demo
-$ pz run --all
-ok raw.customers 3 rows 44ms
-ok raw.orders 3 rows 51ms
-ok stg_orders 3 rows 29ms
-ok order_totals 2 rows 35ms
-ok orders_enriched 3 rows 45ms
-ok orders_enriched:not_null(id,email) 0 rows 14ms
-...
-run 20261225T052021338Z-e4db: 12 succeeded, 0 failed, 0 skipped
-
-$ cat out/order_totals/*.csv
-customer_id,total
-1,67.5
-2,15.75
+$ pz init shop --template sample
+$ cd shop
+$ pz mcp init claude-code --allow-data
 ```
 
-The [quickstart](https://pipelinez.dev/quickstart/) explains what just happened, step by step.
+The last command connects Claude Code. Use `vscode`, `copilot-cli` or `opencode` for the others; any
+other MCP client can [connect by hand](https://pipelinez.dev/how-to/use-with-an-ai-agent/).
 
-## What you write
+Open your assistant in that folder and give it a job:
 
-Each pipeline is one SQL file. This one is from the sample project:
+> Finance wants a list of customers by how much they spent: email, number of orders, total. Write it
+> to the lake as CSV and call it customer_spend. Try it in the sandbox before you tell me it's done.
+
+Read the SQL it wrote in `pipelines/customer_spend.sql`. If it looks right, run it yourself:
+
+```console
+$ pz run customer_spend
+...
+ok customer_spend 2 rows 3ms
+ok lake.customer_spend 2 rows 2ms
+run 20261228T081247489Z-d6a9: 6 succeeded, 0 failed, 0 skipped
+```
+
+**No assistant?** The sample already has pipelines in it. Run them with `pz run --all`, then follow the
+[quickstart](https://pipelinez.dev/quickstart/).
+
+## What the assistant is allowed to do
+
+By default it can't see your data or run anything. You can allow more when you start `pz`.
+
+| Setting | What the assistant can do |
+| --- | --- |
+| `pz mcp` | Read the project, write pipelines, check them and plan a run. It can't see your rows or move data. |
+| `--allow-data` | Also look at sample rows and do sandbox runs, which write nothing real. Those rows go to your AI provider. Columns you mark `pii: true` stay masked. |
+| `--allow-run` | Also run pipelines for real. |
+| `policy.yml` | Narrow any of this: which connections it may use, how many rows it may write, what needs your approval. |
+
+For example, this policy lets it run pipelines, but only plans you approved:
+
+```yaml
+# policy.yml
+version: 1
+environments:
+  default:
+    agent:
+      run: real
+      approval: [replace, merge, append, full_refresh]
+```
+
+You approve a plan by typing `pz approve` in your own terminal. If the pipeline changes afterwards, the
+approval no longer counts. [How policies and approvals work](https://pipelinez.dev/concepts/policy-and-approvals/)
+
+These limits cover what an assistant does through `pz`. One that has its own terminal on the same
+machine can go around them, so keep production passwords out of its reach.
+
+## What you keep
+
+Each pipeline is one SQL file that anyone on the team can read and change:
 
 ```sql
 -- pipelines/orders_enriched.sql
@@ -78,10 +121,12 @@ lake:
 Here both are local folders. To read from Postgres instead, you change the connection and usually
 leave the SQL alone.
 
-## What it does for you
+## What it does on every run
+
+This is the same for pipelines you write and pipelines an assistant writes.
 
 **Finds mistakes before touching data.** `pz validate` checks your config and your SQL without
-running anything:
+running anything. Every error has a code, a place and a hint, so a person or an assistant can fix it:
 
 ```console
 $ pz validate
@@ -90,18 +135,20 @@ error PZ0401: Binder Error: Table "o" does not have a column named "amout"
   = hint: fix the SQL or the declared columns: contract
 ```
 
+**Shows what would change.** `pz run --sandbox` tries a pipeline on a small slice of the data, writes
+nothing real, and reports what a real run would do.
+[Sandbox runs](https://pipelinez.dev/how-to/try-a-change-in-a-sandbox/)
+
+**Stops bad data.** Declare that ids are unique or an email is never empty, and the run fails when that
+isn't true. A check can also block the write, so the last good table stays in place.
+[Checks](https://pipelinez.dev/concepts/checks/)
+
 **Loads only what's new.** Add `where updated_at > {{ watermark('raw', 'orders') }}` and `pz`
 remembers where the last successful run stopped.
 [Incremental loads](https://pipelinez.dev/concepts/incremental-loads/)
 
-**Checks the results.** Declare that ids are unique or an email is never empty, and the run fails
-when that isn't true. [Checks](https://pipelinez.dev/concepts/checks/)
-
 **Picks up after a failure.** `pz retry` re-runs what failed or was skipped and reuses the data
 that already loaded.
-
-**Shows its plan.** `pz plan` prints how each step would run and a memory budget, before you commit
-to anything.
 
 ## What it connects to
 
@@ -116,20 +163,6 @@ Snowflake, BigQuery, Databricks, Kafka, MongoDB and others are
 [separate packages](https://pipelinez.dev/connectors/external/). You can also
 [write your own](https://pipelinez.dev/how-to/author-a-connector/).
 
-## Working with an AI assistant
-
-An assistant can write the pipelines while you review them. This connects Claude Code to your
-project; VS Code, Copilot CLI and OpenCode work too:
-
-```console
-$ pz mcp init claude-code
-```
-
-Through `pz`, the assistant can edit the project and check its own work. It can't run pipelines or
-see your rows unless you allow it. An assistant that has its own terminal can get around those
-limits, so keep production passwords out of its reach.
-[Using pz with an AI agent](https://pipelinez.dev/how-to/use-with-an-ai-agent/)
-
 ## Is it right for you?
 
 `pz` fits when you want scheduled batch jobs in SQL, kept in git, without running a data platform.
@@ -143,6 +176,7 @@ breaking changes. Each one is listed in the [changelog](https://github.com/pipel
 
 ## Learn more
 
+- [Use pz with an AI assistant](https://pipelinez.dev/how-to/use-with-an-ai-agent/): connect it and choose what it may do
 - [Tutorial](https://pipelinez.dev/tutorial/): build a pipeline from scratch
 - [Documentation](https://pipelinez.dev/docs/): concepts, how-to guides and reference
 - [CLI reference](https://pipelinez.dev/reference/cli/): every command, or run `pz --help`
